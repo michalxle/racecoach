@@ -142,32 +142,47 @@ Na czas sesji centrala:
   `RACECOACH_SERVER_RCON_PORT`; port jest używany tylko lokalnie i nie wymaga reguły w zaporze);
 - po starcie serwera ustawia przez RCON dokładny deszcz, mokrość i wodę (`setrain`), tak samo jak
   w treningu indywidualnym: tor jest mokry od startu;
+- dopisuje do `csp_extra_options.ini` skrypt CSP `weather-probe.lua` (tylko odczyt: deszcz, mokrość
+  i woda, których używa gra, oraz stan RainFX) i – przy sesji bez kolizji – `no-collisions.lua`; oba
+  stanowiska pobierają z centrali, więc centrala musi działać z `-Lan`;
 - **Stanowiska → Zmień warunki** wysyła `setrain` do serwera; przejście jest rozkładane na kroki co 1 s.
   Dalej mokrość i kałuże zmieniają się według modelu AssettoServer (tor schnie lub nasiąka).
 
-Wszystkie trzy pliki konfiguracji są przywracane po zakończeniu sesji. Agent w sesji grupowej nie
-instaluje własnego kontrolera pogody — warunki przychodzą z serwera, a potwierdzenie ma status `server_csp`.
+Start sesji grupowej jest możliwy dopiero, gdy proces serwera działa i potwierdził warunki startowe.
+Przy zmianie podczas jazdy panel pokazuje osobno stan serwera i każdego stanowiska: „potwierdzono w grze”
+dopiero wtedy, gdy skrypt odczytu na stanowisku raportuje wartości z serwera; brak RainFX albo brak
+odczytu daje „niepewne”. Wszystkie cztery pliki konfiguracji serwera są przywracane po sesji. Agent
+w sesji grupowej nie instaluje własnego kontrolera pogody.
 
 ## Pogoda i CSP
 
 Podstawowy adapter obsługuje lokalne pakiety pogody oraz godziny dzienne 08:00–18:00.
 Sprawdza obecność pakietu w `content/weather`. Ustawia zerowy wiatr i wyłącza losową zmianę
-przyczepności w generowanej konfiguracji. Nie gwarantuje przejęcia kontroli nad zewnętrznym
-kontrolerem Pure/Sol/CSP; aktualne warunki mają status `configuration_only`.
+przyczepności w generowanej konfiguracji. Bez CSP z WeatherFX warunki mają status `configuration_only`.
 
-Deszcz w treningu indywidualnym i w wyścigu wirtualnym obsługuje kontroler `racecoach` instalowany
-przez agenta. W sesji grupowej na wspólnym serwerze — AssettoServer (sekcja wyżej). Dla innych
-serwerów zostaje osobno wdrożony most do wybranej wersji kontrolera/serwera. RaceCoach ma klienta tego kontraktu:
+| Tryb | Kto steruje deszczem | Potwierdzenie |
+| --- | --- | --- |
+| Trening indywidualny | kontroler CSP `racecoach` instalowany przez agenta | odczyt z gry (`ac.getSim`) + stan RainFX |
+| Wyścig wirtualny (grupa bez serwera) | ten sam kontroler na każdym stanowisku; zmiana trafia do wszystkich naraz | jak wyżej, osobno dla każdego stanowiska |
+| Wspólny serwer (AssettoServer) | serwer przez RCON `setrain` | serwer: przyjęcie kroków; stanowiska: skrypt `weather-probe.lua` |
+| Wspólny serwer Kunos | brak deszczu (scenariusz z deszczem jest odrzucany) | — |
+
+Kontroler `racecoach` (wersja 2) potwierdza polecenie dopiero po przekazaniu warunków do gry, a co klatkę
+raportuje deszcz, mokrość i wodę odczytane z gry oraz to, czy moduł RainFX jest aktywny. Stany zmiany:
+`requested` → `transitioning` → `applied` (gra pokazuje cel) / `uncertain` (np. brak RainFX: deszcz tylko
+wizualny) / `failed` (gra po przejściu pokazuje inne wartości) / `expired` (brak odpowiedzi stanowiska).
+Próba zapisuje `conditions_confirmation`: `verified`, `uncertain` albo `unverified`.
+
+Dla innych serwerów pozostaje kontrakt mostu pogodowego, który RaceCoach obsługuje jako klient:
 
 - środowisko centrali: `RACECOACH_WEATHER_BRIDGE`, `RACECOACH_WEATHER_TOKEN`;
 - żądanie: `POST <bridge>/weather`, nagłówek `Authorization: Bearer ...`;
 - treść: `{"run_id":"...","rain":0.5,"wetness":0.5,"water":0.1}`;
 - odpowiedź po rzeczywistym sprawdzeniu: `{"confirmed":true,...}`.
 
-Brak mostu lub potwierdzenia daje odmowę i zapis w dzienniku. Repozytorium nie zawiera gotowego
-pluginu kontrolera CSP i nie oznacza symulacji jako wykonania na rzeczywistym sprzęcie.
-Demo jawnie symuluje potwierdzenie polecenia pogodowego. Do odbioru potrzebne jest również
-potwierdzenie fizyki deszczu, a nie tylko wyglądu opadów.
+Brak mostu lub potwierdzenia daje odmowę i zapis w dzienniku. Demo jawnie symuluje potwierdzenie
+polecenia pogodowego. Do odbioru potrzebne jest potwierdzenie fizyki deszczu (RainFX aktywny,
+utrata przyczepności), a nie tylko wyglądu opadów – patrz [protokół odbioru](odbior-stanowisk.md).
 
 ## Awarie i lokalny bufor
 

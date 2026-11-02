@@ -2,8 +2,10 @@
 
 Wynikiem są: stan dla nakładek (odświeżany przy każdym odczycie) oraz zdarzenia okrążeń
 wysyłane do centrali (czas, ważność, wyjazdy, wskazówki, przebieg ważnego okrążenia).
-Wzorzec do delty: wzorzec ćwiczenia → rekord kursanta → najlepsze okrążenie sesji;
-w trakcie jazdy przesuwa się na każde szybsze ważne okrążenie.
+Wzorzec do delty: wzorzec ćwiczenia → rekord kursanta → najlepsze okrążenie sesji.
+Wzorzec instruktora (ćwiczenia) jest stały przez całą sesję – szybsze okrążenie kursanta go nie
+zastępuje (audyt A10). Rekord osobisty i najlepsze w sesji są celami adaptacyjnymi: szybsze ważne
+okrążenie staje się nowym celem z etykietą „najlepsze w sesji”, a zmiana trafia do wskazówek okrążenia.
 """
 from __future__ import annotations
 
@@ -20,10 +22,16 @@ log = logging.getLogger("racecoach.coach")
 
 
 class LiveSession:
-    def __init__(self, attempt_id, *, reference=None, info=None, race_laps=None, pb_ms=None):
+    def __init__(self, attempt_id, *, reference=None, info=None, race_laps=None, pb_ms=None, grid_start=False):
         self.attempt_id = attempt_id
         self.info = dict(info or {})
         self.race_laps = race_laps
+        # Wyścig na sygnał: liczą się tylko okrążenia rozpoczęte po sygnale (czas ścienny race_go).
+        self.grid_start = bool(grid_start and race_laps)
+        self.race_go = None
+        self.lap_started_at = time.time()
+        self._last_completed = None
+        self.incidents = []
         self.tracker = LapTracker()
         self.recorder = LapRecorder()
         ref, source = None, "session"
@@ -45,6 +53,7 @@ class LiveSession:
         self.live = {}
         self.state = "launching"
         self.finished = False
+        self.race_count = 0  # okrążenia wyścigu: bez wyjazdu z boksu na starcie, z pit stopami
 
     # ------------------------------------------------------------------ odczyty gry
     def process(self, snap: AcSnapshot):
@@ -54,10 +63,20 @@ class LiveSession:
         if snap.status != AC_LIVE:
             return
         self.recorder.add(snap)
+        now = time.time()
+        if self._last_completed is not None and snap.completed_laps < self._last_completed:
+            self.lap_started_at = now  # nowa sesja w grze (np. start wyścigu na serwerze)
+        self._last_completed = snap.completed_laps
         laps, offtracks = self.tracker.update(snap)
         self.offtracks += offtracks
+        if offtracks:
+            # Wyjazd poza tor z miejscem na mapie – do omówienia po sesji.
+            with self.lock:
+                self.incidents.append({"kind": "offtrack", "lap_no": self.tracker.lap_no + 1, "progress": round(min(1, max(0, snap.spline)), 4),
+                                       "x": round(snap.x, 2), "z": round(snap.z, 2), "speed": round(snap.speed_kmh, 1), "other": ""})
         for lap in laps:
-            self._on_lap(lap, snap)
+            self._on_lap(lap, snap, started=self.lap_started_at)
+            self.lap_started_at = now
         fast = not (snap.in_pit or snap.in_pit_lane or self.tracker.lap_from_pit)
         delta = self.coach.delta(snap.spline, snap.current_ms) if fast else None
         with self.lock:
@@ -70,27 +89,52 @@ class LiveSession:
                          "vz": None if snap.vz is None else round(snap.vz, 2),
                          "tyres_out": snap.tyres_out, "t": int(time.monotonic() * 1000)}
 
-    def _on_lap(self, lap, snap):
+    def arm_race(self, go_at):
+        """Sygnał startu (czas ścienny agenta): okrążenia rozpoczęte od tej chwili są okrążeniami wyścigu."""
+        with self.lock:
+            self.race_go = go_at
+
+    def take_incidents(self):
+        with self.lock:
+            out, self.incidents = self.incidents, []
+        return out
+
+    def _on_lap(self, lap, snap, started=None):
         trace = build_trace(self.recorder.take_finished(), lap.time_ms)
         analysis = self.coach.analyse(trace, lap.valid) if trace is not None else None
+        if trace is None and lap.valid and not lap.outlap:
+            # Za mało danych: bez pozornie dokładnych zaleceń i bez zmiany wzorca (audyt A11).
+            analysis = {"summary": "Za mało danych z tego okrążenia, żeby porównać je z wzorcem.", "lines": [],
+                        "delta_ms": None, "vs": self.coach.label if self.coach.ref else "", "insufficient": True}
         if lap.valid and (self.session_best is None or lap.time_ms < self.session_best):
             self.session_best = lap.time_ms
         if lap.valid and (self.pb_ms is None or lap.time_ms < self.pb_ms):
             self.pb_ms = lap.time_ms
-        if trace is not None and lap.valid and self.coach.better_than_reference(lap.time_ms):
-            source = self.coach.source if self.coach.ref is not None else "session"
-            self.coach.set_reference(trace, source)
+        if (trace is not None and lap.valid and self.coach.source != "exercise"
+                and self.coach.better_than_reference(lap.time_ms)):
+            previous = self.coach.label if self.coach.ref is not None else None
+            self.coach.set_reference(trace, "session")
             self.reference_id += 1
-        event = {"lap_no": lap.lap_no, "lap": max(0, self.tracker._completed - 1), "time_ms": lap.time_ms,
-                 "valid": lap.valid, "offtracks": lap.offtracks, "reason": lap.reason,
+            if analysis is not None and previous and previous != self.coach.label:
+                note = f"Nowy cel delty: {self.coach.label} (wcześniej: {previous})."
+                analysis = {**analysis, "ref_change": note, "summary": f"{analysis.get('summary', '')} {note}".strip()}
+        event = {"lap_no": lap.lap_no, "lap": max(0, (self.tracker._completed or 1) - 1), "time_ms": lap.time_ms,
+                 "valid": lap.valid, "offtracks": lap.offtracks, "reason": lap.reason, "outlap": lap.outlap,
+                 "race_lap": self._race_lap(started) if self.grid_start else None,
                  "tips": analysis or {}, "trace": trace.to_dict() if trace is not None and lap.valid else None}
         with self.lock:
             self.last_ms, self.last_valid = lap.time_ms, lap.valid
             if analysis:
                 self.tips = {"lap_no": lap.lap_no, **analysis}
             self.events.append(event)
-            if self.race_laps and lap.lap_no >= self.race_laps:
+            if event["race_lap"] if self.grid_start else not lap.outlap:
+                self.race_count += 1
+            if self.race_laps and self.race_count >= self.race_laps:
                 self.finished = True
+
+    def _race_lap(self, started):
+        # Sekunda tolerancji na opóźnienie polecenia; okrążenie bez znanego początku się nie liczy.
+        return self.race_go is not None and started is not None and started >= self.race_go - 1.0
 
     # ------------------------------------------------------------------ dla agenta i nakładek
     def take_events(self):
@@ -126,4 +170,11 @@ class LiveSession:
                     "pb_ms": self.pb_ms, "offtracks": self.offtracks,
                     "ref": {"id": self.reference_id, "label": SOURCE_LABEL.get(self.coach.source, "")} if self.coach.ref else None,
                     "tips": self.tips, "message": self.message,
-                    "race": {"laps": self.race_laps, "done": self.finished} if self.race_laps else None}
+                    "race": self._race_state() if self.race_laps else None}
+
+    def _race_state(self):
+        state = {"laps": self.race_laps, "done": self.finished, "count": self.race_count}
+        if self.grid_start:
+            go_in = None if self.race_go is None else self.race_go - time.time()
+            state.update(waiting=self.race_go is None, go_in=round(go_in, 1) if go_in is not None and go_in > 0 else None)
+        return state

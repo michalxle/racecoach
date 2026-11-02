@@ -38,7 +38,8 @@ def start(logged, station, auth, run_id):
 def answer_weather(db, station_id, status, result):
     def worker():
         for _ in range(100):
-            row = db.one("SELECT id FROM commands WHERE kind='set_weather' AND status='queued'")
+            # Tylko polecenia tego stanowiska: drugi symulowany agent nie może odpowiadać na cudze.
+            row = db.one("SELECT id FROM commands WHERE kind='set_weather' AND status='queued' AND station_id=?", (station_id,))
             if row:
                 apply_command_result(db, station_id, row["id"], status, result)
                 return
@@ -53,25 +54,66 @@ def test_rain_is_refused_early_without_csp_on_station(logged):
     assert run.status_code == 409 and "Custom Shaders Patch" in run.json()["detail"]
 
 
-def test_live_weather_change_waits_for_station_confirmation(logged):
+def run_weather(logged, run_id):
+    return next(r for r in logged.get("/api/runs").json() if r["id"] == run_id)["weather"]
+
+
+def test_live_weather_change_is_success_only_after_game_confirms(logged):
     station, auth, run = prepare(logged, ["ac.launch", "weather.csp"])
     assert run.status_code == 201, run.text
     run_id = run.json()["id"]
     start(logged, station, auth, run_id)
-    listed = next(r for r in logged.get("/api/runs").json() if r["id"] == run_id)
-    assert listed["weather_control"] is True
+    weather = run_weather(logged, run_id)
+    assert weather["current"] == {"rain": .4, "wetness": 1.0, "water": .4}  # formularz zaczyna od stanu sesji (A08)
     db = logged.app.state.db
-    thread = answer_weather(db, station["id"], "succeeded", {"confirmed": True, "rain": .1, "source": "csp_controller"})
     response = logged.post(f"/api/runs/{run_id}/weather", json={"rain": .1, "wetness": .5, "water": .05, "transition": 20})
-    thread.join()
-    assert response.status_code == 200 and response.json()["source"] == "csp_controller"
+    assert response.status_code == 202 and response.json()["state"] == "requested"
     payload = json.loads(db.one("SELECT payload FROM commands WHERE kind='set_weather'")["payload"])
-    assert payload["transition"] == 20 and payload["attempt_id"]
-    assert db.one("SELECT id FROM audit WHERE action='weather.changed' AND target=?", (run_id,))
-    thread = answer_weather(db, station["id"], "failed", {"error": "Gra nie potwierdziła zmiany pogody"})
-    response = logged.post(f"/api/runs/{run_id}/weather", json={"rain": 0, "wetness": 0, "water": 0})
-    thread.join()
-    assert response.status_code == 409 and "Gra nie potwierdziła" in response.json()["detail"]
+    assert payload["transition"] == 20 and payload["attempt_id"] and payload["change_id"] == response.json()["change_id"]
+    command = db.one("SELECT id FROM commands WHERE kind='set_weather'")["id"]
+    # Agent: gra przyjęła wartości, trwa przejście – to jeszcze nie sukces.
+    apply_command_result(db, station["id"], command, "succeeded", {"state": "transitioning", "confirmed": False,
+                                                                   "sim": {"rain": .3, "wetness": .9, "water": .3}})
+    change = run_weather(logged, run_id)["changes"][0]
+    assert change["state"] == "transitioning" and change["rows"][0]["label"] == "w trakcie przejścia"
+    assert run_weather(logged, run_id)["current"] == {"rain": .1, "wetness": .5, "water": .05}
+    beat = {"version": "0.2.0", "game": "live", "catalog": [], "weather": {
+        "source": "controller", "change_id": payload["change_id"], "state": "applied", "confirmed": True,
+        "sim": {"rain": .1, "wetness": .5, "water": .05}}}
+    assert logged.post("/api/agent/heartbeat", headers=auth, json=beat).status_code == 200
+    assert run_weather(logged, run_id)["changes"][0]["state"] == "applied"
+
+
+def test_a02_negative_confirmation_is_never_success(logged):
+    station, auth, run = prepare(logged, ["ac.launch", "weather.csp"])
+    run_id = run.json()["id"]
+    start(logged, station, auth, run_id)
+    db = logged.app.state.db
+    logged.post(f"/api/runs/{run_id}/weather", json={"rain": .8, "wetness": 1, "water": .5})
+    command = db.one("SELECT id FROM commands WHERE kind='set_weather'")["id"]
+    apply_command_result(db, station["id"], command, "succeeded", {"confirmed": False})
+    assert run_weather(logged, run_id)["changes"][0]["state"] == "failed"
+    logged.post(f"/api/runs/{run_id}/weather", json={"rain": .8, "wetness": 1, "water": .5})
+    second = db.one("SELECT id FROM commands WHERE kind='set_weather' AND status='queued'")["id"]
+    apply_command_result(db, station["id"], second, "succeeded", {"state": "uncertain", "confirmed": False,
+                                                                  "reason": "RainFX jest wyłączony"})
+    change = run_weather(logged, run_id)["changes"][0]
+    assert change["state"] == "uncertain" and "RainFX" in change["rows"][0]["reason"]
+
+
+def test_a07_offline_station_does_not_block_and_partial_change_warns(logged):
+    station, auth, run = prepare(logged, ["ac.launch", "weather.csp"])
+    run_id = run.json()["id"]
+    start(logged, station, auth, run_id)
+    db = logged.app.state.db
+    with db.transaction() as c:
+        c.execute("UPDATE stations SET last_seen=? WHERE id=?", (time.time() - 60, station["id"]))
+    response = logged.post(f"/api/runs/{run_id}/weather", json={"rain": .2, "wetness": .3, "water": .1})
+    assert response.status_code == 409 and "offline" in response.json()["detail"]
+    change = run_weather(logged, run_id)["changes"][0]
+    assert change["state"] == "failed" and change["rows"][0]["reason"] == "Stanowisko offline"
+    from racecoach.weather import analysis_warning
+    assert "niepotwierdzona" in analysis_warning(db, [run_id])
 
 
 class FakeServerManager:
@@ -85,9 +127,12 @@ class FakeServerManager:
         self.started.append(scenario)
         return {"host": "192.168.1.2", "port": 9600, "http_port": 8081, "password": "", "csp_weather": True}
 
-    def weather(self, run_id, payload):
+    def weather(self, run_id, payload, change_id=None):
         self.changes.append(payload)
-        return {"confirmed": True, **payload, "source": "assettoserver_rcon"}
+        return {"state": "transitioning", "confirmed": False, "source": "assettoserver_rcon"}
+
+    def status(self, run_id):
+        return {"alive": True, "kind": "assettoserver", "rain": {"state": "applied"}}
 
     def stop(self, run_id=None):
         pass
@@ -127,13 +172,30 @@ def group(logged, server, race_laps=None):
 
 def test_group_rain_runs_on_assettoserver_and_changes_live(logged):
     server = FakeServerManager(configured=True)
-    run_id, _ = group(logged, server)
+    run_id, stations = group(logged, server)
     assert server.started[0]["conditions"]["rain"] == .6
     listed = next(r for r in logged.get("/api/runs").json() if r["id"] == run_id)
     assert listed["weather_control"] is True and "connection" not in listed["scenario"]
     response = logged.post(f"/api/runs/{run_id}/weather", json={"rain": .2, "wetness": .3, "water": .1, "transition": 10})
-    assert response.status_code == 200 and response.json()["source"] == "assettoserver_rcon"
+    assert response.status_code == 202 and response.json()["state"] == "transitioning"  # przyjęcie to nie wykonanie (A03)
     assert server.changes == [{"rain": .2, "wetness": .3, "water": .1, "transition": 10}]
+    change_id = response.json()["change_id"]
+    from racecoach.weather import record_server_status
+    db = logged.app.state.db
+    record_server_status(db, change_id, "applied", {"server": {"rain": .2}})
+    (first, first_auth), (second, second_auth) = stations
+    probe = lambda rain: {"version": "0.2.0", "game": "live", "catalog": [], "weather": {
+        "source": "probe", "sim": {"rain": rain, "wetness": .3, "water": .1}, "rain_fx": True}}
+    logged.post("/api/agent/heartbeat", headers=first_auth, json=probe(.2))
+    logged.post("/api/agent/heartbeat", headers=second_auth, json=probe(0))
+    change = next(r for r in logged.get("/api/runs").json() if r["id"] == run_id)["weather"]["changes"][0]
+    states = {row["name"]: row["state"] for row in change["rows"]}
+    assert states == {"Serwer AC": "applied", "Stanowisko A": "applied", "Stanowisko B": "transitioning"}
+    with db.transaction() as c:  # po czasie łaski stanowisko bez deszczu jest niepewne, nie potwierdzone
+        c.execute("UPDATE weather_changes SET updated=updated-60 WHERE station_id IS NULL")
+    logged.post("/api/agent/heartbeat", headers=second_auth, json=probe(0))
+    change = next(r for r in logged.get("/api/runs").json() if r["id"] == run_id)["weather"]["changes"][0]
+    assert change["state"] == "partial"
 
 
 def test_virtual_race_changes_weather_on_every_station(logged):
@@ -143,9 +205,8 @@ def test_virtual_race_changes_weather_on_every_station(logged):
     listed = next(r for r in logged.get("/api/runs").json() if r["id"] == run_id)
     assert listed["weather_control"] is True
     db = logged.app.state.db
-    threads = [answer_weather(db, s["id"], "succeeded", {"confirmed": True, "rain": .3, "source": "csp_controller"}) for s, _ in stations]
     response = logged.post(f"/api/runs/{run_id}/weather", json={"rain": .3, "wetness": .4, "water": .1})
-    for thread in threads:
-        thread.join()
-    assert response.status_code == 200, response.text
-    assert len(response.json()["stations"]) == 2
+    assert response.status_code == 202, response.text
+    assert response.json()["stations"] == 2  # oba polecenia od razu, bez czekania na pierwsze stanowisko (A07)
+    commands = db.all("SELECT station_id FROM commands WHERE kind='set_weather'")
+    assert {c["station_id"] for c in commands} == {s["id"] for s, _ in stations}

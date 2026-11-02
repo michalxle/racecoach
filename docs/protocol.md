@@ -21,7 +21,11 @@ Pełny schemat walidacji: OpenAPI `/docs` oraz `backend/racecoach/models.py`.
 Polecenie ma `id`, `station_id`, `kind`, `payload`, `created`, `expires` i `status`.
 Payload uruchomienia zawiera `run_id`, `attempt_id` oraz migawkę scenariusza.
 
-Obsługiwane operacje: `prepare_session`, `start_session`, `stop_session`, `hardware_profile`.
+Obsługiwane operacje: `prepare_session`, `start_session`, `stop_session`, `hardware_profile`,
+`set_weather`, `message`, `export_track`. Wynik `set_weather` ma `state` (`transitioning`, `applied`,
+`uncertain`, `failed`) i odczyt z gry `sim`; `confirmed:true` tylko przy `applied`. Dalszy przebieg
+zmiany agent raportuje w heartbeat (`weather`), a centrala zapisuje go w `weather_changes`.
+Zdarzenie okrążenia ma `outlap` dla wyjazdu z boksu na początku sesji (nie liczy się do wyścigu).
 Przygotowanie ma zwrócić `verified:true`. Gdy wymagany jest profil sprzętu, potrzebny jest
 potwierdzony odczyt. Start ma zwrócić `actual` z oczekiwanym `track_id`, `layout`, `car`
 i jawnym `simulated`. Niezgodność powoduje odmowę przyjęcia sukcesu.
@@ -54,5 +58,7 @@ akcji startu; zgłasza `unknown` i oznacza poprzednią próbę jako przerwaną.
 
 Scenariusz i pakiet toru są kopiowane do realizacji. Próba przechowuje tożsamość kursanta,
 stanowiska, pozycję planu oraz rzeczywiście potwierdzoną konfigurację.
-Zmiana wzorca ćwiczenia nie usuwa dawnych nagrań. Zatwierdzony wzorzec jest udostępniany
-kursantom bez prywatnych notatek i identyfikacji innego kursanta.
+Zmiana wzorca ćwiczenia nie usuwa dawnych nagrań. Kursanci widzą z cudzej próby tylko zatwierdzone
+okrążenie wzorcowe – bez pozostałych okrążeń, wskazówek, notatek, eksportu i identyfikacji innego kursanta.
+Tytuł ćwiczenia jest zapisany w migawce sesji, więc zmiana nazwy scenariusza nie zmienia historii.
+Ocena próby zmienia status pozycji planu tylko wtedy, gdy pozycja wskazuje tę samą wersję scenariusza.

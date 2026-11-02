@@ -84,9 +84,13 @@ def set_yaml_keys(text, values):
     return "\n".join(lines) + "\n"
 
 
+def script_section(name, url, index):
+    """Sekcja csp_extra_options.ini z online-skryptem CSP pobieranym przez stanowiska z centrali."""
+    return f"\n[SCRIPT_{index}-racecoach_{name}]\nSCRIPT = '{url}'\n"
+
+
 def collision_script_section(url):
-    """Sekcja csp_extra_options.ini z online-skryptem CSP wyłączającym kolizje między autami."""
-    return f"\n[SCRIPT_90-racecoach_no_collisions]\nSCRIPT = '{url}'\n"
+    return script_section("no_collisions", url, 90)
 
 
 class RconError(RuntimeError):
@@ -149,6 +153,8 @@ class ServerManager:
         self.rain_thread = None
         self.rain_generation = 0
         self.rain_status = None
+        # Wywoływane przy każdej zmianie stanu deszczu: listener(change_id, stan, szczegóły).
+        self.listener = None
 
     @property
     def configured(self):
@@ -203,7 +209,13 @@ class ServerManager:
             for name in list(config.sections()):
                 if name in ("PRACTICE", "QUALIFY", "RACE", "BOOK", "DYNAMIC_TRACK") or name.startswith("WEATHER_"):
                     config.remove_section(name)
-            if scenario.get("race_laps"):
+            if scenario.get("race_laps") and scenario.get("grid_start"):
+                if kind != ASSETTOSERVER:
+                    raise RuntimeError("Start wyścigu na sygnał wymaga AssettoServer (RCON); acServer.exe od Kunos startuje wyścig sam po czasie oczekiwania")
+                # Rozgrzewka trwa, aż instruktor da sygnał (RCON next_session) – wtedy AC ustawia auta na polach i zapala światła.
+                config["PRACTICE"] = {"NAME": "Rozgrzewka", "TIME": str(max(scenario["duration"], 60)), "IS_OPEN": "1"}
+                config["RACE"] = {"NAME": "Wyścig", "LAPS": str(scenario["race_laps"]), "WAIT_TIME": "10", "IS_OPEN": "2"}
+            elif scenario.get("race_laps"):
                 config["RACE"] = {"NAME": "Wyścig", "LAPS": str(scenario["race_laps"]), "WAIT_TIME": "60", "IS_OPEN": "2"}
             else:
                 config["PRACTICE"] = {"NAME": "Szkolenie", "TIME": str(scenario["duration"]), "IS_OPEN": "1"}
@@ -253,11 +265,13 @@ class ServerManager:
                 if kind == ASSETTOSERVER:
                     extra = extra_path.read_text(encoding="utf-8-sig") if extra_path.exists() else ""
                     extra_path.write_text(set_yaml_keys(extra, {"EnableWeatherFx": "true", "RconPort": str(self.rcon_port)}), encoding="utf-8")
+                    # Skrypty pobiera każde stanowisko z centrali (port panelu musi być otwarty w sieci: -Lan).
+                    base = f"http://{os.environ['RACECOACH_SERVER_HOST']}:{os.getenv('RACECOACH_PORT', '8000')}/api/ac/"
+                    sections = script_section("weather_probe", base + "weather-probe.lua", 91)
                     if not collisions:
-                        # Skrypt pobiera każde stanowisko z centrali (port panelu musi być otwarty w sieci: -Lan).
-                        url = f"http://{os.environ['RACECOACH_SERVER_HOST']}:{os.getenv('RACECOACH_PORT', '8000')}/api/ac/no-collisions.lua"
-                        current = csp_path.read_text(encoding="utf-8-sig") if csp_path.exists() else ""
-                        csp_path.write_text(current.rstrip() + "\n" + collision_script_section(url), encoding="utf-8")
+                        sections += collision_script_section(base + "no-collisions.lua")
+                    current = csp_path.read_text(encoding="utf-8-sig") if csp_path.exists() else ""
+                    csp_path.write_text(current.rstrip() + "\n" + sections, encoding="utf-8")
                 self.log = (backup_dir / "server.log").open("ab")
                 self.process = subprocess.Popen([str(binary)], cwd=folder, stdout=self.log, stderr=subprocess.STDOUT)
                 self.run_id = run_id
@@ -314,11 +328,23 @@ class ServerManager:
         if "rain has been set" not in reply.lower():
             raise RconError("Serwer nie potwierdził zmiany deszczu: " + (reply.strip() or "brak odpowiedzi"))
 
-    def _schedule_rain(self, target, transition, wait_for_server=0):
-        """Ustawia deszcz od razu albo płynnie przez ``transition`` sekund (krok co 1 s)."""
+    def _notify(self, change_id, state, detail):
+        if self.listener and change_id:
+            try:
+                self.listener(change_id, state, detail)
+            except Exception:  # zapis stanu nie może zatrzymać przejścia
+                log.exception("Nie zapisano stanu pogody %s", change_id)
+
+    def _schedule_rain(self, target, transition, wait_for_server=0, change_id=None, first_sent=False):
+        """Ustawia deszcz od razu albo płynnie przez ``transition`` sekund (krok co 1 s).
+
+        Stan (pending/transitioning/applied/failed) trafia do ``rain_status`` i do ``listener`` – sukces
+        oznacza, że serwer przyjął ostatni krok, a nie samo przyjęcie polecenia (audyt A03).
+        """
         self.rain_generation += 1
         generation, rcon, start = self.rain_generation, self.rcon, dict(self.rain or target)
-        self.rain_status = {"state": "pending", "target": target}
+        self.rain_status = {"state": "pending" if wait_for_server else "transitioning", "target": target,
+                            "change_id": change_id, "since": time.time()}
 
         def run():
             deadline = time.monotonic() + wait_for_server
@@ -327,9 +353,16 @@ class ServerManager:
                 for step in range(1, steps + 1):
                     share = step / steps
                     values = {k: start[k] + (target[k] - start[k]) * share for k in target}
+                    if step == 1 and first_sent and steps > 1:
+                        # Pierwszy krok wysłało już weather(), żeby od razu sprawdzić RCON.
+                        self.rain = values
+                        time.sleep(1)
+                        continue
                     while True:
                         if generation != self.rain_generation:
                             return
+                        if self.process is not None and self.process.poll() is not None:
+                            raise RconError("Proces serwera AC zakończył się")
                         try:
                             self._send_rain(rcon, values)
                             break
@@ -341,11 +374,13 @@ class ServerManager:
                     if step < steps:
                         time.sleep(1)
                 if generation == self.rain_generation:
-                    self.rain_status = {"state": "applied", "target": target}
+                    self.rain_status = {**self.rain_status, "state": "applied", "since": time.time()}
+                    self._notify(change_id, "applied", {"server": dict(target)})
             except Exception as exc:
                 log.error("Deszcz na serwerze AC nie został ustawiony: %s", exc)
                 if generation == self.rain_generation:
-                    self.rain_status = {"state": "failed", "target": target, "error": str(exc)}
+                    self.rain_status = {**self.rain_status, "state": "failed", "error": str(exc), "since": time.time()}
+                    self._notify(change_id, "failed", {"error": str(exc)})
 
         if transition <= 0 and not wait_for_server:
             run()
@@ -355,14 +390,37 @@ class ServerManager:
         self.rain_thread = threading.Thread(target=run, name="racecoach-server-rain", daemon=True)
         self.rain_thread.start()
 
-    def weather(self, run_id, payload):
+    def race_start(self, run_id):
+        """Sygnał startu wyścigu: przejście z rozgrzewki do sesji wyścigu (komenda next_session)."""
+        if self.rcon is None or self.run_id != run_id or not self.process or self.process.poll() is not None:
+            raise RuntimeError("Serwer tej sesji nie działa albo nie obsługuje RCON (wymagany AssettoServer)")
+        reply = self.rcon.command("next_session")
+        if "ok" not in reply.lower():
+            raise RconError("Serwer nie zmienił sesji: " + (reply.strip() or "brak odpowiedzi"))
+        return reply
+
+    def status(self, run_id):
+        """Stan zarządzanego serweru dla panelu i bariery startu: czy działa i jak z deszczem."""
+        if self.run_id != run_id:
+            return None
+        alive = self.process is not None and self.process.poll() is None
+        return {"alive": alive, "kind": self.kind, "rain": dict(self.rain_status) if self.rain_status else None}
+
+    def weather(self, run_id, payload, change_id=None):
+        """Zmiana deszczu podczas jazdy. Zwraca stan po przyjęciu przez serwer, nie końcowy sukces."""
         if self.rcon is not None and self.run_id == run_id and self.process and self.process.poll() is None:
             target = {k: max(0.0, min(1.0, float(payload[k]))) for k in ("rain", "wetness", "water")}
             transition = float(payload.get("transition", 30) or 0)
-            # Pierwszy krok wysyłamy od razu, żeby odpowiedź serwera potwierdziła, że RCON działa.
-            self._send_rain(self.rcon, dict(self.rain or target) if transition > 0 else target)
-            self._schedule_rain(target, transition)
-            return {"confirmed": True, **target, "transition_s": transition, "source": "assettoserver_rcon"}
+            if transition <= 0:
+                self._schedule_rain(target, 0, change_id=change_id)
+                return {"state": "applied", "confirmed": True, "target": target, "transition_s": 0, "source": "assettoserver_rcon"}
+            # Pierwszy krok od razu: odpowiedź serwera potwierdza, że RCON działa; reszta w tle.
+            steps = max(1, int(round(transition)))
+            start = dict(self.rain or target)
+            self._send_rain(self.rcon, {k: start[k] + (target[k] - start[k]) / steps for k in target})
+            self._schedule_rain(target, transition, change_id=change_id, first_sent=True)
+            return {"state": "transitioning", "confirmed": False, "target": target, "transition_s": transition,
+                    "source": "assettoserver_rcon"}
         bridge = os.getenv("RACECOACH_WEATHER_BRIDGE")
         secret = os.getenv("RACECOACH_WEATHER_TOKEN")
         if not bridge or not secret:
@@ -373,4 +431,4 @@ class ServerManager:
         result = response.json()
         if result.get("confirmed") is not True:
             raise RuntimeError("Most pogodowy nie potwierdził wykonania")
-        return result
+        return {**result, "state": "applied"}

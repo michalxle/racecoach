@@ -87,7 +87,10 @@ def classification(db, run_id, race_laps):
                   "JOIN users u ON u.id=a.trainee_id JOIN stations s ON s.id=a.station_id WHERE a.run_id=?", (run_id,))
     result = []
     for row in rows:
-        laps = db.all("SELECT lap_no,time_ms,valid FROM laps WHERE attempt_id=? ORDER BY lap_no", (row["id"],))
+        # Okrążenie wyjazdowe z boksu nie jest okrążeniem wyścigu (A09); okrążenie z pit stopem jest.
+        # Przy starcie na sygnał liczą się tylko okrążenia rozpoczęte po sygnale (race_lap=1).
+        laps = db.all("SELECT lap_no,time_ms,valid FROM laps WHERE attempt_id=? AND outlap=0 AND COALESCE(race_lap,1)=1 ORDER BY lap_no",
+                      (row["id"],))
         counted = laps[:race_laps] if race_laps else laps
         valid = [l["time_ms"] for l in counted if l["valid"]]
         result.append({"attempt_id": row["id"], "trainee_id": row["trainee_id"], "trainee_name": row["trainee_name"], "station_name": row["station_name"],
@@ -102,27 +105,31 @@ def classification(db, run_id, race_laps):
 
 
 COMBO = ("json_extract(r.scenario,'$.track_id')", "json_extract(r.scenario,'$.layout')", "json_extract(r.scenario,'$.car')")
+# Warunki porównywalności rankingu: deszcz na starcie albo jakakolwiek zmiana pogody w sesji = „mokro”.
+COND = ("(CASE WHEN COALESCE(json_extract(r.scenario,'$.conditions.rain'),0)>0 "
+        "OR EXISTS(SELECT 1 FROM weather_changes w WHERE w.run_id=r.id) THEN 'wet' ELSE 'dry' END)")
 
 
-def leaderboard(db, track, layout, car):
+def leaderboard(db, track, layout, car, cond=None):
+    where = f"l.valid=1 AND {COMBO[0]}=? AND {COMBO[1]}=? AND {COMBO[2]}=?" + (f" AND {COND}=?" if cond else "")
+    args = (track, layout, car) + ((cond,) if cond else ())
     rows = db.all(f"SELECT a.trainee_id,u.name,MIN(l.time_ms) AS best_ms,COUNT(*) AS laps FROM laps l JOIN attempts a ON a.id=l.attempt_id "
-                  f"JOIN runs r ON r.id=a.run_id JOIN users u ON u.id=a.trainee_id WHERE l.valid=1 AND {COMBO[0]}=? AND {COMBO[1]}=? "
-                  f"AND {COMBO[2]}=? GROUP BY a.trainee_id ORDER BY best_ms", (track, layout, car))
+                  f"JOIN runs r ON r.id=a.run_id JOIN users u ON u.id=a.trainee_id WHERE {where} GROUP BY a.trainee_id ORDER BY best_ms", args)
     leader = rows[0]["best_ms"] if rows else None
     for rank, row in enumerate(rows, 1):
         row.update(rank=rank, gap_ms=row["best_ms"] - leader)
         lap = db.one(f"SELECT l.created FROM laps l JOIN attempts a ON a.id=l.attempt_id JOIN runs r ON r.id=a.run_id WHERE a.trainee_id=? "
-                     f"AND l.valid=1 AND l.time_ms=? AND {COMBO[0]}=? AND {COMBO[1]}=? AND {COMBO[2]}=? LIMIT 1",
-                     (row["trainee_id"], row["best_ms"], track, layout, car))
+                     f"AND l.time_ms=? AND {where} LIMIT 1", (row["trainee_id"], row["best_ms"]) + args)
         row["date"] = lap["created"] if lap else None
     return rows
 
 
 def combos(db):
-    rows = db.all(f"SELECT {COMBO[0]} AS track,{COMBO[1]} AS layout,{COMBO[2]} AS car,json_extract(r.scenario,'$.track.name') AS track_name,"
+    rows = db.all(f"SELECT {COMBO[0]} AS track,{COMBO[1]} AS layout,{COMBO[2]} AS car,{COND} AS cond,"
+                  f"json_extract(r.scenario,'$.track.name') AS track_name,"
                   f"COUNT(*) AS laps,SUM(l.valid) AS valid_laps,MIN(CASE WHEN l.valid=1 THEN l.time_ms END) AS record_ms,"
                   f"COUNT(DISTINCT a.trainee_id) AS drivers FROM laps l JOIN attempts a ON a.id=l.attempt_id JOIN runs r ON r.id=a.run_id "
-                  f"GROUP BY 1,2,3 ORDER BY laps DESC")
+                  f"GROUP BY 1,2,3,4 ORDER BY laps DESC")
     return [r for r in rows if r["record_ms"] is not None]
 
 
@@ -148,22 +155,22 @@ def achievements(laps, records, races):
 
 def profile(db, trainee_id):
     laps = db.all(f"SELECT l.time_ms,l.valid,l.offtracks,l.created,a.id AS attempt_id,r.id AS run_id,{COMBO[0]} AS track,{COMBO[1]} AS layout,"
-                  f"{COMBO[2]} AS car,json_extract(r.scenario,'$.track.name') AS track_name,json_extract(r.scenario,'$.track.length') AS length "
+                  f"{COMBO[2]} AS car,{COND} AS cond,json_extract(r.scenario,'$.track.name') AS track_name,json_extract(r.scenario,'$.track.length') AS length "
                   f"FROM laps l JOIN attempts a ON a.id=l.attempt_id JOIN runs r ON r.id=a.run_id WHERE a.trainee_id=? ORDER BY l.created",
                   (trainee_id,))
     records = {}
     for lap in laps:
         if lap["valid"]:
-            key = (lap["track"], lap["layout"], lap["car"])
+            key = (lap["track"], lap["layout"], lap["car"], lap["cond"])
             if key not in records or lap["time_ms"] < records[key]["best_ms"]:
-                records[key] = {"track": lap["track"], "layout": lap["layout"], "car": lap["car"], "track_name": lap["track_name"],
-                                "best_ms": lap["time_ms"], "date": lap["created"]}
+                records[key] = {"track": lap["track"], "layout": lap["layout"], "car": lap["car"], "cond": lap["cond"],
+                                "track_name": lap["track_name"], "best_ms": lap["time_ms"], "date": lap["created"]}
     for record in records.values():
-        board = leaderboard(db, record["track"], record["layout"], record["car"])
+        board = leaderboard(db, record["track"], record["layout"], record["car"], record["cond"])
         record["rank"] = next((r["rank"] for r in board if r["trainee_id"] == trainee_id), None)
         record["drivers"] = len(board)
         record["progress"] = [{"date": l["created"], "time_ms": l["time_ms"]} for l in laps
-                              if l["valid"] and (l["track"], l["layout"], l["car"]) == (record["track"], record["layout"], record["car"])]
+                              if l["valid"] and (l["track"], l["layout"], l["car"], l["cond"]) == (record["track"], record["layout"], record["car"], record["cond"])]
     races = []
     for run in db.all("SELECT DISTINCT r.id,r.scenario,r.created FROM runs r JOIN attempts a ON a.run_id=r.id "
                       "WHERE a.trainee_id=? AND json_extract(r.scenario,'$.race_laps') IS NOT NULL", (trainee_id,)):
@@ -188,15 +195,17 @@ def register_coaching_routes(app, db):
         if record["station_id"] != source["id"]:
             raise HTTPException(403, "Próba należy do innego stanowiska")
         with db.transaction() as c:
-            c.execute("INSERT OR IGNORE INTO laps VALUES (?,?,?,?,?,?,?,?,?,?)",
+            c.execute("INSERT OR IGNORE INTO laps(attempt_id,lap_no,lap,time_ms,valid,offtracks,reason,tips,trace,created,outlap,race_lap) "
+                      "VALUES (?,?,?,?,?,?,?,?,?,?,?,?)",
                       (attempt_id, body.lap_no, body.lap, body.time_ms, int(body.valid), body.offtracks, body.reason,
-                       dump(body.tips), dump(body.trace) if body.trace else None, time.time()))
+                       dump(body.tips), dump(body.trace) if body.trace else None, time.time(), int(body.outlap),
+                       None if body.race_lap is None else int(body.race_lap)))
         return {"ok": True}
 
     @app.get("/api/attempts/{attempt_id}/coach")
     def attempt_coach(attempt_id: str, current=Depends(user)):
         from .training import can_read_attempt
-        can_read_attempt(db, attempt_id, current)
+        can_read_attempt(db, attempt_id, current, whole=True)
         rows = db.all("SELECT lap_no,lap,time_ms,valid,offtracks,reason,tips FROM laps WHERE attempt_id=? ORDER BY lap_no", (attempt_id,))
         for row in rows:
             row["tips"] = json.loads(row["tips"])
@@ -214,8 +223,8 @@ def register_coaching_routes(app, db):
 
     @app.get("/api/leaderboard")
     def board(track: str = Query(max_length=100), car: str = Query(max_length=100), layout: str = Query("", max_length=100),
-              current=Depends(user)):
-        return leaderboard(db, track, layout, car)
+              cond: str | None = Query(None, pattern="^(dry|wet)$"), current=Depends(user)):
+        return leaderboard(db, track, layout, car, cond)
 
     @app.get("/api/trainees/{trainee_id}/profile")
     def trainee_profile(trainee_id: str, current=Depends(user)):

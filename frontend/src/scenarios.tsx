@@ -1,0 +1,297 @@
+/** Scenariusze treningowe: lista, edycja, archiwum i przenoszenie pozycji planów. */
+import { useState } from "react";
+import {
+  ArrowDownToLine,
+  ArrowRight,
+  Gauge,
+  Plus,
+  SlidersHorizontal,
+  X,
+} from "lucide-react";
+import { api, post, statusNames } from "./api";
+import type { Data } from "./types";
+import { TrackMap } from "./visuals";
+import { modeName, weatherName, Empty, Button, PageIntro, Dialog } from "./ui";
+import type { Modal, OpenItem, Migration } from "./ui";
+
+export function Exercises({
+  data,
+  onModal,
+  action,
+  pending,
+  refresh,
+  notify,
+  onMigrate,
+}: {
+  data: Data;
+  onModal: (m: Modal) => void;
+  action: (path: string, body?: unknown, message?: string) => Promise<void>;
+  pending: boolean;
+  refresh: () => Promise<void>;
+  notify: (text: string, error?: boolean) => void;
+  onMigrate: (migration: Migration) => void;
+}) {
+  const [showArchived, setShowArchived] = useState(false);
+  const archivedCount = data.exercises.filter((e) => e.archived).length;
+  const visible = data.exercises.filter((e) => showArchived || !e.archived);
+  async function remove(e: Data["exercises"][number]) {
+    const history = (e.runs ?? 0) > 0;
+    const question = history
+      ? `Scenariusz „${e.title}” ma przejazdy lub pozycje w planach. Przenieść go do archiwum? Historia zostanie zachowana.`
+      : `Usunąć scenariusz „${e.title}”? Nie ma przejazdów, więc zostanie usunięty na stałe.`;
+    if (!window.confirm(question)) return;
+    try {
+      const result = await api<{ archived: boolean }>(`/exercises/${e.id}`, {
+        method: "DELETE",
+      });
+      await refresh();
+      notify(
+        result.archived
+          ? "Scenariusz przeniesiony do archiwum. Historia przejazdów została zachowana."
+          : "Scenariusz usunięty.",
+      );
+    } catch (err) {
+      notify((err as Error).message, true);
+    }
+  }
+  return (
+    <>
+      <PageIntro
+        eyebrow="POWTARZALNE WARUNKI"
+        title="Scenariusze treningowe."
+        description="Zestaw auta, toru i warunków tworzy wersję ćwiczenia przypisywaną do planu."
+      >
+        <Button secondary onClick={() => onModal({ kind: "import" })}>
+          <ArrowDownToLine size={16} />
+          Importuj tor
+        </Button>
+        <Button secondary onClick={() => onModal({ kind: "quick" })}>
+          <Gauge size={16} />
+          Szybki przejazd
+        </Button>
+        <Button onClick={() => onModal({ kind: "exercise" })}>
+          <Plus size={16} />
+          Nowy scenariusz
+        </Button>
+      </PageIntro>
+      {archivedCount > 0 && (
+        <label className="toggle-archived">
+          <input
+            type="checkbox"
+            checked={showArchived}
+            onChange={(e) => setShowArchived(e.target.checked)}
+          />
+          Pokaż archiwalne ({archivedCount})
+        </label>
+      )}
+      <div className="exercise-grid">
+        {visible.map((e) => {
+          const track = data.tracks.find((t) => t.id === e.track_id);
+          return (
+            <section
+              key={e.id}
+              className={`panel exercise-card${e.archived ? " archived" : ""}`}
+            >
+              {track && <TrackMap track={track} compact />}
+              <div className="exercise-body">
+                <div className="eyebrow">
+                  {e.archived ? "ARCHIWUM · " : ""}
+                  {modeName(e.mode)} · REWIZJA {e.revision}
+                  {e.runs ? ` · ${e.runs} SESJI` : ""}
+                </div>
+                <h2>{e.title}</h2>
+                <p>
+                  {e.track_name} · {data.carNames[e.car] ?? e.car}
+                </p>
+                <div className="exercise-values">
+                  <div>
+                    <span>Temperatura</span>
+                    <strong>
+                      {e.conditions.air_temp}°C / {e.conditions.road_temp}°C
+                    </strong>
+                  </div>
+                  <div>
+                    <span>Przyczepność</span>
+                    <strong>{Math.round(e.conditions.grip * 100)}%</strong>
+                  </div>
+                  <div>
+                    <span>Warunki</span>
+                    <strong>
+                      {weatherName(e.conditions.weather)}
+                      {e.conditions.rain
+                        ? ` · deszcz ${Math.round(e.conditions.rain * 100)}%`
+                        : ""}
+                    </strong>
+                  </div>
+                  <div>
+                    <span>Czas sesji</span>
+                    <strong>
+                      {e.duration} min · {e.conditions.time}
+                    </strong>
+                  </div>
+                </div>
+                <div className="exercise-actions">
+                  {e.archived && e.successor_id && (
+                    <button
+                      className="button secondary small"
+                      onClick={async () => {
+                        const items = await api<OpenItem[]>(
+                          `/exercises/${e.id}/open-items`,
+                        );
+                        if (!items.length)
+                          notify(
+                            "Ta wersja nie ma niezaczętych pozycji planów do przeniesienia.",
+                          );
+                        else
+                          onMigrate({
+                            from: e.id,
+                            to: e.successor_id!,
+                            items,
+                          });
+                      }}
+                    >
+                      <ArrowRight size={14} />
+                      Pozycje planów
+                    </button>
+                  )}
+                  {e.archived ? (
+                    <button
+                      className="button secondary small"
+                      disabled={pending}
+                      onClick={() =>
+                        action(
+                          `/exercises/${e.id}/restore`,
+                          {},
+                          "Scenariusz przywrócony z archiwum.",
+                        )
+                      }
+                    >
+                      Przywróć
+                    </button>
+                  ) : (
+                    <>
+                      <button
+                        className="button secondary small"
+                        onClick={() => onModal({ kind: "exercise", id: e.id })}
+                      >
+                        <SlidersHorizontal size={14} />
+                        Edytuj
+                      </button>
+                      <button
+                        className="button secondary small"
+                        disabled={pending}
+                        onClick={() => remove(e)}
+                      >
+                        <X size={14} />
+                        {(e.runs ?? 0) > 0 ? "Archiwizuj" : "Usuń"}
+                      </button>
+                    </>
+                  )}
+                </div>
+              </div>
+            </section>
+          );
+        })}
+      </div>
+      {!data.exercises.length && (
+        <section className="panel">
+          <Empty title="Zbuduj katalog ćwiczeń">
+            Wybierz „Nowy scenariusz” – tory i auta pochodzą z gry na
+            stanowiskach. Do jednorazowej jazdy użyj „Szybki przejazd”.
+          </Empty>
+        </section>
+      )}
+    </>
+  );
+}
+
+/** Świadomy wybór pozycji planów przenoszonych na nową rewizję scenariusza (audyt A01). */
+export function MigrationDialog({
+  migration,
+  onClose,
+  onDone,
+}: {
+  migration: Migration;
+  onClose: () => void;
+  onDone: (count: number) => Promise<void>;
+}) {
+  const [chosen, setChosen] = useState<string[]>([]),
+    [busy, setBusy] = useState(false),
+    [error, setError] = useState("");
+  async function save() {
+    setBusy(true);
+    setError("");
+    try {
+      if (chosen.length)
+        await post(`/exercises/${migration.from}/migrate`, {
+          to: migration.to,
+          plan_item_ids: chosen,
+        });
+      await onDone(chosen.length);
+    } catch (e) {
+      setError((e as Error).message);
+    } finally {
+      setBusy(false);
+    }
+  }
+  return (
+    <Dialog
+      title="Pozycje planów a nowa wersja"
+      subtitle="Przeniesione pozycje będzie trzeba przejechać w nowej wersji. Wcześniejsze próby nie zaliczą nowej wersji."
+      onClose={onClose}
+    >
+      <p className="muted">
+        Te pozycje planów wskazują poprzednią wersję scenariusza i nie są
+        jeszcze zaczęte. Zaznacz te, które mają przejść na nową wersję.
+        Niezaznaczone zostaną przy wersji archiwalnej (bez możliwości startu,
+        dopóki jej nie przywrócisz).
+      </p>
+      {migration.items.map((i) => (
+        <label className="check-row" key={i.id}>
+          <input
+            type="checkbox"
+            checked={chosen.includes(i.id)}
+            onChange={(e) =>
+              setChosen(
+                e.target.checked
+                  ? [...chosen, i.id]
+                  : chosen.filter((x) => x !== i.id),
+              )
+            }
+          />
+          <span>
+            {i.trainee_name} · {i.sequence}. {i.title}
+            <small>
+              {i.plan_title} · {statusNames[i.status] || i.status}
+            </small>
+          </span>
+        </label>
+      ))}
+      <button
+        type="button"
+        className="text-button"
+        onClick={() => setChosen(migration.items.map((i) => i.id))}
+      >
+        Zaznacz wszystkie
+      </button>
+      {error && (
+        <div className="notice error" role="alert">
+          {error}
+        </div>
+      )}
+      <div className="dialog-actions">
+        <button type="button" className="button secondary" onClick={onClose}>
+          Zostaw przy starej wersji
+        </button>
+        <button className="button" disabled={busy} onClick={save}>
+          {busy
+            ? "Zapisywanie…"
+            : chosen.length
+              ? `Przenieś zaznaczone (${chosen.length})`
+              : "Nie przenoś"}
+          <ArrowRight size={16} />
+        </button>
+      </div>
+    </Dialog>
+  );
+}

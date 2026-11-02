@@ -16,17 +16,20 @@ from pathlib import Path
 
 log = logging.getLogger("racecoach.overlay")
 APPS = Path(__file__).resolve().parent.parent / "acapps"
+LUA_APPS = Path(__file__).resolve().parent.parent / "luaapps"
 MAP_KEYS = ("WIDTH", "HEIGHT", "MARGIN", "SCALE_FACTOR", "X_OFFSET", "Z_OFFSET", "DRAWING_SIZE")
 
 
 def install_apps(game_dir):
-    """Kopiuje aplikacje RaceCoach do <gra>/apps/python (tylko zmienione pliki)."""
+    """Kopiuje aplikacje RaceCoach do <gra>/apps/python i apps/lua (tylko zmienione pliki)."""
     installed = []
-    for source in sorted(p for p in APPS.iterdir() if p.is_dir()):
-        target = Path(game_dir) / "apps/python" / source.name
+    sources = [(p, "apps/python", "*.py") for p in sorted(APPS.iterdir()) if p.is_dir()]
+    sources += [(p, "apps/lua", "*.*") for p in sorted(LUA_APPS.iterdir()) if p.is_dir()] if LUA_APPS.is_dir() else []
+    for source, folder, pattern in sources:
+        target = Path(game_dir) / folder / source.name
         try:
             target.mkdir(parents=True, exist_ok=True)
-            for file in source.glob("*.py"):
+            for file in source.glob(pattern):
                 destination = target / file.name
                 if not destination.exists() or destination.read_bytes() != file.read_bytes():
                     shutil.copyfile(file, destination)
@@ -94,6 +97,9 @@ def exclusive_fullscreen(documents):
         return False
 
 
+_UNSET = object()
+
+
 class AppFiles:
     """Zapis plików czytanych przez aplikacje RaceCoach w grze."""
 
@@ -101,7 +107,8 @@ class AppFiles:
         self.folder = Path(game_dir) / "apps/python/RaceCoach"
         self.documents = documents
         self.last = None
-        self.reference_id = None
+        # Brak zapisu po starcie agenta: pierwszy update zawsze nadpisuje pliki z poprzedniej sesji (A09).
+        self.reference_id = _UNSET
 
     def _write(self, name, data):
         try:
@@ -109,8 +116,10 @@ class AppFiles:
             temporary = self.folder / (name + ".tmp")
             temporary.write_text(json.dumps(data, ensure_ascii=False), encoding="utf-8")
             temporary.replace(self.folder / name)
+            return True
         except OSError as exc:
             log.debug("Nie można zapisać %s: %s", name, exc)
+            return False
 
     def update(self, state, reference, desktop_overlay):
         live = state.get("live") or {}
@@ -118,16 +127,19 @@ class AppFiles:
         data = {"goal": session.get("goal") or session.get("exercise") or "", "message": state.get("message"),
                 "tips": state.get("tips"), "best_ms": live.get("best_ms"), "pb_ms": state.get("pb_ms"),
                 "ref_label": (state.get("ref") or {}).get("label", ""), "layout": state.get("layout") or {},
-                "screen": screen_size(self.documents), "desktop_overlay": bool(desktop_overlay)}
-        if data != self.last:
+                "screen": screen_size(self.documents), "desktop_overlay": bool(desktop_overlay),
+                "ghost": bool(state.get("ghost"))}
+        # Pamięć podręczna zmienia się dopiero po udanym zapisie – nieudany zapis zostanie ponowiony.
+        if data != self.last and self._write("overlay.json", {**data, "id": time.time()}):
             self.last = data
-            self._write("overlay.json", {**data, "id": time.time()})
         rid = (reference or {}).get("id")
         if rid != self.reference_id:
-            self.reference_id = rid
             if reference:
-                self._write("reference.json", {"id": time.time(), "time_ms": reference["time_ms"], "len_m": reference["len_m"],
-                                               "t": reference["t"], "x": reference["x"], "z": reference["z"],
-                                               "corners": reference.get("meta", {}).get("corners", []), "label": reference.get("label", "")})
+                written = self._write("reference.json", {"id": time.time(), "time_ms": reference["time_ms"], "len_m": reference["len_m"],
+                                                         "t": reference["t"], "x": reference["x"], "z": reference["z"],
+                                                         "corners": reference.get("meta", {}).get("corners", []),
+                                                         "label": reference.get("label", "")})
             else:
-                self._write("reference.json", {"id": time.time(), "none": True})
+                written = self._write("reference.json", {"id": time.time(), "none": True})
+            if written:
+                self.reference_id = rid

@@ -9,8 +9,36 @@ import time
 from .db import dump
 from .routes import apply_command_result
 from .security import digest, password_hash
-from .telemetry import store_chunk
+from .telemetry import load_samples, split_laps, store_chunk
 from .training import finish_attempt
+
+
+def demo_session(factor, variant, laps=3):
+    """Kilka okrążeń z rzędu (syntetycznie): każde kolejne trochę szybsze i z inną linią."""
+    samples = []
+    for lap in range(laps):
+        start = samples[-1]["t"] + .01 if samples else 0
+        samples += demo_lap(factor * (1 - lap * .006), variant + lap * .15, lap=lap, seq_start=len(samples), start_time=start)
+    return samples
+
+
+def record_demo_laps(db, attempt_id):
+    """Zdarzenia okrążeń jak od trenera na stanowisku – demo pokazuje rankingi, rekordy i wskazówki (A14)."""
+    laps = split_laps(load_samples(db, attempt_id))
+    best = None
+    with db.transaction() as c:
+        for number, lap in enumerate(laps, 1):
+            time_ms = int(round(lap["duration"] * 1000))
+            if lap["usable"]:
+                tip = ("Najlepsze okrążenie sesji." if best is None or time_ms < best else
+                       f"+{(time_ms - best) / 1000:.3f} s do najlepszego w sesji. Zakręt 3: hamujesz ok. 15 m za wcześnie.")
+                best = time_ms if best is None else min(best, time_ms)
+            else:
+                tip = "Okrążenie niepełne – bez porównania."
+            c.execute("INSERT OR IGNORE INTO laps(attempt_id,lap_no,lap,time_ms,valid,offtracks,reason,tips,trace,created,outlap) "
+                      "VALUES (?,?,?,?,?,?,?,?,?,?,?)",
+                      (attempt_id, number, lap["lap"], time_ms, int(lap["usable"]), 0, "" if lap["usable"] else "dane",
+                       dump({"summary": tip + " (dane syntetyczne)", "lines": []}), None, time.time(), 0))
 
 
 def coordinate(p):
@@ -89,16 +117,17 @@ def seed(db):
             c.execute("INSERT INTO attempts(id,run_id,trainee_id,station_id,plan_item_id,status,config,note,created) VALUES (?,?,?,?,?,?,?,?,?)",
                       (attempt_id, run_id, student, "demo-01", student + "-0", "completed", dump({"track_id": "demo_circuit", "layout": "training", "car": "training_gt", "simulated": True}), note, created))
     for i, factor in enumerate([1, 1.04, 1.025, 1.06]):
-        samples = demo_lap(factor, i * .4)
+        samples = demo_session(factor, i * .4)
         for index in range(0, len(samples), 500):
             store_chunk(db, f"seed-attempt-{i}", f"seed-{index}", samples[index:index + 500])
+        record_demo_laps(db, f"seed-attempt-{i}")
     instructor = db.one("SELECT id FROM users WHERE role='instructor' LIMIT 1")
     if instructor:
         with db.transaction() as c:
             c.execute("INSERT INTO exercise_references VALUES (?,?,?,?,?)", ("braking", "seed-attempt-0", 0, instructor["id"], time.time()))
 
 
-async def demo_loop(db):
+async def demo_loop(db, app=None):
     jobs = {}
     # A restart never resumes a process or an unconfirmed demo start silently.
     with db.transaction() as c:
@@ -139,6 +168,9 @@ async def demo_loop(db):
                     finish_attempt(db, payload["attempt_id"], "interrupted", json.loads(record["config"]), "Zatrzymano demo przez instruktora")
                     apply_command_result(db, source["id"], cmd["id"], "succeeded", {"stopped": True, "simulated": True})
                     state.update({"game": "idle", "active_attempt": None})
+                elif cmd["kind"] in ("race_start", "message"):
+                    # Demo nie ma gry: sygnał startu i wiadomość są tylko potwierdzane.
+                    apply_command_result(db, source["id"], cmd["id"], "succeeded", {"simulated": True})
                 elif cmd["kind"] == "hardware_profile":
                     state["hardware"].update(payload)
                     apply_command_result(db, source["id"], cmd["id"], "succeeded", {"actual": payload, "simulated": True})
@@ -149,7 +181,11 @@ async def demo_loop(db):
                     store_chunk(db, job["attempt_id"], "demo-" + str(job["index"]), chunk)
                     job["index"] += len(chunk)
                     state["telemetry"] = chunk[-1]
+                    if app is not None:
+                        from .extras import record_race_progress
+                        record_race_progress(app, db, source["id"], chunk[-1])
                 else:
+                    record_demo_laps(db, job["attempt_id"])
                     finish_attempt(db, job["attempt_id"], "completed", job["config"], "Przyspieszona sesja demonstracyjna · dane syntetyczne")
                     jobs.pop(source["id"], None)
                     state.update({"game": "idle", "active_attempt": None})

@@ -1,8 +1,28 @@
 # Odbiór lokalnego MVP
 
-Data: 28 października 2026 r. Środowisko: macOS, Python 3.12, Node 26.12.
+Aktualizacja: 2 listopada 2026 r. (poprawki z audytu 29.10.2026). Testy automatyczne uruchamia CI
+(`.github/workflows/ci.yml`) przy każdym pushu: backend z agentem na Pythonie 3.12 i 3.13, testy panelu
+i kompilacja produkcyjna. Odbiór na prawdziwych stanowiskach: [protokół](odbior-stanowisk.md).
 
-## Wykonane sprawdzenia
+### Poprawki z audytu objęte testami regresji
+
+| Usterka | Test |
+| --- | --- |
+| A01 stara próba nie zalicza nowej wersji, edycja w trakcie sesji zablokowana | `test_audit_regressions.py::test_a01_*` |
+| A02 brak RainFX, silnik ignorujący deszcz i `confirmed:false` nie są sukcesem | `test_csp_weather.py::test_a02_*`, `test_weather_live.py::test_a02_*` |
+| A03 przejście na serwerze nie jest „potwierdzone” przed końcem; start czeka na warunki startowe | `test_server_rain.py::test_a03_*` |
+| A04 nieaktualny formularz i wersja z archiwum dają 409 | `test_audit_regressions.py::test_a04_*` |
+| A05 zmiana nazwy nie zmienia historii; format liczb nie tworzy rewizji | `test_audit_regressions.py::test_a05_*` |
+| A06 archiwum nie trafia do planu | `test_audit_regressions.py::test_a06_*` |
+| A07 równoległe polecenia, częściowa zmiana w analizie | `test_weather_live.py::test_a07_*`, `test_virtual_race_*` |
+| A09 wyjazd z boksu nie kończy wyścigu, pliki nakładek po restarcie | `test_audit_regressions.py::test_a09_*` |
+| A10/A11 stały wzorzec instruktora, wspólna ocena jakości śladu | `test_audit_regressions.py::test_a10_*`, `test_a11_*` |
+| A13 kursant widzi tylko okrążenie wzorcowe | `test_audit_regressions.py::test_a13_*` |
+
+A08 (formularz pogody z bieżącym stanem) i A12 (powrót do Przeglądu po zmianie konta) sprawdzono
+w przeglądarce na danych demo.
+
+## Wcześniejsze sprawdzenia (28.10.2026, macOS, Python 3.12, Node 26.12)
 
 - 25 testów backendu, domeny i adapterów — pozytywnie.
 - 4 testy panelu: zaokrąglanie czasów, znak delty, strefa Europe/Warsaw i obsługa błędów HTTP — pozytywnie.
@@ -52,8 +72,8 @@ Wszystkie pokazane przejazdy są syntetyczne i mają oznaczenie demo.
    diagnostyka, odłączenie USB, maksymalny prąd i lokalne ograniczenia bazy.
 6. **Awarie:** odłączenie LAN i powrót, restart agenta, przerwanie procesu gry,
    poprawne oznaczenie niekompletnego nagrania i przywrócenie konfiguracji.
-7. **Pogoda:** wybrana wersja CSP/kontrolera, implementacja mostu pogodowego,
-   potwierdzenie działania na wszystkich klientach oraz wpływu na fizykę nawierzchni.
+7. **Pogoda:** wersja CSP i stan RainFX, stany „potwierdzono w grze” na wszystkich klientach
+   oraz faktyczny wpływ na fizykę nawierzchni (utrata przyczepności, nie tylko krople).
 8. **Pakiet Windows:** uruchomienie skryptów PowerShell i docelowe wdrożenie agenta po zalogowaniu.
 
 Tych prób nie wykonano na macOS. Adaptery nie powinny być traktowane jako zwalidowane
@@ -98,7 +118,7 @@ bez sekretów oraz opisz oczekiwane i zaobserwowane działanie.
 - Jeden proces centrali na folder danych; SQLite WAL, HTTP polling, jedna zarządzana instancja serwera grupowego.
 - Diagramy i analizy 2D. Brak rendererów KN5/3D ani automatycznej interpretacji wideo/replays.
 - Formalna ważność okrążenia nie jest utożsamiana z ciągłością telemetrii; ocena jest zatwierdzana przez instruktora.
-- Podstawowy adapter nie dostarcza deszczu ani kontroli Pure/Sol bez dodatkowej integracji.
+- Deszcz wymaga CSP z WeatherFX; fizyka deszczu – aktywnego RainFX. Bez niego zmiana jest „niepewna”, nie „potwierdzona”.
 - Profile DD obejmują zakres i procent siły; firmware pedałów i kierownicy ESP32 nie ma tu kanału zapisu.
 - Brak instalatora EXE/MSI, automatycznej dystrybucji modów i pełnego systemu administracji kontami.
 - Przyjęto pętle zamknięte; automatyczny podział i ocena tras punkt–punkt są dalszym etapem.

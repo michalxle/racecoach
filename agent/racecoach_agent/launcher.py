@@ -171,15 +171,21 @@ class Launcher:
                         if scenario["mode"] == "multiplayer" and (scenario.get("connection") or {}).get("csp_weather"):
                             actual["conditions_confirmation"] = "server_csp"
                         if self.weather_active:
-                            state = self.weather.confirm_start()
-                            if state is not None:
-                                actual["conditions_confirmation"] = "csp_controller"
+                            report = self.weather.confirm_start()
+                            rain = scenario["conditions"].get("rain", 0)
+                            if report is None:
+                                if rain:
+                                    raise RuntimeError("Kontroler pogody RaceCoach nie uruchomił się w grze; sprawdź, czy CSP WeatherFX jest włączony")
+                            else:
+                                # "verified" tylko wtedy, gdy gra (ac.getSim) raportuje warunki startowe (audyt A02).
+                                actual["conditions_confirmation"] = {"applied": "verified", "uncertain": "uncertain"}.get(report["state"], "unverified")
                                 actual["weather_control"] = True
-                                actual["weather_applied"] = {"rain": round(state["applied_rain"], 3),
-                                                             "wetness": round(state["applied_wetness"], 3),
-                                                             "water": round(state["applied_water"], 3)}
-                            elif scenario["conditions"].get("rain", 0):
-                                raise RuntimeError("Kontroler pogody RaceCoach nie uruchomił się w grze; sprawdź, czy CSP WeatherFX jest włączony")
+                                actual["weather_applied"] = report["sim"]
+                                actual["weather_rain_fx"] = report["rain_fx"]
+                                if report["reason"]:
+                                    actual["weather_note"] = report["reason"]
+                                if rain and report["state"] == "failed":
+                                    raise RuntimeError("Gra nie przyjęła deszczu startowego: " + report["reason"])
                         return actual
                 except OSError:
                     pass

@@ -11,8 +11,10 @@ def test_only_designated_reference_is_shared_with_trainees(logged):
     shared = next(a for a in records if a["id"] == "seed-attempt-2")
     assert shared["trainee_name"] == "Wzorzec instruktora"
     assert shared["note"] == "" and shared["trainee_id"] == "reference"
-    assert logged.get("/api/attempts/seed-attempt-2/export").status_code == 200
-    assert logged.get("/api/attempts/seed-attempt-1/export").status_code == 403
+    # Udostępnione jest tylko okrążenie wzorcowe – bez eksportu całej cudzej próby (audyt A13).
+    assert logged.get("/api/attempts/seed-attempt-2/export").status_code == 403
+    assert [lap["lap"] for lap in logged.get("/api/attempts/seed-attempt-2/laps").json()] == [0]
+    assert logged.get("/api/attempts/seed-attempt-1/laps").status_code == 403
     assert logged.post("/api/exercises/braking/reference", json={"attempt_id": "seed-attempt-3", "lap": 0}).status_code == 403
 
 

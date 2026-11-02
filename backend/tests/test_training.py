@@ -54,14 +54,16 @@ def test_plan_assignment_and_role_boundaries(logged):
     c.post("/api/auth/login", json={"email": "anna@demo.local", "password": "Trening2026!"})
     assert all(p["trainee_id"] == "anna" for p in c.get("/api/plans").json())
     assert c.get("/api/attempts/seed-attempt-3/export").status_code == 403
-    assert c.get("/api/attempts/seed-attempt-0/export").status_code == 200  # explicitly shared reference
+    # Wzorzec: tylko zatwierdzone okrążenie, bez eksportu całej próby (audyt A13).
+    assert c.get("/api/attempts/seed-attempt-0/export").status_code == 403
+    assert [lap["lap"] for lap in c.get("/api/attempts/seed-attempt-0/laps").json()] == [0]
     assert c.post("/api/attempts/seed-attempt-2/review", json={"note": "x"}).status_code == 403
 
 
 def test_telemetry_retry_and_station_ownership(logged):
     c = setup(logged)
-    original = c.get("/api/attempts/seed-attempt-0/export").json()["samples"][:5]
-    batch = {"chunk_id": "retry", "samples": [{**p, "seq": p["seq"] + 2000, "t": p["t"] + 200} for p in original]}
+    original = c.get("/api/attempts/seed-attempt-0/export").json()["samples"][-5:]
+    batch = {"chunk_id": "retry", "samples": [{**p, "seq": p["seq"] + 100000, "t": p["t"] + 2000} for p in original]}
     url = "/api/agent/attempts/seed-attempt-0/telemetry"
     assert c.post(url, headers=auth(2), json=batch).status_code == 403
     first = c.post(url, headers=auth(1), json=batch)

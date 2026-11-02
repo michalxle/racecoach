@@ -184,3 +184,68 @@ def test_agent_accepts_group_rain_only_from_csp_server(tmp_path, monkeypatch):
     (tmp_path / "extension/config").mkdir(parents=True)
     (tmp_path / "extension/config/weather_fx.ini").write_text("")
     assert launcher.prepare(group)["weather_control"] is False
+
+
+class FlakyRcon:
+    """RCON, który przyjmuje pierwszy krok przejścia, a potem traci połączenie (audyt A03)."""
+
+    def __init__(self):
+        self.commands = []
+
+    def command(self, text):
+        self.commands.append(text)
+        if len(self.commands) > 1:
+            raise OSError("Połączenie zerwane")
+        return "Rain has been set."
+
+
+def test_a03_transition_is_not_reported_as_done_and_failure_reaches_listener(tmp_path):
+    manager = ServerManager(tmp_path)
+
+    class Alive:
+        def poll(self): return None
+    manager.process, manager.run_id, manager.rcon = Alive(), "run", FlakyRcon()
+    manager.rain = {"rain": 0.0, "wetness": 0.0, "water": 0.0}
+    events = []
+    manager.listener = lambda change_id, state, detail: events.append((change_id, state, detail))
+    result = manager.weather("run", {"rain": .8, "wetness": 1, "water": .5, "transition": 3}, change_id="c1")
+    assert result["state"] == "transitioning" and result["confirmed"] is False
+    manager.rain_thread.join(timeout=10)
+    assert events and events[-1][:2] == ("c1", "failed") and "zerwane" in events[-1][2]["error"]
+    assert manager.status("run")["rain"]["state"] == "failed"
+
+
+def test_a03_start_waits_for_server_start_conditions(logged):
+    from racecoach.demo import seed
+    seed(logged.app.state.db)
+    track = {"id": "monza", "game_id": "monza", "name": "Monza", "layout": "", "length": 5750,
+             "geometry": [[0, 0], [100, 0], [100, 100], [0, 100]],
+             "sections": [{"id": "1", "name": "S1", "start": 0, "end": 1}], "version": "v1", "source": "ai"}
+    logged.post("/api/tracks", json=track)
+    exercise = logged.post("/api/exercises", json={"title": "Grupa", "track_id": "monza", "car": "abarth500"}).json()["id"]
+    stations = []
+    for name in ("Stanowisko A", "Stanowisko B"):
+        station = logged.post("/api/stations", json={"name": name}).json()
+        auth = {"Authorization": "Bearer " + station["token"]}
+        logged.post("/api/agent/heartbeat", headers=auth, json={"version": "1", "game": "idle", "catalog": ["track:monza:", "car:abarth500"]})
+        stations.append((station, auth))
+
+    class Server:
+        configured = live_weather = True
+        state = {"state": "pending"}
+        def start(self, *a): return {"host": "h", "port": 9600, "http_port": 8081, "password": "", "csp_weather": True}
+        def status(self, run_id): return {"alive": True, "kind": "assettoserver", "rain": self.state}
+        def stop(self, run_id=None): pass
+    server = Server()
+    logged.app.state.server_manager = server
+    run = logged.post("/api/runs", json={"exercise_id": exercise, "mode": "multiplayer", "participants": [
+        {"trainee_id": "anna", "station_id": stations[0][0]["id"]}, {"trainee_id": "piotr", "station_id": stations[1][0]["id"]}]}).json()
+    for station, auth in stations:
+        command = next(c for c in logged.get("/api/agent/commands", headers=auth).json() if c["kind"] == "prepare_session")
+        logged.post(f"/api/agent/commands/{command['id']}/result", headers=auth, json={"status": "succeeded", "result": {"verified": True}})
+    response = logged.post(f"/api/runs/{run['id']}/start")
+    assert response.status_code == 409 and "warunki startowe" in response.json()["detail"]
+    server.state = {"state": "failed", "error": "RCON nie odpowiada"}
+    assert "RCON nie odpowiada" in logged.post(f"/api/runs/{run['id']}/start").json()["detail"]
+    server.state = {"state": "applied"}
+    assert logged.post(f"/api/runs/{run['id']}/start").status_code == 200

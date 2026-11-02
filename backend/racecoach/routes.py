@@ -28,6 +28,9 @@ def expire_commands(db):
             if row["kind"] in ("prepare_session", "start_session", "stop_session"):
                 c.execute("UPDATE attempts SET status='attention' WHERE id=? AND status NOT IN ('completed','interrupted')", (payload.get("attempt_id"),))
                 c.execute("UPDATE runs SET status='attention' WHERE id=? AND status NOT IN ('completed','interrupted')", (payload.get("run_id"),))
+            if row["kind"] == "set_weather":
+                c.execute("UPDATE weather_changes SET state='expired',updated=? WHERE command_id=? AND state IN ('requested','accepted')",
+                          (time.time(), row["id"]))
             db.audit("system", "command.expired", row["id"], result, c)
 
 
@@ -36,6 +39,10 @@ def register_routes(app, db):
     def heartbeat(body: Heartbeat, source=Depends(station)):
         with db.transaction() as c:
             c.execute("UPDATE stations SET last_seen=?,state=? WHERE id=?", (time.time(), dump(body.model_dump()), source["id"]))
+        from .weather import record_heartbeat
+        record_heartbeat(db, source["id"], body.weather)
+        from .extras import record_race_progress
+        record_race_progress(app, db, source["id"], body.telemetry)
         row = db.one("SELECT content,overlay FROM stations WHERE id=?", (source["id"],))
         # Agent porównuje skrót katalogu i wysyła go ponownie, gdy centrala go nie ma (np. nowa baza).
         return {"server_time": time.time(), "content_hash": json.loads(row["content"] or "{}").get("hash"),
@@ -60,6 +67,8 @@ def register_routes(app, db):
     from .coaching import register_coaching_routes, register_overlay_routes
     register_coaching_routes(app, db)
     register_overlay_routes(app, db)
+    from .extras import register_extras
+    register_extras(app, db)
 
 
 def rivals(db, station_id):
@@ -80,6 +89,7 @@ def rivals(db, station_id):
 
 
 def apply_command_result(db, station_id, command_id, status, result):
+    auto_start = None
     with db.transaction() as c:
         raw = c.execute("SELECT * FROM commands WHERE id=? AND station_id=?", (command_id, station_id)).fetchone()
         if not raw:
@@ -118,6 +128,9 @@ def apply_command_result(db, station_id, command_id, status, result):
             if any(actual.get(k) != payload[k] for k in ("degrees", "strength")):
                 raise HTTPException(422, "Profil nie został potwierdzony odczytem zwrotnym")
         c.execute("UPDATE commands SET status=?,result=? WHERE id=?", (status, dump(result), command_id))
+        if row["kind"] == "set_weather":
+            from .weather import record_command_result
+            record_command_result(c, command_id, status, result)
         if row["kind"] in ("prepare_session", "start_session") and status in TERMINAL:
             attempt_id, run_id = payload["attempt_id"], payload["run_id"]
             if status != "succeeded":
@@ -128,6 +141,8 @@ def apply_command_result(db, station_id, command_id, status, result):
                 remaining = c.execute("SELECT COUNT(*) FROM commands WHERE kind='prepare_session' AND json_extract(payload,'$.run_id')=? AND status!='succeeded'", (run_id,)).fetchone()[0]
                 if not remaining:
                     c.execute("UPDATE runs SET status='ready' WHERE id=? AND status='preparing'", (run_id,))
+                    if payload["scenario"].get("auto_start"):
+                        auto_start = run_id
             else:
                 c.execute("UPDATE attempts SET status='running',config=? WHERE id=?", (dump(result.get("actual", {})), attempt_id))
                 c.execute("UPDATE runs SET status='running' WHERE id=? AND status IN ('starting','running')", (run_id,))
@@ -135,3 +150,10 @@ def apply_command_result(db, station_id, command_id, status, result):
                 if item:
                     c.execute("UPDATE plan_items SET status='running' WHERE id=?", (item,))
         db.audit(station_id, "command." + status, command_id, result, c)
+    if auto_start:
+        # Kolejka stanowiska: po gotowości start bez drugiego kliknięcia.
+        from .training import begin_run
+        try:
+            begin_run(db, auto_start, "queue")
+        except HTTPException as exc:
+            db.audit("queue", "run.autostart_failed", auto_start, {"error": exc.detail})

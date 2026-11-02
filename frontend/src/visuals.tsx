@@ -46,6 +46,15 @@ export const carColors = [
   "#c0c7cf",
 ];
 
+/** Zdarzenie na mapie (wyjazd poza tor, kontakt). */
+export type MapMarker = {
+  x: number;
+  z: number;
+  kind: string;
+  label: string;
+  active?: boolean;
+};
+
 export function TrackMap({
   track,
   sections = [],
@@ -56,6 +65,7 @@ export function TrackMap({
   progress,
   compact = false,
   cars = [],
+  markers = [],
   caption,
 }: {
   track: Track;
@@ -67,6 +77,7 @@ export function TrackMap({
   progress?: number;
   compact?: boolean;
   cars?: MapCar[];
+  markers?: MapMarker[];
   caption?: string;
 }) {
   const { ref, width } = useWidth();
@@ -228,6 +239,38 @@ export function TrackMap({
             </text>
           )}
         </g>
+        {markers.map((m, i) => {
+          const [x, y] = project(m.x, m.z);
+          const color = m.kind === "offtrack" ? "#f4d35e" : "#ff5c5c";
+          return (
+            <g
+              key={i}
+              className={`map-marker${m.active ? " active" : ""}`}
+              transform={`translate(${x.toFixed(1)},${y.toFixed(1)})`}
+            >
+              <title>{m.label}</title>
+              <rect
+                x="-6"
+                y="-6"
+                width="12"
+                height="12"
+                transform="rotate(45)"
+                fill={color}
+                stroke="#0d161d"
+                strokeWidth="2"
+              />
+              <text
+                textAnchor="middle"
+                dominantBaseline="central"
+                fill="#0d161d"
+                fontSize="9"
+                fontWeight="700"
+              >
+                !
+              </text>
+            </g>
+          );
+        })}
         {cars.map((c) => {
           const [x, y] = project(c.x, c.z);
           return (

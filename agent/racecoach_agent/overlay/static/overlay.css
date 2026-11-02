@@ -69,3 +69,10 @@ body.game .widget { cursor: default; pointer-events: none; }
 .msg-goal { font-size: 13px; color: #c4c9d0; }
 .msg-text { font-size: 17px; line-height: 1.4; margin-top: 4px; }
 .msg-text:empty, .msg-goal:empty { display: none; }
+
+/* Odliczanie startu wyścigu */
+.countdown { position: fixed; left: 50%; top: 28%; transform: translate(-50%, -50%); pointer-events: none;
+  font: 800 0/1 'Segoe UI', sans-serif; color: #fff; text-shadow: 0 4px 18px rgba(0,0,0,.7); text-align: center; }
+.countdown.wait { font-size: 30px; padding: 10px 22px; border-radius: 12px; background: rgba(10,20,30,.65); }
+.countdown.count { font-size: 140px; color: #ffcf4d; }
+.countdown.go { font-size: 110px; color: #3dd68c; }

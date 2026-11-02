@@ -3,6 +3,7 @@ from __future__ import annotations
 import json
 import logging
 import math
+import struct
 import threading
 import time
 import uuid
@@ -22,6 +23,7 @@ from .overlay import files as overlay_files
 from .overlay import window as overlay_window
 from .overlay.server import OverlayServer
 from .shared_memory import ACReader
+from .voice import Speaker, lap_phrase
 
 log = logging.getLogger("racecoach.agent")
 
@@ -59,10 +61,14 @@ class Agent:
         self.idle_message = None
         self.overlay_layout = {}
         self.rivals = []
+        self.probe = None
         self.track_map = None
         self.content = None
         self.overlay_port, self.overlay_window, self.kiosk = overlay_port, overlay_window, kiosk
         self.overlay_proc = None
+        self.clock_offset = 0.0  # czas centrali − czas stanowiska (z sygnału życia)
+        self.speaker = Speaker()
+        self.spoken_lap = None
         self.overlay = OverlayServer(self.overlay_state, self.reference, lambda: (self.track_map or {}).get("png"), overlay_port)
         self.app_files = overlay_files.AppFiles(launcher.game_dir, launcher.documents) if hasattr(launcher, "game_dir") else None
 
@@ -76,10 +82,31 @@ class Agent:
         else:
             state = {"active": False, "state": self.game, "session": {}, "live": {}, "message": self.idle_message}
         state["layout"] = self.overlay_layout
+        scenario = (self.active or {}).get("scenario") or {}
+        state["ghost"] = bool(coach) and scenario.get("ghost", True) is not False
         # Pozostali kierowcy sesji (z centrali, ok. 1 raz/s) - kropki na minimapie.
         state["rivals"] = self.rivals if coach else []
         state["map"] = {"url": "/map.png", "ini": self.track_map["ini"]} if coach and self.track_map else None
         return state
+
+    def weather_report(self):
+        """Stan pogody odczytany z gry dla aktywnej próby (sygnał życia, ok. 1 raz/s)."""
+        if not self.active:
+            return None
+        try:
+            if getattr(self.launcher, "weather_active", False):
+                report = self.launcher.weather.progress()
+                return {**report, "source": "controller"} if report else None
+            scenario = self.active.get("scenario") or {}
+            if scenario.get("mode") == "multiplayer" and (scenario.get("connection") or {}).get("csp_weather"):
+                if self.probe is None:
+                    from .csp_weather import ProbeChannel
+                    self.probe = ProbeChannel()
+                reading = self.probe.read()
+                return {"source": "probe", **reading} if reading else {"source": "probe", "missing": True}
+        except (OSError, RuntimeError, ValueError) as exc:
+            log.debug("Brak odczytu pogody: %s", exc)
+        return None
 
     def reference(self):
         return self.coach.reference() if self.coach else None
@@ -128,6 +155,21 @@ class Agent:
             return
         for event in coach.take_events():
             self.store.queue(f"/api/agent/attempts/{coach.attempt_id}/laps", event)
+
+    def queue_incidents(self, coach, incidents):
+        if not incidents:
+            return
+        t = round(float((self.latest or {}).get("t") or 0), 2)
+        for incident in incidents:
+            incident.setdefault("t", t)
+        self.store.queue(f"/api/agent/attempts/{coach.attempt_id}/incidents", {"incidents": incidents})
+
+    def speak_tips(self, coach):
+        tips = coach.tips
+        if not self.speaker.enabled or not tips or tips.get("lap_no") == self.spoken_lap:
+            return
+        self.spoken_lap = tips.get("lap_no")
+        self.speaker.say(lap_phrase(tips))
 
     def flush(self):
         for _ in range(12):
@@ -179,7 +221,9 @@ class Agent:
                 info = coach.get("info") or {}
                 self.coach = LiveSession(payload["attempt_id"], reference=coach.get("reference"), info=info,
                                          race_laps=coach.get("race_laps") or payload["scenario"].get("race_laps"),
-                                         pb_ms=coach.get("pb_ms"))
+                                         pb_ms=coach.get("pb_ms"), grid_start=bool(payload["scenario"].get("grid_start")))
+                self.speaker.enabled = bool(payload["scenario"].get("voice"))
+                self.spoken_lap = None
                 actual = self.launcher.start(payload["scenario"], info.get("trainee") or "Kursant RaceCoach")
                 actual["hardware"] = self.hardware.snapshot()
                 with self.lock:
@@ -212,7 +256,22 @@ class Agent:
                     self.coach.set_message(text)
                 self.idle_message = {"id": time.time(), "text": text}
                 self.sync_app_files()
+                self.speaker.say(text)
                 result = {"shown": True}
+            elif kind == "race_start":
+                if not self.coach or not self.active or self.active["attempt_id"] != payload.get("attempt_id"):
+                    raise RuntimeError("Sygnał startu dotyczy nieaktywnej próby")
+                # Czas centrali → czas stanowiska; odliczanie widać w nakładce i aplikacji w grze.
+                go_local = float(payload["go_at"]) - self.clock_offset
+                self.coach.arm_race(go_local)
+                countdown = int(payload.get("countdown") or 0)
+                # Komunikat widać też w aplikacji RaceCoach w grze (pełny ekran bez nakładek).
+                self.coach.set_message(f"START za {countdown} s – okrążenia wyścigu liczą się od sygnału" if countdown
+                                       else "START wyścigu – sesja wyścigowa na serwerze")
+                self.sync_app_files()
+                if payload.get("countdown"):
+                    self.speaker.say(f"Start za {int(payload['countdown'])} sekund")
+                result = {"armed": True, "go_local": go_local}
             elif kind == "export_track":
                 from .track_export import export_track
                 result = {"track": export_track(self.launcher.game_dir, payload["track"], payload.get("layout", ""),
@@ -223,7 +282,8 @@ class Agent:
                 if not self.launcher.weather_active:
                     raise RuntimeError("Ta sesja nie ma aktywnego kontrolera pogody CSP")
                 values = [max(0.0, min(1.0, float(payload[k]))) for k in ("rain", "wetness", "water")]
-                result = self.launcher.weather.change(*values, transition=float(payload.get("transition", 30)))
+                result = self.launcher.weather.change(*values, transition=float(payload.get("transition", 30)),
+                                                      change_id=payload.get("change_id"))
             elif kind == "hardware_profile":
                 if self.active or self.game != "idle" or game_running():
                     raise RuntimeError("Zmiana profilu jest dozwolona tylko przed jazdą")
@@ -250,6 +310,13 @@ class Agent:
         started = time.monotonic()
         race_done_at = None
         race_done = False
+        events = None
+        if os.name == "nt":
+            try:
+                from .events import EventsChannel
+                events = EventsChannel()
+            except (OSError, RuntimeError) as exc:
+                log.debug("Kanał kontaktów niedostępny: %s", exc)
         try:
             while not self.record_stop.is_set():
                 sample, self.game = reader.read()
@@ -257,6 +324,14 @@ class Agent:
                 if coach and reader.graphics is not None and (sample or self.game == "paused"):
                     coach.process(from_memory(reader.physics, reader.graphics))
                     self.queue_laps()
+                    incidents = coach.take_incidents()
+                    if events is not None:
+                        try:
+                            incidents += events.read()
+                        except (OSError, ValueError, struct.error):
+                            events = None
+                    self.queue_incidents(coach, incidents)
+                    self.speak_tips(coach)
                     if coach.finished:
                         # Wyścig: po przejechaniu zadanej liczby okrążeń chwila na metę, potem koniec sesji.
                         race_done_at = race_done_at or time.monotonic()
@@ -281,6 +356,8 @@ class Agent:
             log.exception("Nagranie przerwane")
         finally:
             reader.close()
+            if events is not None:
+                events.close()
             if batch:
                 self.upload_later(batch)
             if not self.record_stop.is_set():
@@ -356,9 +433,18 @@ class Agent:
                 response = self.client.post("/api/agent/heartbeat", json={"version": "0.2.0", "game": self.game,
                     "hardware": hardware, "capabilities": capabilities, "catalog": catalog,
                     "active_attempt": self.active["attempt_id"] if self.active else None,
-                    "telemetry": self.latest, "coach": coach, "error": self.error})
+                    "telemetry": self.latest, "coach": coach, "error": self.error, "weather": self.weather_report()})
+                received = time.time()
                 response.raise_for_status()
                 reply = response.json()
+                if reply.get("server_time"):
+                    # Połowa czasu odpowiedzi ≈ opóźnienie w jedną stronę; wygładzanie tłumi skoki sieci.
+                    try:
+                        rtt = response.elapsed.total_seconds()
+                    except (AttributeError, RuntimeError):
+                        rtt = 0.0
+                    sample = float(reply["server_time"]) - (received - rtt / 2)
+                    self.clock_offset = sample if not self.clock_offset else self.clock_offset * .8 + sample * .2
                 self.overlay_layout = reply.get("overlay") or {}
                 self.rivals = reply.get("rivals") or []
                 if self.content and reply.get("content_hash") != self.content["hash"]:

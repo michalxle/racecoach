@@ -39,6 +39,7 @@ export type Exercise = {
   reference?: { attempt_id: string; lap: number } | null;
   archived?: boolean;
   runs?: number;
+  successor_id?: string | null;
 };
 export type PlanItem = {
   id: string;
@@ -101,6 +102,7 @@ export type Station = {
     catalog?: string[];
     coach?: import("./coaching").CoachState | null;
   };
+  queue?: QueueEntry[];
   attempt: null | {
     id: string;
     trainee_id: string;
@@ -123,6 +125,57 @@ export type Scenario = {
   show_rivals?: boolean;
   quick?: boolean;
   virtual_race?: boolean;
+  title?: string;
+  ghost?: boolean;
+  voice?: boolean;
+  grid_start?: boolean;
+};
+export type QueueEntry = {
+  id: string;
+  trainee_id: string;
+  trainee_name: string;
+  exercise_id: string;
+  exercise_title: string;
+  created: number;
+};
+export type Standing = {
+  attempt_id: string;
+  name: string;
+  station: string;
+  position: number;
+  laps: number;
+  distance: number;
+  gap_s: number | null;
+  best_ms: number | null;
+  finished: boolean;
+};
+export type Incident = {
+  kind: "offtrack" | "contact_car" | "contact_wall";
+  lap_no: number;
+  progress: number;
+  x: number;
+  z: number;
+  speed: number;
+  other: string;
+  t: number;
+};
+export type Replay = {
+  duration: number;
+  tracks: {
+    attempt_id: string;
+    name: string;
+    station: string;
+    /** [t, x, z, lap, progress, speed] */
+    points: [number, number, number, number, number, number][];
+  }[];
+  incidents: (Incident & { name: string; at: number })[];
+};
+export type SessionTemplate = {
+  id: string;
+  name: string;
+  mode: string;
+  participants: { trainee_id: string; station_id: string }[];
+  options: Record<string, unknown>;
 };
 export type Attempt = {
   id: string;
@@ -142,6 +195,25 @@ export type Attempt = {
   config: Record<string, unknown>;
   result: { decision?: string };
 };
+export type WeatherValues = { rain: number; wetness: number; water: number };
+export type WeatherRow = {
+  station_id: string | null;
+  name: string;
+  state: string;
+  label: string;
+  reason: string;
+  sim?: WeatherValues | null;
+  read_at?: number | null;
+  updated: number;
+};
+export type WeatherChangeState = {
+  change_id: string;
+  target: WeatherValues;
+  transition: number;
+  created: number;
+  state: string;
+  rows: WeatherRow[];
+};
 export type Run = {
   id: string;
   mode: string;
@@ -150,7 +222,15 @@ export type Run = {
   created: number;
   scenario: Scenario;
   weather_control?: boolean;
+  weather?: { current: WeatherValues; changes: WeatherChangeState[] };
+  server?: {
+    alive: boolean;
+    kind: string;
+    rain?: { state: string; error?: string } | null;
+  };
   classification?: import("./coaching").ClassRow[];
+  race_started?: boolean;
+  standings?: Standing[];
   participants: {
     id: string;
     status: string;

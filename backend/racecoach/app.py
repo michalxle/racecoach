@@ -94,7 +94,7 @@ def create_app(data_dir: str | Path | None = None, demo=False, bootstrap_admin=T
             if demo:
                 from .demo import seed, demo_loop
                 seed(db)
-                tasks.append(asyncio.create_task(demo_loop(db)))
+                tasks.append(asyncio.create_task(demo_loop(db, app)))
             async def monitor_expirations():
                 from .routes import expire_commands
                 while True:
@@ -119,7 +119,9 @@ def create_app(data_dir: str | Path | None = None, demo=False, bootstrap_admin=T
     app.state.demo = demo
     app.state.data_dir = data_dir
     from .server_manager import ServerManager
+    from .weather import record_server_status
     app.state.server_manager = ServerManager(data_dir)
+    app.state.server_manager.listener = lambda change_id, state, detail: record_server_status(db, change_id, state, detail)
 
     @app.middleware("http")
     async def security_headers(request, call_next):
@@ -153,6 +155,11 @@ def create_app(data_dir: str | Path | None = None, demo=False, bootstrap_admin=T
     def no_collisions_script():
         # Pobierany przez CSP na stanowiskach w sesji grupowej bez kolizji; zawiera tylko stały skrypt.
         return Response((Path(__file__).with_name("ac") / "no_collisions.lua").read_text(encoding="utf-8"), media_type="text/x-lua")
+
+    @app.get("/api/ac/weather-probe.lua", include_in_schema=False)
+    def weather_probe_script():
+        # Odczyt deszczu z gry na stanowisku w sesji grupowej (tylko odczyt, bez zmian w grze).
+        return Response((Path(__file__).with_name("ac") / "weather_probe.lua").read_text(encoding="utf-8"), media_type="text/x-lua")
 
     @app.get("/api/meta")
     def meta():
@@ -231,7 +238,13 @@ def create_app(data_dir: str | Path | None = None, demo=False, bootstrap_admin=T
     @app.post("/api/plans/{plan_id}/items", status_code=201)
     def add_item(plan_id: str, body: PlanItemCreate, actor=Depends(instructor)):
         require_row(db, "plans", plan_id)
-        require_row(db, "exercises", body.exercise_id)
+        exercise = require_row(db, "exercises", body.exercise_id)
+        # Ta sama reguła co przy starcie sesji: archiwum i szybkie przejazdy nie trafiają do planów (A06).
+        if exercise["kind"] != "scenario":
+            raise HTTPException(422, "Szybkiego przejazdu nie można dodać do planu; zapisz go jako scenariusz")
+        if exercise["archived"]:
+            hint = f" Aktualna wersja: {exercise['successor_id']}." if exercise["successor_id"] else ""
+            raise HTTPException(409, "Ten scenariusz jest w archiwum i nie może trafić do planu." + hint)
         row_id = uid()
         with db.transaction() as c:
             sequence = c.execute("SELECT COALESCE(MAX(sequence),0)+1 FROM plan_items WHERE plan_id=?", (plan_id,)).fetchone()[0]
@@ -263,6 +276,8 @@ def create_app(data_dir: str | Path | None = None, demo=False, bootstrap_admin=T
             row["state"] = json.loads(row["state"])
             row["online"] = row["last_seen"] is not None and time.time() - row["last_seen"] < 12
             row["attempt"] = db.one("SELECT a.id,a.trainee_id,u.name AS trainee_name,a.run_id FROM attempts a JOIN users u ON u.id=a.trainee_id WHERE a.station_id=? AND a.status IN ('preparing','ready','running','stopping','attention') ORDER BY a.created DESC LIMIT 1", (row["id"],))
+            queue_of = getattr(app.state, "queue_of", None)
+            row["queue"] = queue_of(row["id"]) if queue_of else []
         return records
 
     @app.get("/api/commands")

@@ -179,6 +179,20 @@ function predicted() {
   }
   return { s, cur: (lv.current_ms || 0) + dt * 1000, onTrack };
 }
+// Wyścig na sygnał instruktora: oczekiwanie, odliczanie i „START!” na środku ekranu.
+let startShownUntil = 0;
+function renderCountdown(race) {
+  const box = $('#countdown');
+  if (!race || race.waiting === undefined) { box.textContent = ''; box.className = 'countdown'; return; }
+  if (race.waiting) { box.textContent = 'Czekaj na sygnał startu'; box.className = 'countdown wait'; return; }
+  if (race.go_in != null && race.go_in > 0) {
+    box.textContent = String(Math.ceil(race.go_in)); box.className = 'countdown count';
+    startShownUntil = performance.now() + 2500;
+    return;
+  }
+  if (performance.now() < startShownUntil) { box.textContent = 'START!'; box.className = 'countdown go'; return; }
+  box.textContent = ''; box.className = 'countdown';
+}
 function renderStatic() {
   if (!st) return;
   const lv = st.live || {};
@@ -187,6 +201,7 @@ function renderStatic() {
   const lapNo = (lv.lap_no || 0) + 1;
   $('#t-lap').textContent = !st.active ? 'BRAK SESJI' : race && race.laps ? `OKRĄŻENIE ${Math.min(lapNo, race.laps)}/${race.laps}` : `OKRĄŻENIE ${lapNo}`;
   $('#t-pos').textContent = race && race.done ? 'META' : race ? 'WYŚCIG' : '';
+  renderCountdown(race);
   $('#t-last').textContent = fmtMs(lv.last_ms);
   $('#t-last').style.color = lv.last_ms && lv.last_valid === false ? 'var(--red)' : '';
   $('#t-best').textContent = fmtMs(lv.best_ms);
@@ -212,6 +227,11 @@ function renderStatic() {
       $('#w-tips').classList.add('fresh');
       setTimeout(() => $('#w-tips').classList.remove('fresh'), 8000);
     }
+  } else if (tipsLap !== null) {
+    // Nowa sesja: czyścimy wskazówki poprzedniej (A09).
+    tipsLap = null;
+    $('#tips-lap').textContent = '';
+    $('#tips-body').innerHTML = '<span class="muted">Pojawią się po okrążeniu.</span>';
   }
 }
 function renderLive() {

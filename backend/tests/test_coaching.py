@@ -49,7 +49,7 @@ def test_live_session_laps_reference_tips_and_race_finish():
     assert events[2]["time_ms"] == 70900 and events[2]["tips"]["lines"]  # strata w zwolnionym zakręcie
     assert session.finished and session.summary()["best_ms"] == 70000
     state = session.overlay_state()
-    assert state["race"] == {"laps": 3, "done": True} and state["ref"]["label"] == "najlepsze w sesji"
+    assert {k: state["race"][k] for k in ("laps", "done", "count")} == {"laps": 3, "done": True, "count": 3} and state["ref"]["label"] == "najlepsze w sesji"
     session.set_message("Zjedź do boksu")
     assert session.overlay_state()["message"]["text"] == "Zjedź do boksu"
 
@@ -180,9 +180,12 @@ def test_laps_records_leaderboard_race_and_start_reference(logged):
     assert standing[0]["finished"] and standing[0]["laps"] == 2 and standing[0]["total_ms"] == 140300
     assert logged.get(f"/api/attempts/{runs['anna']['attempts'][0]}/coach").json()[0]["tips"] == {"summary": "ok"}
     profile = logged.get("/api/trainees/anna/profile").json()
-    assert profile["stats"]["laps"] == 2 and profile["records"][0]["rank"] == 2
+    demo_laps = logged.app.state.db.one("SELECT COUNT(*) AS n FROM laps l JOIN attempts a ON a.id=l.attempt_id "
+                                        "WHERE a.trainee_id='anna' AND a.id LIKE 'seed-%'")["n"]
+    club = next(r for r in profile["records"] if r["track"] == "ks_vallelunga")
+    assert profile["stats"]["laps"] == 2 + demo_laps and club["rank"] == 2
     assert not next(a for a in profile["achievements"] if a["title"] == "Zwycięzca")["done"]  # wyścig jednoosobowy się nie liczy
-    assert logged.get("/api/combos").json()[0]["record_ms"] == 69100
+    assert next(c for c in logged.get("/api/combos").json() if c["track"] == "ks_vallelunga")["record_ms"] == 69100
     # Nowa sesja Anny: wzorzec = rekord osobisty z przebiegiem, rekord czasu do nakładek.
     run = logged.post("/api/runs", json={"exercise_id": exercise, "mode": "individual",
                                          "participants": [{"trainee_id": "anna", "station_id": created["id"]}]}).json()

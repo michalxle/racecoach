@@ -2,15 +2,21 @@
 -- Kontroler pogody RaceCoach dla CSP WeatherFX.
 -- Bazuje na domyślnym kontrolerze CSP (extension/weather-controllers/base): typ pogody, temperatury,
 -- wiatr i stan toru pochodzą z ustawień sesji (race.ini). Deszcz, mokrość i stojącą wodę ustawia
--- agent RaceCoach przez pamięć współdzieloną; zmiany są płynne i potwierdzane.
+-- agent RaceCoach przez pamięć współdzieloną; zmiany są płynne.
+--
+-- Potwierdzenia (wersja 2, audyt A02): ackId = polecenie zastosowane do warunków (nie tylko odczytane),
+-- sim* = deszcz, mokrość i woda odczytane z gry (ac.getSim), rainFx = czy moduł RainFX (fizyka deszczu)
+-- jest aktywny, settledId = polecenie, którego przejście się skończyło. Agent porównuje sim* z celem.
 --------
 
 local CHANNEL = 'AcTools.CSP.Limited.RaceCoachWeather'
--- Układ musi odpowiadać agent/racecoach_agent/csp_weather.py (12 pól po 4 bajty).
+-- Układ musi odpowiadać agent/racecoach_agent/csp_weather.py (17 pól po 4 bajty).
 local LAYOUT = [[
   int version; int requestId; float rain; float wetness; float water; float transition;
   int ackId; float appliedRain; float appliedWetness; float appliedWater; int heartbeat; int controllerVersion;
+  float simRain; float simWetness; float simWater; int rainFx; int settledId;
 ]]
+local VERSION = 2
 
 local okChannel, channel = pcall(ac.writeMemoryMappedFile, CHANNEL, LAYOUT)
 if not okChannel then
@@ -83,6 +89,22 @@ local function apply()
   end
 end
 
+local function rainFxActive()
+  local ok, active = pcall(function () return ac.isModuleActive(ac.CSPModuleID.RainFX) end)
+  if not ok then return -1 end
+  return active and 1 or 0
+end
+
+-- Stan faktycznie używany przez grę – nie wartości, które ten skrypt chciał ustawić.
+local function report()
+  if not channel then return end
+  local sim = ac.getSim()
+  channel.simRain = tonumber(sim.rainIntensity) or -1
+  channel.simWetness = tonumber(sim.rainWetness) or -1
+  channel.simWater = tonumber(sim.rainWater) or -1
+  channel.rainFx = rainFxActive()
+end
+
 local function readRequest(initial)
   lastRequest = channel.requestId
   for _, key in ipairs({ 'rain', 'wetness', 'water' }) do
@@ -92,28 +114,46 @@ local function readRequest(initial)
   -- Warunki startowe obowiązują od pierwszej klatki; zmiany w trakcie jazdy narastają płynnie.
   duration = initial and 0 or math.max(0, tonumber(channel.transition) or 0)
   elapsed = 0
-  channel.ackId = lastRequest
 end
 
+local pendingAck = nil
 if channel then
-  channel.controllerVersion = 1
-  if channel.requestId ~= 0 then readRequest(true) end
+  channel.controllerVersion = VERSION
+  if channel.requestId ~= 0 then
+    readRequest(true)
+    pendingAck = lastRequest
+  end
 end
 apply()
+if pendingAck then
+  -- Potwierdzenie dopiero po przekazaniu warunków do gry.
+  channel.ackId = pendingAck
+  channel.settledId = pendingAck
+  pendingAck = nil
+end
 
 local settled = true
 function script.update(dt)
   if channel then
     channel.heartbeat = (channel.heartbeat + 1) % 2000000000
-    channel.controllerVersion = 1
+    channel.controllerVersion = VERSION
     if channel.requestId ~= 0 and channel.requestId ~= lastRequest then
       readRequest(lastRequest == nil)
       settled = false
+      pendingAck = lastRequest
     end
   end
   if not settled then
     elapsed = elapsed + dt
     apply()
     settled = duration <= 0 or elapsed >= duration
+    if channel and pendingAck then
+      channel.ackId = pendingAck
+      pendingAck = nil
+    end
+    if channel and settled then
+      channel.settledId = lastRequest
+    end
   end
+  report()
 end

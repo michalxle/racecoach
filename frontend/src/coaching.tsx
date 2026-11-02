@@ -206,6 +206,7 @@ type Combo = {
   track: string;
   layout: string;
   car: string;
+  cond: "dry" | "wet";
   track_name: string;
   laps: number;
   valid_laps: number;
@@ -233,6 +234,7 @@ type Profile = {
     track: string;
     layout: string;
     car: string;
+    cond?: "dry" | "wet";
     track_name: string;
     best_ms: number;
     date: number;
@@ -300,15 +302,17 @@ export function Rankings({
       .then((list) => {
         setCombos(list);
         if (list[0])
-          setCombo(`${list[0].track}|${list[0].layout}|${list[0].car}`);
+          setCombo(
+            `${list[0].track}|${list[0].layout}|${list[0].car}|${list[0].cond}`,
+          );
       })
       .catch(() => setCombos([]));
   }, []);
   useEffect(() => {
     if (!combo) return;
-    const [track, layout, car] = combo.split("|");
+    const [track, layout, car, cond] = combo.split("|");
     api<BoardRow[]>(
-      `/leaderboard?${new URLSearchParams({ track, layout, car })}`,
+      `/leaderboard?${new URLSearchParams({ track, layout, car, cond })}`,
     )
       .then(setBoard)
       .catch(() => setBoard([]));
@@ -326,8 +330,9 @@ export function Rankings({
   const options = useMemo(
     () =>
       combos.map((c) => ({
-        value: `${c.track}|${c.layout}|${c.car}`,
-        label: `${c.track_name || c.track} · ${data.carNames[c.car] ?? c.car}`,
+        value: `${c.track}|${c.layout}|${c.car}|${c.cond}`,
+        // Mokre i suche okrążenia nie są porównywalne – osobne rankingi.
+        label: `${c.track_name || c.track} · ${data.carNames[c.car] ?? c.car} · ${c.cond === "wet" ? "mokro" : "sucho"}`,
         detail: `rekord ${ms(c.record_ms)} · ${c.drivers} kursantów · ${c.valid_laps} ważnych okrążeń`,
       })),
     [combos, data.carNames],
@@ -440,10 +445,13 @@ export function Rankings({
                 {profile.records.length ? (
                   <ul className="records">
                     {profile.records.map((r) => (
-                      <li key={`${r.track}|${r.layout}|${r.car}`}>
+                      <li key={`${r.track}|${r.layout}|${r.car}|${r.cond}`}>
                         <div>
                           <b>{r.track_name || r.track}</b>
-                          <small>{data.carNames[r.car] ?? r.car}</small>
+                          <small>
+                            {data.carNames[r.car] ?? r.car}
+                            {r.cond === "wet" ? " · mokro" : ""}
+                          </small>
                         </div>
                         <Sparkline points={r.progress.map((p) => p.time_ms)} />
                         <div className="record-time">

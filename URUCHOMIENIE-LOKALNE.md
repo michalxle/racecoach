@@ -166,8 +166,11 @@ Parametry dopisuje się po nazwie pliku w PowerShell/cmd, np. `START-RaceCoach.b
 **Pogoda i deszcz** (wymaga Custom Shaders Patch z włączonym WeatherFX)
 - W scenariuszu wybierasz **niebo** (pakiet pogody z gry, np. `3_clear` = Bezchmurnie,
   `7_heavy_clouds` = Duże zachmurzenie) i **deszcz na starcie** w %. Przy deszczu tor jest od startu mokry.
-- Podczas jazdy: **Stanowiska → Zmień warunki** — intensywność deszczu, mokrość nawierzchni, stojąca woda
-  i czas przejścia (domyślnie 30 s). Zmiana narasta płynnie, a panel potwierdza ją dopiero po odczycie z gry.
+- Podczas jazdy: **Stanowiska → Zmień warunki** — formularz zaczyna od bieżącego celu sesji (są też gotowe
+  ustawienia: Sucho, Mżawka, Deszcz, Ulewa, Mokro bez opadów). Zmiana narasta płynnie przez czas przejścia
+  (domyślnie 30 s). Przy sesji widać stan osobno dla każdego stanowiska: „w trakcie przejścia”, „potwierdzono
+  w grze” (gra pokazuje żądane wartości), „niepewne” (np. **RainFX wyłączony – deszcz tylko wizualny,
+  bez fizyki**) albo „nie udało się”. Analiza przejazdu ostrzega o każdej zmianie warunków.
 - Na czas sesji agent instaluje w grze kontroler pogody `extension\weather-controllers\racecoach` i ustawia go
   w `Dokumenty\Assetto Corsa\cfg\extension\weather_fx.ini`. Po zakończeniu przywraca Twój poprzedni kontroler
   (np. Sol). Bez CSP stanowisko odmówi deszczowego scenariusza zamiast jechać na sucho.

@@ -1,0 +1,878 @@
+/** Przejazdy i analiza przejazdu. */
+import { useEffect, useState } from "react";
+import {
+  ArrowDownToLine,
+  ArrowRight,
+  BookmarkPlus,
+  ClipboardList,
+  FileText,
+  History,
+  Target,
+  X,
+} from "lucide-react";
+import { api, date, lapTime } from "./api";
+import { AttemptCoach } from "./coaching";
+import { incidentLabel, Replay } from "./replay";
+import type { Analysis, Attempt, Data, Incident, Lap } from "./types";
+import { DeltaValue, TelemetryChart, TrackMap } from "./visuals";
+import { modeName, Badge, Empty, Button, PageIntro } from "./ui";
+import type { Modal } from "./ui";
+
+export function useLapSummaries(attempts: Attempt[]) {
+  const [laps, setLaps] = useState<Record<string, Lap[]>>({});
+  const signature = attempts
+    .filter((a) => a.sample_count > 0)
+    .map((a) => `${a.id}:${a.status}:${Math.floor(a.sample_count / 500)}`)
+    .join(",");
+  useEffect(() => {
+    let valid = true;
+    Promise.all(
+      attempts
+        .filter((a) => a.sample_count > 0)
+        .map((a) =>
+          api<Lap[]>(`/attempts/${a.id}/laps`).then((l) => [a.id, l] as const),
+        ),
+    )
+      .then((result) => {
+        if (valid) setLaps(Object.fromEntries(result));
+      })
+      .catch(() => {});
+    return () => {
+      valid = false;
+    };
+  }, [signature]);
+  return laps;
+}
+
+export function Attempts({
+  data,
+  privileged,
+  onAnalysis,
+  onModal,
+}: {
+  data: Data;
+  privileged: boolean;
+  onAnalysis: (id: string) => void;
+  onModal: (m: Modal) => void;
+}) {
+  const [student, setStudent] = useState("");
+  const laps = useLapSummaries(data.attempts);
+  return (
+    <>
+      <PageIntro
+        eyebrow="HISTORIA SZKOLENIA"
+        title="Każda próba zostaje z Tobą."
+        description="Wybierz przejazd, porównaj sekcje i zapisz ocenę instruktora."
+      />
+      <section className="panel">
+        <div className="panel-heading">
+          <h2>Archiwum przejazdów</h2>
+          <select
+            aria-label="Filtruj przejazdy kursanta"
+            value={student}
+            onChange={(e) => setStudent(e.target.value)}
+          >
+            <option value="">Wszyscy kursanci</option>
+            {data.trainees.map((t) => (
+              <option key={t.id} value={t.id}>
+                {t.name}
+              </option>
+            ))}
+          </select>
+        </div>
+        <div className="table-wrap">
+          <table>
+            <thead>
+              <tr>
+                <th>Kursant i data</th>
+                <th>Ćwiczenie / tor</th>
+                <th>Najlepsze okrążenie</th>
+                <th>Dane</th>
+                <th>Status</th>
+                <th />
+              </tr>
+            </thead>
+            <tbody>
+              {data.attempts
+                .filter((a) => !student || a.trainee_id === student)
+                .map((a) => {
+                  const usable = (laps[a.id] || []).filter((l) => l.usable),
+                    best = usable.length
+                      ? Math.min(...usable.map((l) => l.duration))
+                      : null;
+                  return (
+                    <tr key={a.id}>
+                      <td>
+                        <strong>{a.trainee_name}</strong>
+                        <span className="cell-sub">{date(a.created)}</span>
+                      </td>
+                      <td>
+                        <strong>{a.exercise_title}</strong>
+                        <span className="cell-sub">
+                          {a.scenario.track.name} · {modeName(a.mode)}
+                        </span>
+                      </td>
+                      <td className="time-value">{lapTime(best)}</td>
+                      <td>
+                        {a.sample_count.toLocaleString("pl-PL")}
+                        <span className="cell-sub">próbek</span>
+                      </td>
+                      <td>
+                        <Badge status={a.status} />
+                      </td>
+                      <td>
+                        <div className="row-actions">
+                          <button
+                            className="text-button"
+                            disabled={!a.sample_count}
+                            onClick={() => onAnalysis(a.id)}
+                          >
+                            Analiza
+                            <ArrowRight size={14} />
+                          </button>
+                          {privileged &&
+                            ["completed", "interrupted", "failed"].includes(
+                              a.status,
+                            ) && (
+                              <button
+                                className="icon-button"
+                                aria-label={`Oceń przejazd ${a.trainee_name}`}
+                                onClick={() =>
+                                  onModal({ kind: "review", id: a.id })
+                                }
+                              >
+                                <ClipboardList size={17} />
+                              </button>
+                            )}
+                        </div>
+                      </td>
+                    </tr>
+                  );
+                })}
+            </tbody>
+          </table>
+        </div>
+        {!data.attempts.length && (
+          <Empty title="Archiwum jest jeszcze puste">
+            Zakończ pierwszą próbę, aby przeanalizować jej wynik.
+          </Empty>
+        )}
+      </section>
+    </>
+  );
+}
+
+export function Report({
+  data,
+  selectedId,
+  setSelectedId,
+  privileged,
+  onModal,
+  onReference,
+  pending,
+  action,
+}: {
+  data: Data;
+  selectedId: string;
+  setSelectedId: (id: string) => void;
+  privileged: boolean;
+  onModal: (m: Modal) => void;
+  onReference: (attempt: Attempt, lap: number) => Promise<void>;
+  pending: boolean;
+  action?: (path: string, body?: unknown, message?: string) => Promise<void>;
+}) {
+  const candidates = data.attempts.filter((a) => a.sample_count > 10),
+    attempt = candidates.find((a) => a.id === selectedId) || candidates[0];
+  const [referenceId, setReferenceId] = useState(""),
+    [lap, setLap] = useState(""),
+    [referenceLap, setReferenceLap] = useState(""),
+    [analysis, setAnalysis] = useState<Analysis | null>(null),
+    [error, setError] = useState(""),
+    [loading, setLoading] = useState(false),
+    [section, setSection] = useState<string | null>(null),
+    [progress, setProgress] = useState(0.15),
+    [incidents, setIncidents] = useState<Incident[]>([]),
+    [showReplay, setShowReplay] = useState(false);
+  const laps = useLapSummaries(candidates),
+    refs = candidates.filter(
+      (a) =>
+        a.scenario.track_key === attempt?.scenario.track_key &&
+        a.scenario.track.version === attempt?.scenario.track.version,
+    );
+  const designated = data.exercises.find(
+    (e) => e.id === attempt?.scenario.exercise_id,
+  )?.reference;
+  const ref =
+    refs.find((a) => a.id === referenceId) ||
+    refs.find((a) => a.id === designated?.attempt_id) ||
+    refs.find((a) => a.note.includes("referencyjny")) ||
+    refs.find((a) => a.id !== attempt?.id) ||
+    attempt;
+  useEffect(() => {
+    if (attempt && attempt.id !== selectedId) setSelectedId(attempt.id);
+  }, [attempt?.id, selectedId, setSelectedId]);
+  useEffect(() => {
+    setLap("");
+    setSection(null);
+    setReferenceId("");
+  }, [attempt?.id]);
+  useEffect(() => setReferenceLap(""), [ref?.id]);
+  useEffect(() => {
+    setShowReplay(false);
+    if (!attempt) return;
+    let active = true;
+    api<Incident[]>(`/attempts/${attempt.id}/incidents`)
+      .then((rows) => active && setIncidents(rows))
+      .catch(() => active && setIncidents([]));
+    return () => {
+      active = false;
+    };
+  }, [attempt?.id, attempt?.status]);
+  useEffect(() => {
+    if (!attempt || !ref) return;
+    let active = true;
+    setLoading(true);
+    setError("");
+    const q = new URLSearchParams({ reference_id: ref.id });
+    if (lap) q.set("lap", lap);
+    if (referenceLap) q.set("reference_lap", referenceLap);
+    else if (designated?.attempt_id === ref.id)
+      q.set("reference_lap", String(designated.lap));
+    api<Analysis>(`/attempts/${attempt.id}/analysis?${q}`)
+      .then((a) => {
+        if (active) setAnalysis(a);
+      })
+      .catch((e) => {
+        if (active) {
+          setError((e as Error).message);
+          setAnalysis(null);
+        }
+      })
+      .finally(() => {
+        if (active) setLoading(false);
+      });
+    return () => {
+      active = false;
+    };
+  }, [
+    attempt?.id,
+    ref?.id,
+    lap,
+    referenceLap,
+    attempt?.status,
+    designated?.attempt_id,
+    designated?.lap,
+  ]);
+  const selected = analysis?.sections.find((s) => s.id === section),
+    range: [number, number] = selected
+      ? [selected.start, selected.end]
+      : [0, 1];
+  function chooseSection(id: string | null) {
+    setSection(id);
+    const s = analysis?.sections.find((s) => s.id === id);
+    if (s) setProgress((s.start + s.end) / 2);
+  }
+  async function download() {
+    if (!attempt) return;
+    try {
+      const raw = await api(`/attempts/${attempt.id}/export`);
+      const url = URL.createObjectURL(
+        new Blob([JSON.stringify(raw)], { type: "application/json" }),
+      );
+      const a = document.createElement("a");
+      a.href = url;
+      a.download = `racecoach-${attempt.id}.json`;
+      a.click();
+      URL.revokeObjectURL(url);
+    } catch (e) {
+      setError((e as Error).message);
+    }
+  }
+  // Szybki przejazd, którego jeszcze nie ma na liście scenariuszy – można go zachować jednym kliknięciem.
+  const unsavedQuick =
+    !!attempt?.scenario.quick &&
+    !data.exercises.some((e) => e.id === attempt.scenario.exercise_id);
+  async function keepQuick() {
+    if (!attempt || !action) return;
+    const title = window.prompt(
+      "Nazwa nowego scenariusza",
+      attempt.exercise_title.replace(/^Szybki przejazd · /, ""),
+    );
+    if (!title || title.trim().length < 2) return;
+    await action(
+      `/exercises/${attempt.scenario.exercise_id}/keep`,
+      { title: title.trim() },
+      "Szybki przejazd zapisany jako scenariusz.",
+    );
+  }
+  const refLabel =
+    ref && ref.trainee_id !== attempt?.trainee_id
+      ? ref.trainee_name
+      : "Wzorzec";
+  const refGroups = Array.from(new Set(refs.map((a) => a.trainee_name)));
+  // Postęp kursanta: najlepsze okrążenie każdej próby na tym torze i tym aucie.
+  const progressRows = attempt
+    ? data.attempts
+        .filter(
+          (a) =>
+            a.trainee_id === attempt.trainee_id &&
+            a.scenario.track_key === attempt.scenario.track_key &&
+            a.scenario.car === attempt.scenario.car,
+        )
+        .map((a) => {
+          const usable = (laps[a.id] || []).filter((l) => l.usable);
+          return {
+            id: a.id,
+            created: a.created,
+            best: usable.length
+              ? Math.min(...usable.map((l) => l.duration))
+              : null,
+            laps: usable.length,
+          };
+        })
+        .filter((r) => r.best != null)
+        .sort((a, b) => a.created - b.created)
+    : [];
+  const attemptLaps = attempt
+    ? (laps[attempt.id] || [])
+        .filter((l) => l.usable)
+        .sort((a, b) => a.duration - b.duration)
+    : [];
+  const worst = analysis
+    ? [...analysis.sections]
+        .sort((a, b) => b.delta - a.delta)
+        .filter((s) => s.delta > 0.03)
+        .slice(0, 3)
+    : [];
+  return (
+    <>
+      <PageIntro
+        eyebrow="ZROZUM SWÓJ PRZEJAZD"
+        title="Postęp w każdym zakręcie."
+        description="Wspólna pozycja na torze. Dwa przejazdy. Konkretne obszary do poprawy."
+      >
+        {attempt && (
+          <Button secondary onClick={download}>
+            <ArrowDownToLine size={16} />
+            Eksport danych
+          </Button>
+        )}
+        {attempt && analysis && (
+          <Button secondary onClick={() => window.print()}>
+            <FileText size={16} />
+            Raport PDF
+          </Button>
+        )}
+        {privileged && unsavedQuick && action && (
+          <Button secondary disabled={pending} onClick={keepQuick}>
+            <BookmarkPlus size={16} />
+            Zapisz jako scenariusz
+          </Button>
+        )}
+        {privileged &&
+          attempt &&
+          analysis &&
+          ["completed", "interrupted"].includes(attempt.status) && (
+            <Button
+              secondary
+              disabled={pending}
+              onClick={() => onReference(attempt, analysis.lap)}
+            >
+              <Target size={16} />
+              Ustaw jako wzorzec
+            </Button>
+          )}
+        {privileged &&
+          attempt &&
+          ["completed", "interrupted", "failed"].includes(attempt.status) && (
+            <Button onClick={() => onModal({ kind: "review", id: attempt.id })}>
+              <ClipboardList size={16} />
+              Ocena instruktora
+            </Button>
+          )}
+      </PageIntro>
+      {!attempt ? (
+        <section className="panel">
+          <Empty title="Potrzebujesz pierwszego nagrania">
+            Mapa i porównanie pojawią się po zebraniu pełnego okrążenia.
+          </Empty>
+        </section>
+      ) : (
+        <>
+          <div className="report-selectors panel">
+            <label>
+              Przejazd kursanta
+              <select
+                value={attempt.id}
+                onChange={(e) => setSelectedId(e.target.value)}
+              >
+                {candidates.map((a) => (
+                  <option key={a.id} value={a.id}>
+                    {a.trainee_name} · {date(a.created)} ·{" "}
+                    {a.scenario.track.name}
+                  </option>
+                ))}
+              </select>
+            </label>
+            <label>
+              Okrążenie
+              <select value={lap} onChange={(e) => setLap(e.target.value)}>
+                <option value="">Najlepsze z ciągłymi danymi</option>
+                {(laps[attempt.id] || []).map((l) => (
+                  <option disabled={!l.usable} key={l.lap} value={l.lap}>
+                    Okrążenie {l.lap + 1} · {lapTime(l.duration)}
+                    {!l.usable ? " · niepełne" : ""}
+                  </option>
+                ))}
+              </select>
+            </label>
+            <label>
+              Porównaj z (wzorzec lub inny kursant)
+              <select
+                value={ref?.id || ""}
+                onChange={(e) => setReferenceId(e.target.value)}
+              >
+                {refGroups.map((name) => (
+                  <optgroup key={name} label={name}>
+                    {refs
+                      .filter((a) => a.trainee_name === name)
+                      .map((a) => (
+                        <option key={a.id} value={a.id}>
+                          {a.trainee_name} · {date(a.created)}
+                          {a.id === attempt.id ? " · ten przejazd" : ""}
+                        </option>
+                      ))}
+                  </optgroup>
+                ))}
+              </select>
+            </label>
+            <label>
+              Okrążenie wzorca
+              <select
+                value={referenceLap}
+                onChange={(e) => setReferenceLap(e.target.value)}
+              >
+                <option value="">
+                  {designated?.attempt_id === ref?.id
+                    ? `Wzorzec ćwiczenia · okrążenie ${designated.lap + 1}`
+                    : "Najlepsze z ciągłymi danymi"}
+                </option>
+                {(laps[ref?.id || ""] || []).map((l) => (
+                  <option disabled={!l.usable} key={l.lap} value={l.lap}>
+                    Okrążenie {l.lap + 1} · {lapTime(l.duration)}
+                  </option>
+                ))}
+              </select>
+            </label>
+          </div>
+          {error && (
+            <div className="notice error" role="alert">
+              {error}
+            </div>
+          )}
+          {loading && (
+            <div className="loading-line" role="status">
+              Przeliczanie porównania…
+            </div>
+          )}
+          {analysis && (
+            <>
+              <div className="report-summary">
+                <div>
+                  <span>WYBRANY PRZEJAZD</span>
+                  <strong>{lapTime(analysis.duration)}</strong>
+                  <small>
+                    {attempt.trainee_name} · okrążenie {analysis.lap + 1}
+                  </small>
+                </div>
+                <div>
+                  <span>
+                    {refLabel === "Wzorzec"
+                      ? "PRZEJAZD WZORCOWY"
+                      : "PORÓWNANIE Z"}
+                  </span>
+                  <strong>{lapTime(analysis.reference_duration)}</strong>
+                  <small>
+                    {ref?.trainee_name} · okrążenie {analysis.reference_lap + 1}
+                  </small>
+                </div>
+                <div>
+                  <span>RÓŻNICA CAŁEGO OKRĄŻENIA</span>
+                  <strong>
+                    <DeltaValue value={analysis.delta} />
+                  </strong>
+                  <small>Dodatnia wartość oznacza stratę</small>
+                </div>
+                <div>
+                  <span>JAKOŚĆ ZAPISU</span>
+                  <strong>
+                    {analysis.quality.current_samples.toLocaleString("pl-PL")}
+                    <small> próbek</small>
+                  </strong>
+                  <small>
+                    Maks. przerwa {(analysis.quality.max_gap * 1000).toFixed(0)}{" "}
+                    ms
+                  </small>
+                </div>
+              </div>
+              {analysis.warnings.map((w) => (
+                <div className="notice warning" key={w}>
+                  {w}
+                </div>
+              ))}
+              <div className="analysis-grid">
+                <div>
+                  <TrackMap
+                    track={analysis.track}
+                    sections={analysis.sections}
+                    selected={section}
+                    onSelect={chooseSection}
+                    current={analysis.current}
+                    reference={analysis.reference}
+                    progress={progress}
+                    markers={incidents.map((i) => ({
+                      x: i.x,
+                      z: i.z,
+                      kind: i.kind,
+                      label: `Okr. ${i.lap_no}: ${incidentLabel(i)}`,
+                      active: i.lap_no - 1 === analysis.lap,
+                    }))}
+                  />
+                  <div className="map-legend">
+                    <span>
+                      <i className="legend-dot green" />
+                      Zysk sekcji
+                    </span>
+                    <span>
+                      <i className="legend-dot coral" />
+                      Strata sekcji
+                    </span>
+                    <span>
+                      <i className="legend-dot gray" />
+                      Różnica do 0,03 s
+                    </span>
+                    {incidents.length > 0 && (
+                      <span>
+                        <i className="legend-dot red" />
+                        Incydenty ({incidents.length})
+                      </span>
+                    )}
+                  </div>
+                  <section className="panel selected-section">
+                    <div className="eyebrow">
+                      {selected ? "WYBRANA SEKCJA" : "PEŁNE OKRĄŻENIE"}
+                    </div>
+                    <h2>
+                      {selected
+                        ? selected.name
+                        : "Wybierz sekcję na mapie lub w tabeli"}
+                    </h2>
+                    {selected && (
+                      <div className="section-facts">
+                        <div>
+                          <span>Wynik sekcji</span>
+                          <DeltaValue value={selected.delta} />
+                        </div>
+                        <div>
+                          <span>Prędkość wyjścia</span>
+                          <strong>
+                            {selected.current.exit_speed.toFixed(1)}
+                            <small>
+                              {" "}
+                              / {selected.reference.exit_speed.toFixed(1)} km/h
+                            </small>
+                          </strong>
+                        </div>
+                        <div>
+                          <span>Początek hamowania</span>
+                          <strong>
+                            {selected.brake_difference_m == null
+                              ? "Brak progu w sekcji"
+                              : `${selected.brake_difference_m > 0 ? "+" : ""}${selected.brake_difference_m.toFixed(1)} m`}
+                            <small> względem wzorca</small>
+                          </strong>
+                        </div>
+                      </div>
+                    )}
+                    <p className="muted">
+                      Wyniki opisują zapisane sygnały. Ocena techniki i
+                      zaliczenie należą do instruktora.
+                    </p>
+                  </section>
+                </div>
+                <section className="panel section-table">
+                  <div className="panel-heading">
+                    <h2>Sekcje toru</h2>
+                    {section && (
+                      <button
+                        className="text-button"
+                        onClick={() => chooseSection(null)}
+                      >
+                        Cała pętla
+                        <X size={13} />
+                      </button>
+                    )}
+                  </div>
+                  <div className="table-wrap">
+                    <table>
+                      <thead>
+                        <tr>
+                          <th>Sekcja</th>
+                          <th>Kursant</th>
+                          <th>Wzorzec</th>
+                          <th>Różnica sekcji</th>
+                        </tr>
+                      </thead>
+                      <tbody>
+                        {analysis.sections.map((s) => (
+                          <tr
+                            className={s.id === section ? "selected-row" : ""}
+                            key={s.id}
+                          >
+                            <td>
+                              <button
+                                className="section-name"
+                                onClick={() =>
+                                  chooseSection(section === s.id ? null : s.id)
+                                }
+                              >
+                                <span>S{s.id}</span>
+                                {s.name}
+                              </button>
+                            </td>
+                            <td className="time-value">
+                              {s.current.duration.toFixed(3)}
+                            </td>
+                            <td className="time-value muted">
+                              {s.reference.duration.toFixed(3)}
+                            </td>
+                            <td>
+                              <DeltaValue value={s.delta} />
+                            </td>
+                          </tr>
+                        ))}
+                      </tbody>
+                    </table>
+                  </div>
+                  <div className="table-note">
+                    Sekcje pokazują lokalną stratę lub zysk. Ich suma odpowiada
+                    różnicy okrążenia, jeżeli obejmują całą trasę.
+                  </div>
+                </section>
+              </div>
+              <section className="panel charts-panel">
+                <div className="panel-heading">
+                  <div>
+                    <span className="eyebrow">
+                      TELEMETRIA WZGLĘDEM POŁOŻENIA
+                    </span>
+                    <h2>{selected ? selected.name : "Całe okrążenie"}</h2>
+                  </div>
+                  <div className="chart-legend">
+                    <span>
+                      <i className="legend-dot orange" />
+                      {attempt.trainee_name}
+                    </span>
+                    <span>
+                      <i className="legend-dot blue" />
+                      {refLabel}
+                    </span>
+                  </div>
+                </div>
+                <label className="position-control">
+                  Pozycja kursora{" "}
+                  <strong>
+                    {Math.round(progress * analysis.track.length)} m
+                  </strong>
+                  <input
+                    type="range"
+                    min="0"
+                    max="1000"
+                    value={Math.round(progress * 1000)}
+                    onChange={(e) => setProgress(Number(e.target.value) / 1000)}
+                    aria-label="Pozycja na torze"
+                  />
+                </label>
+                <div className="charts-grid">
+                  {(
+                    [
+                      { field: "speed", label: "Prędkość", unit: "km/h" },
+                      { field: "throttle", label: "Gaz", unit: "%" },
+                      { field: "brake", label: "Hamulec", unit: "%" },
+                      {
+                        field: "steer",
+                        label: "Skręt",
+                        unit: "sygnał gry",
+                      },
+                    ] as const
+                  ).map((c) => (
+                    <TelemetryChart
+                      key={c.field}
+                      analysis={analysis}
+                      {...c}
+                      range={range}
+                      progress={progress}
+                      onProgress={setProgress}
+                    />
+                  ))}
+                </div>
+                <div className="table-note">
+                  Ciągłość telemetrii jest sprawdzana niezależnie od oficjalnej
+                  ważności okrążenia w grze. Wskazania siły i skrętu wymagają
+                  walidacji jednostek na stanowisku.
+                </div>
+              </section>
+              {attempt.note && (
+                <section className="panel instructor-note">
+                  <ClipboardList size={20} />
+                  <div>
+                    <h3>Notatka instruktora</h3>
+                    <p>{attempt.note}</p>
+                  </div>
+                </section>
+              )}
+            </>
+          )}
+          {incidents.length > 0 && (
+            <section className="panel incidents-panel">
+              <div className="panel-heading">
+                <h2>Incydenty</h2>
+                <span className="muted">
+                  Wyjazdy poza tor i kontakty z miejscem na mapie
+                </span>
+              </div>
+              <ul className="incident-list">
+                {incidents.map((i, n) => (
+                  <li key={n} className={i.kind}>
+                    <strong>Okrążenie {i.lap_no}</strong>
+                    <span>{incidentLabel(i)}</span>
+                    <span className="muted">
+                      {Math.round(
+                        i.progress *
+                          (analysis?.track.length ??
+                            attempt.scenario.track.length),
+                      )}{" "}
+                      m od startu
+                    </span>
+                    <button
+                      className="text-button"
+                      onClick={() => setProgress(i.progress)}
+                    >
+                      Pokaż
+                    </button>
+                  </li>
+                ))}
+              </ul>
+            </section>
+          )}
+          <section className="panel replay-panel no-print">
+            <div className="panel-heading">
+              <div>
+                <span className="eyebrow">POWTÓRKA SESJI</span>
+                <h2>Wszyscy kierowcy na mapie w czasie</h2>
+              </div>
+              <button
+                className="button secondary small"
+                onClick={() => setShowReplay(!showReplay)}
+              >
+                <History size={14} />
+                {showReplay ? "Ukryj" : "Pokaż powtórkę"}
+              </button>
+            </div>
+            {showReplay && (
+              <Replay
+                runId={attempt.run_id}
+                track={analysis?.track ?? attempt.scenario.track}
+              />
+            )}
+          </section>
+          <AttemptCoach attemptId={attempt.id} />
+          {analysis && (
+            <section className="print-report" aria-hidden="true">
+              <h1>Raport kursanta · {attempt.trainee_name}</h1>
+              <p>
+                {attempt.exercise_title} · {attempt.scenario.track.name} ·{" "}
+                {data.carNames[attempt.scenario.car] ?? attempt.scenario.car} ·{" "}
+                {date(attempt.created)}
+              </p>
+              <h2>Najlepsze okrążenia</h2>
+              <table>
+                <tbody>
+                  {attemptLaps.slice(0, 5).map((l, n) => (
+                    <tr key={l.lap}>
+                      <td>{n + 1}.</td>
+                      <td>Okrążenie {l.lap + 1}</td>
+                      <td>{lapTime(l.duration)}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+              <h2>
+                Do poprawy (względem: {ref?.trainee_name},{" "}
+                {lapTime(analysis.reference_duration)})
+              </h2>
+              {worst.length ? (
+                <ol>
+                  {worst.map((s) => (
+                    <li key={s.id}>
+                      <strong>
+                        S{s.id} {s.name}
+                      </strong>{" "}
+                      – strata {s.delta.toFixed(2)} s; prędkość wyjścia{" "}
+                      {s.current.exit_speed.toFixed(0)} /{" "}
+                      {s.reference.exit_speed.toFixed(0)} km/h
+                      {s.brake_difference_m != null &&
+                        `; hamowanie ${s.brake_difference_m > 0 ? "+" : ""}${s.brake_difference_m.toFixed(0)} m względem wzorca`}
+                    </li>
+                  ))}
+                </ol>
+              ) : (
+                <p>Brak sekcji ze stratą powyżej 0,03 s.</p>
+              )}
+              {incidents.length > 0 && (
+                <>
+                  <h2>Incydenty</h2>
+                  <ul>
+                    {incidents.map((i, n) => (
+                      <li key={n}>
+                        Okrążenie {i.lap_no}: {incidentLabel(i)}
+                      </li>
+                    ))}
+                  </ul>
+                </>
+              )}
+              <h2>Postęp na tym torze i aucie</h2>
+              <table>
+                <tbody>
+                  {progressRows.map((r, n) => (
+                    <tr key={r.id}>
+                      <td>{date(r.created)}</td>
+                      <td>{lapTime(r.best)}</td>
+                      <td>
+                        {n > 0 &&
+                        progressRows[n - 1].best != null &&
+                        r.best != null
+                          ? `${r.best - progressRows[n - 1].best! <= 0 ? "" : "+"}${(r.best - progressRows[n - 1].best!).toFixed(3)} s`
+                          : ""}
+                      </td>
+                      <td>{r.laps} okr.</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+              {attempt.note && (
+                <>
+                  <h2>Notatka instruktora</h2>
+                  <p>{attempt.note}</p>
+                </>
+              )}
+              <p className="print-footer">
+                RaceCoach · wygenerowano {date(Date.now() / 1000)}
+              </p>
+            </section>
+          )}
+        </>
+      )}
+    </>
+  );
+}

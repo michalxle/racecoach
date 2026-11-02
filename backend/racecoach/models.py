@@ -84,6 +84,16 @@ class ExerciseCreate(Model):
     hardware_profile: HardwareProfile | None = None
 
 
+class ExerciseUpdate(ExerciseCreate):
+    # Rewizja widziana w otwartym formularzu; inna rewizja w bazie = ktoś zapisał wcześniej (409).
+    expected_revision: int | None = Field(default=None, ge=1)
+
+
+class PlanItemMigration(Model):
+    to: str
+    plan_item_ids: list[str] = Field(min_length=1, max_length=500)
+
+
 class StationCreate(Model):
     name: str = Field(min_length=2, max_length=100)
 
@@ -101,6 +111,11 @@ class SessionOptions(Model):
     # Sesja grupowa na serwerze: kolizje między autami i pozycje innych kierowców na minimapie w grze.
     collisions: bool = True
     show_rivals: bool = True
+    # Znacznik okrążenia wzorcowego na torze (aplikacja CSP), komunikaty głosowe trenera w grze,
+    # wyścig startujący na sygnał instruktora (odliczanie; okrążenia liczone od sygnału).
+    ghost: bool = True
+    voice: bool = False
+    grid_start: bool = False
 
     @model_validator(mode="after")
     def unique_participants(self):
@@ -135,6 +150,7 @@ class Heartbeat(Model):
     active_attempt: str | None = None
     telemetry: dict | None = None
     coach: dict | None = None
+    weather: dict | None = None
     error: str | None = Field(default=None, max_length=2000)
 
 
@@ -203,6 +219,9 @@ class LapEvent(Model):
     valid: bool
     offtracks: int = Field(default=0, ge=0, le=10000)
     reason: str = Field(default="", max_length=100)
+    outlap: bool = False
+    # Okrążenie wyścigu: rozpoczęte po sygnale startu (None = wyścig bez sygnału).
+    race_lap: bool | None = None
     tips: dict = Field(default_factory=dict)
     trace: dict | None = None
 
@@ -257,3 +276,39 @@ class WeatherChange(Model):
     wetness: float = Field(ge=0, le=1)
     water: float = Field(ge=0, le=1)
     transition: float = Field(default=30, ge=0, le=600)
+
+
+class TemplateParticipant(Model):
+    trainee_id: str
+    station_id: str
+
+
+class SessionTemplate(Model):
+    name: str = Field(min_length=2, max_length=100)
+    mode: Literal["individual", "multiplayer"]
+    participants: list[TemplateParticipant] = Field(min_length=1, max_length=24)
+    options: dict = Field(default_factory=dict)
+
+
+class QueueEntry(Model):
+    trainee_id: str
+    exercise_id: str
+
+
+class KeepQuick(Model):
+    title: str = Field(min_length=2, max_length=150)
+
+
+class Incident(Model):
+    kind: Literal["offtrack", "contact_car", "contact_wall"]
+    lap_no: int = Field(default=0, ge=0, le=100000)
+    progress: float = Field(default=0, ge=0, le=1)
+    x: float
+    z: float
+    speed: float = Field(default=0, ge=0, le=1500)
+    other: str = Field(default="", max_length=100)
+    t: float = Field(default=0, ge=0)
+
+
+class IncidentBatch(Model):
+    incidents: list[Incident] = Field(min_length=1, max_length=200)

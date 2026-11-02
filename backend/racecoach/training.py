@@ -9,9 +9,11 @@ from fastapi import Depends, HTTPException, Query
 
 from .app import instructor, require_row, station, user
 from .db import dump, uid
-from .models import (AttemptFinish, AttemptReview, ExerciseCreate, ExerciseReference, HardwareProfile,
-                     QuickRunCreate, RunCreate, TelemetryBatch, TrackCreate, WeatherChange)
+from .models import (AttemptFinish, AttemptReview, Conditions, ExerciseCreate, ExerciseReference, ExerciseUpdate,
+                     HardwareProfile, PlanItemMigration, QuickRunCreate, RunCreate, TelemetryBatch, TrackCreate,
+                     WeatherChange)
 from .telemetry import analyze, load_samples, select_lap, split_laps, store_chunk
+from .weather import COMMAND_TTL, add_row, analysis_warning, target_of
 
 
 def enqueue(c, station_id, kind, payload, ttl=90):
@@ -36,15 +38,37 @@ def weather_control(mode, capabilities, server_live=False):
     return bool(server_live or (os.getenv("RACECOACH_WEATHER_BRIDGE") and os.getenv("RACECOACH_WEATHER_TOKEN")))
 
 
+def start_values(conditions):
+    """Warunki startowe deszczowego scenariusza – ta sama reguła co w agencie (csp_weather.start_conditions)."""
+    rain = max(0.0, min(1.0, float(conditions.get("rain", 0) or 0)))
+    return {"rain": rain, "wetness": min(1.0, rain * 4), "water": rain}
+
+
 def decode_track(row):
     return {**row, "geometry": json.loads(row["geometry"]), "sections": json.loads(row["sections"])}
 
 
-def can_read_attempt(db, attempt_id, actor):
+def shared_lap(db, attempt_id, actor):
+    """Okrążenie cudzej próby udostępnione kursantowi jako wzorzec ćwiczenia; None = pełny dostęp.
+
+    Kursant widzi z cudzej próby wyłącznie zatwierdzone okrążenie wzorcowe – nie pozostałe okrążenia,
+    wskazówki, notatki ani eksport całej próby (audyt A13).
+    """
     row = require_row(db, "attempts", attempt_id)
-    shared_reference = db.one("SELECT exercise_id FROM exercise_references WHERE attempt_id=?", (attempt_id,))
-    if actor["role"] == "trainee" and row["trainee_id"] != actor["id"] and not shared_reference:
+    if actor["role"] != "trainee" or row["trainee_id"] == actor["id"]:
+        return None
+    shared = db.one("SELECT lap FROM exercise_references WHERE attempt_id=?", (attempt_id,))
+    if not shared:
         raise HTTPException(403, "Brak dostępu do przejazdu innego kursanta")
+    return shared["lap"]
+
+
+def can_read_attempt(db, attempt_id, actor, whole=False):
+    """Prawo odczytu próby; whole=True wymaga dostępu do całej próby (np. eksport, wskazówki)."""
+    row = require_row(db, "attempts", attempt_id)
+    lap = shared_lap(db, attempt_id, actor)
+    if whole and lap is not None:
+        raise HTTPException(403, "Z cudzej próby udostępniono tylko okrążenie wzorcowe")
     return row
 
 
@@ -61,6 +85,40 @@ def finish_attempt(db, attempt_id, status, config, note):
         if not active:
             failed = c.execute("SELECT COUNT(*) FROM attempts WHERE run_id=? AND status!='completed'", (row["run_id"],)).fetchone()[0]
             c.execute("UPDATE runs SET status=?,ended=? WHERE id=?", ("interrupted" if failed else "completed", time.time(), row["run_id"]))
+
+
+def begin_run(db, run_id, actor_id, server_manager=None):
+    """Start przygotowanej sesji: polecenia start_session dla wszystkich uczestników.
+
+    Używane przez przycisk Start i przez kolejkę stanowiska (auto-start po gotowości).
+    """
+    with db.transaction() as c:
+        run = require_row(db, "runs", run_id)
+        if run["status"] != "ready":
+            raise HTTPException(409, "Wszystkie stanowiska muszą najpierw potwierdzić przygotowanie")
+        participants = db.all("SELECT * FROM attempts WHERE run_id=?", (run_id,))
+        for p in participants:
+            source = require_row(db, "stations", p["station_id"])
+            if not source["last_seen"] or time.time() - source["last_seen"] > 12:
+                raise HTTPException(409, "Uczestnik utracił połączenie")
+        scenario = json.loads(run["scenario"])
+        if scenario.get("connection") and server_manager is not None:
+            # Bariera startu: serwer działa i potwierdził warunki startowe (audyt A03).
+            status = getattr(server_manager, "status", lambda run_id: None)(run_id)
+            if status and not status["alive"]:
+                raise HTTPException(409, "Proces serwera AC nie działa; zakończ sesję i sprawdź server.log w .local/live/server-backups")
+            rain = (status or {}).get("rain") or {}
+            if rain.get("state") == "pending":
+                raise HTTPException(409, "Serwer AC jeszcze ustawia warunki startowe; spróbuj za kilka sekund")
+            if rain.get("state") == "failed":
+                raise HTTPException(409, "Serwer AC nie ustawił warunków startowych: " + rain.get("error", "brak szczegółów"))
+        exercise = require_row(db, "exercises", run["exercise_id"])
+        from .coaching import coach_payload
+        for p in participants:
+            enqueue(c, p["station_id"], "start_session", {"run_id": run_id, "attempt_id": p["id"], "scenario": scenario,
+                                                          "coach": coach_payload(db, p, run, exercise)}, ttl=120)
+        c.execute("UPDATE runs SET status='starting' WHERE id=?", (run_id,))
+        db.audit(actor_id, "run.start", run_id, conn=c)
 
 
 def register_training_routes(app, db):
@@ -102,37 +160,86 @@ def register_training_routes(app, db):
         return (body.title, body.track_id, body.car, dump(body.conditions.model_dump()), body.duration, body.mode,
                 dump(body.hardware_profile.model_dump()) if body.hardware_profile else None)
 
+    def same_setup(old, body):
+        """Czy tor, auto, warunki, czas, tryb i profil są takie same (porównanie modeli, nie tekstu JSON)."""
+        conditions = Conditions.model_validate(json.loads(old["conditions"])).model_dump()
+        profile = json.loads(old["hardware_profile"]) if old["hardware_profile"] else None
+        new_profile = body.hardware_profile.model_dump() if body.hardware_profile else None
+        return (old["track_id"], old["car"], conditions, old["duration"], old["mode"], profile) == \
+            (body.track_id, body.car, body.conditions.model_dump(), body.duration, body.mode, new_profile)
+
+    def open_plan_items(c, exercise_id):
+        """Pozycje planów, które można świadomie przenieść na inną rewizję: niezaczęte, bez aktywnej próby."""
+        rows = c.execute("SELECT i.id,i.title,i.status,i.sequence,p.title AS plan_title,u.name AS trainee_name FROM plan_items i "
+                         "JOIN plans p ON p.id=i.plan_id JOIN users u ON u.id=p.trainee_id WHERE i.exercise_id=? "
+                         "AND i.status IN ('planned','ready','repeat') AND NOT EXISTS (SELECT 1 FROM attempts a WHERE a.plan_item_id=i.id "
+                         "AND a.status IN ('preparing','ready','running','stopping','attention')) ORDER BY u.name,i.sequence",
+                         (exercise_id,)).fetchall()
+        return [dict(r) for r in rows]
+
     @app.put("/api/exercises/{exercise_id}")
-    def edit_exercise(exercise_id: str, body: ExerciseCreate, actor=Depends(instructor)):
+    def edit_exercise(exercise_id: str, body: ExerciseUpdate, actor=Depends(instructor)):
         """Edycja scenariusza. Bez przejazdów - zmiana w miejscu. Z przejazdami - nowa rewizja.
 
-        Przejazdy zapisują kopię scenariusza, ale rekordy osobiste i wzorzec liczą się per ćwiczenie,
+        Przejazdy zapisują kopię scenariusza, ale rekordy osobiste, wzorzec i zaliczenia liczą się per ćwiczenie,
         więc zmiana toru, auta lub warunków po pierwszym przejeździe tworzy nową rewizję (nowy identyfikator),
-        stara trafia do archiwum, a otwarte pozycje planów przechodzą na nową wersję.
+        a stara trafia do archiwum. Pozycje planów zostają przy starej wersji; instruktor przenosi wybrane
+        przez /migrate (audyt A01). Sama zmiana nazwy nie tworzy rewizji.
         """
-        old = require_row(db, "exercises", exercise_id)
-        if old["kind"] != "scenario":
-            raise HTTPException(404, "Nie znaleziono scenariusza")
         require_row(db, "tracks", body.track_id)
         values = exercise_values(body)
-        used = db.one("SELECT id FROM runs WHERE exercise_id=? LIMIT 1", (exercise_id,))
-        only_title = (old["track_id"], old["car"], old["conditions"], old["duration"], old["mode"], old["hardware_profile"]) == values[1:]
         with db.transaction() as c:
+            # Sprawdzenia w tej samej transakcji co zapis: dwa formularze nie utworzą dwóch rewizji (A04).
+            raw = c.execute("SELECT * FROM exercises WHERE id=?", (exercise_id,)).fetchone()
+            if not raw or raw["kind"] != "scenario":
+                raise HTTPException(404, "Nie znaleziono scenariusza")
+            old = dict(raw)
+            if old["archived"]:
+                hint = " Aktualna wersja: " + old["successor_id"] + "." if old["successor_id"] else ""
+                raise HTTPException(409, "Ta wersja scenariusza jest w archiwum; edytuj aktualną albo najpierw ją przywróć." + hint)
+            if body.expected_revision is not None and body.expected_revision != old["revision"]:
+                raise HTTPException(409, "Ktoś zmienił ten scenariusz po otwarciu formularza (rewizja "
+                                         f"{old['revision']}). Odśwież listę i wprowadź zmiany ponownie.")
+            if c.execute("SELECT id FROM runs WHERE exercise_id=? AND status NOT IN ('completed','interrupted') LIMIT 1", (exercise_id,)).fetchone():
+                raise HTTPException(409, "Sesja z tym scenariuszem trwa; zakończ ją przed edycją.")
+            used = c.execute("SELECT id FROM runs WHERE exercise_id=? LIMIT 1", (exercise_id,)).fetchone()
+            only_title = same_setup(old, body)
             if not used or only_title:
                 c.execute("UPDATE exercises SET title=?,track_id=?,car=?,conditions=?,duration=?,mode=?,hardware_profile=?,"
                           "revision=revision+? WHERE id=?", (*values, 0 if only_title else 1, exercise_id))
                 if not only_title:
                     c.execute("DELETE FROM exercise_references WHERE exercise_id=?", (exercise_id,))
                 db.audit(actor["id"], "exercise.update", exercise_id, body.model_dump(), c)
-                return {"id": exercise_id, "new_revision": False}
+                return {"id": exercise_id, "new_revision": False, "open_items": []}
             row_id = uid()
             c.execute("INSERT INTO exercises(id,title,track_id,car,conditions,duration,mode,revision,hardware_profile) VALUES (?,?,?,?,?,?,?,?,?)",
                       (row_id, *values[:6], old["revision"] + 1, values[6]))
-            c.execute("UPDATE exercises SET archived=1 WHERE id=?", (exercise_id,))
-            c.execute("UPDATE plan_items SET exercise_id=?,revision=revision+1 WHERE exercise_id=? AND status NOT IN ('passed','skipped')",
-                      (row_id, exercise_id))
+            c.execute("UPDATE exercises SET archived=1,successor_id=? WHERE id=?", (row_id, exercise_id))
             db.audit(actor["id"], "exercise.revision", row_id, {"previous": exercise_id, **body.model_dump()}, c)
-        return {"id": row_id, "new_revision": True}
+            items = open_plan_items(c, exercise_id)
+        return {"id": row_id, "new_revision": True, "previous_id": exercise_id, "open_items": items}
+
+    @app.get("/api/exercises/{exercise_id}/open-items")
+    def exercise_open_items(exercise_id: str, actor=Depends(instructor)):
+        require_row(db, "exercises", exercise_id)
+        with db.transaction() as c:
+            return open_plan_items(c, exercise_id)
+
+    @app.post("/api/exercises/{exercise_id}/migrate")
+    def migrate_items(exercise_id: str, body: PlanItemMigration, actor=Depends(instructor)):
+        """Jawne przeniesienie wybranych, niezaczętych pozycji planów na inną (aktualną) wersję scenariusza."""
+        with db.transaction() as c:
+            target = c.execute("SELECT * FROM exercises WHERE id=?", (body.to,)).fetchone()
+            if not target or target["kind"] != "scenario" or target["archived"]:
+                raise HTTPException(409, "Docelowa wersja scenariusza nie jest dostępna")
+            allowed = {i["id"] for i in open_plan_items(c, exercise_id)}
+            refused = [i for i in body.plan_item_ids if i not in allowed]
+            if refused:
+                raise HTTPException(409, "Część pozycji jest w trakcie, zakończona albo należy do innego scenariusza; nie przeniesiono niczego")
+            for item in body.plan_item_ids:
+                c.execute("UPDATE plan_items SET exercise_id=?,revision=revision+1 WHERE id=?", (body.to, item))
+            db.audit(actor["id"], "plan.item.migrate", exercise_id, body.model_dump(), c)
+        return {"moved": body.plan_item_ids}
 
     @app.delete("/api/exercises/{exercise_id}")
     def delete_exercise(exercise_id: str, actor=Depends(instructor)):
@@ -176,17 +283,32 @@ def register_training_routes(app, db):
 
     @app.get("/api/runs")
     def runs(actor=Depends(instructor)):
-        rows = db.all("SELECT r.*,e.title FROM runs r JOIN exercises e ON e.id=r.exercise_id ORDER BY r.created DESC LIMIT 100")
+        # Tytuł z migawki sesji: późniejsza zmiana nazwy scenariusza nie zmienia historii (audyt A05).
+        rows = db.all("SELECT r.*,COALESCE(json_extract(r.scenario,'$.title'),e.title) AS title FROM runs r "
+                      "JOIN exercises e ON e.id=r.exercise_id ORDER BY r.created DESC LIMIT 100")
         for row in rows:
             row["scenario"] = json.loads(row["scenario"])
-            server_weather = bool((row["scenario"].pop("connection", None) or {}).get("csp_weather"))
+            connection = row["scenario"].pop("connection", None)
+            server_weather = bool((connection or {}).get("csp_weather"))
             row["participants"] = db.all("SELECT a.id,a.status,a.station_id,a.trainee_id,u.name AS trainee_name,s.name AS station_name FROM attempts a JOIN users u ON u.id=a.trainee_id JOIN stations s ON s.id=a.station_id WHERE a.run_id=?", (row["id"],))
             states = db.all("SELECT s.state FROM attempts a JOIN stations s ON s.id=a.station_id WHERE a.run_id=?", (row["id"],))
             row["weather_control"] = weather_control(row["scenario"].get("mode", row["mode"]), [json.loads(s["state"]).get("capabilities", []) for s in states],
                                                     server_weather and app.state.server_manager.live_weather)
+            if row["status"] not in ("completed", "interrupted"):
+                # Stan pogody tylko dla aktywnych sesji (panel odświeża listę co 1,5 s).
+                from .weather import summary
+                row["weather"] = summary(db, row["id"], row["scenario"])
+            if connection and row["status"] not in ("completed", "interrupted"):
+                status = getattr(app.state.server_manager, "status", lambda run_id: None)(row["id"])
+                if status:
+                    row["server"] = status
             if row["scenario"].get("race_laps"):
                 from .coaching import classification
                 row["classification"] = classification(db, row["id"], row["scenario"]["race_laps"])
+                if row["status"] in ("running", "stopping"):
+                    from .extras import live_standings, race_started
+                    row["race_started"] = race_started(row["scenario"])
+                    row["standings"] = live_standings(app, db, row["id"])
         return rows
 
     @app.post("/api/runs", status_code=201)
@@ -214,7 +336,7 @@ def register_training_routes(app, db):
                     c.execute("DELETE FROM exercises WHERE id=?", (exercise_id,))
             raise
 
-    def prepare_run(body, exercise, actor):
+    def prepare_run(body, exercise, actor, auto_start=False):
         track = decode_track(require_row(db, "tracks", exercise["track_id"]))
         if exercise["mode"] not in (body.mode, "either"):
             raise HTTPException(422, "Ćwiczenie nie obsługuje tego trybu")
@@ -223,6 +345,8 @@ def register_training_routes(app, db):
                     "conditions": json.loads(exercise["conditions"]), "duration": exercise["duration"], "mode": body.mode,
                     "hardware_profile": json.loads(exercise["hardware_profile"]) if exercise["hardware_profile"] else None,
                     "race_laps": body.race_laps, "collisions": body.collisions, "show_rivals": body.show_rivals,
+                    "title": exercise["title"], "ghost": body.ghost, "voice": body.voice, "grid_start": body.grid_start,
+                    "auto_start": auto_start,
                     "quick": exercise["kind"] == "quick"}
         sources = []
         for p in body.participants:
@@ -255,52 +379,44 @@ def register_training_routes(app, db):
         if bool(sources[0]["simulated"]) != (track["source"] == "demo"):
             raise HTTPException(422, "Tor demonstracyjny jest dostępny wyłącznie w demo")
         run_id = uid()
-        with db.transaction() as c:
-            # The lock and transaction keep double-clicks and concurrent instructors from reserving a station twice.
-            for p in body.participants:
-                busy = c.execute("SELECT id FROM attempts WHERE (station_id=? OR trainee_id=?) AND status IN ('preparing','ready','running','stopping','attention')", (p.station_id, p.trainee_id)).fetchone()
-                if busy:
-                    raise HTTPException(409, "Stanowisko lub kursant ma już aktywną próbę")
-            if body.mode == "multiplayer" and body.race_laps and not sources[0]["simulated"] and not app.state.server_manager.configured:
-                # Wyścig wirtualny (jak w SimTrainer): każdy jedzie u siebie, klasyfikację liczy centrala z okrążeń.
-                scenario["mode"], scenario["virtual_race"] = "individual", True
-            elif body.mode == "multiplayer" and not sources[0]["simulated"]:
-                other = c.execute("SELECT r.id FROM runs r JOIN attempts a ON a.run_id=r.id JOIN stations s ON s.id=a.station_id WHERE r.mode='multiplayer' AND s.simulated=0 AND r.status NOT IN ('completed','interrupted') LIMIT 1").fetchone()
-                if other:
-                    raise HTTPException(409, "Zarządzany serwer ma już aktywną lub nieuzgodnioną sesję grupową")
-                try:
-                    scenario["connection"] = app.state.server_manager.start(run_id, scenario, body.participants)
-                except (RuntimeError, OSError) as exc:
-                    raise HTTPException(409, str(exc))
-            c.execute("INSERT INTO runs VALUES (?,?,?,?,?,?,?)", (run_id, body.mode, exercise["id"], dump(scenario), "preparing", time.time(), None))
-            attempts = []
-            for p in body.participants:
-                attempt_id = uid()
-                c.execute("INSERT INTO attempts(id,run_id,trainee_id,station_id,plan_item_id,status,created) VALUES (?,?,?,?,?,?,?)", (attempt_id, run_id, p.trainee_id, p.station_id, p.plan_item_id, "preparing", time.time()))
-                enqueue(c, p.station_id, "prepare_session", {"run_id": run_id, "attempt_id": attempt_id, "scenario": scenario}, ttl=120)
-                attempts.append(attempt_id)
-            db.audit(actor["id"], "run.prepare", run_id, {"attempts": attempts}, c)
+        try:
+            with db.transaction() as c:
+                # The lock and transaction keep double-clicks and concurrent instructors from reserving a station twice.
+                for p in body.participants:
+                    busy = c.execute("SELECT id FROM attempts WHERE (station_id=? OR trainee_id=?) AND status IN ('preparing','ready','running','stopping','attention')", (p.station_id, p.trainee_id)).fetchone()
+                    if busy:
+                        raise HTTPException(409, "Stanowisko lub kursant ma już aktywną próbę")
+                if body.mode == "multiplayer" and body.race_laps and not sources[0]["simulated"] and not app.state.server_manager.configured:
+                    # Wyścig wirtualny (jak w SimTrainer): każdy jedzie u siebie, klasyfikację liczy centrala z okrążeń.
+                    scenario["mode"], scenario["virtual_race"] = "individual", True
+                elif body.mode == "multiplayer" and not sources[0]["simulated"]:
+                    other = c.execute("SELECT r.id FROM runs r JOIN attempts a ON a.run_id=r.id JOIN stations s ON s.id=a.station_id WHERE r.mode='multiplayer' AND s.simulated=0 AND r.status NOT IN ('completed','interrupted') LIMIT 1").fetchone()
+                    if other:
+                        raise HTTPException(409, "Zarządzany serwer ma już aktywną lub nieuzgodnioną sesję grupową")
+                    try:
+                        scenario["connection"] = app.state.server_manager.start(run_id, scenario, body.participants)
+                    except (RuntimeError, OSError) as exc:
+                        raise HTTPException(409, str(exc))
+                c.execute("INSERT INTO runs VALUES (?,?,?,?,?,?,?)", (run_id, body.mode, exercise["id"], dump(scenario), "preparing", time.time(), None))
+                attempts = []
+                for p in body.participants:
+                    attempt_id = uid()
+                    c.execute("INSERT INTO attempts(id,run_id,trainee_id,station_id,plan_item_id,status,created) VALUES (?,?,?,?,?,?,?)", (attempt_id, run_id, p.trainee_id, p.station_id, p.plan_item_id, "preparing", time.time()))
+                    enqueue(c, p.station_id, "prepare_session", {"run_id": run_id, "attempt_id": attempt_id, "scenario": scenario}, ttl=120)
+                    attempts.append(attempt_id)
+                db.audit(actor["id"], "run.prepare", run_id, {"attempts": attempts}, c)
+        except Exception:
+            # Serwer uruchomiony dla sesji, której nie udało się zapisać, nie może zostać bez właściciela.
+            if scenario.get("connection"):
+                app.state.server_manager.stop(run_id)
+            raise
         return {"id": run_id, "attempts": attempts, "status": "preparing"}
+
+    app.state.prepare_run = prepare_run
 
     @app.post("/api/runs/{run_id}/start")
     def start_run(run_id: str, actor=Depends(instructor)):
-        with db.transaction() as c:
-            run = require_row(db, "runs", run_id)
-            if run["status"] != "ready":
-                raise HTTPException(409, "Wszystkie stanowiska muszą najpierw potwierdzić przygotowanie")
-            participants = db.all("SELECT * FROM attempts WHERE run_id=?", (run_id,))
-            for p in participants:
-                source = require_row(db, "stations", p["station_id"])
-                if not source["last_seen"] or time.time() - source["last_seen"] > 12:
-                    raise HTTPException(409, "Uczestnik utracił połączenie")
-            scenario = json.loads(run["scenario"])
-            exercise = require_row(db, "exercises", run["exercise_id"])
-            from .coaching import coach_payload
-            for p in participants:
-                enqueue(c, p["station_id"], "start_session", {"run_id": run_id, "attempt_id": p["id"], "scenario": scenario,
-                                                              "coach": coach_payload(db, p, run, exercise)}, ttl=120)
-            c.execute("UPDATE runs SET status='starting' WHERE id=?", (run_id,))
-            db.audit(actor["id"], "run.start", run_id, conn=c)
+        begin_run(db, run_id, actor["id"], app.state.server_manager)
         return {"ok": True}
 
     @app.post("/api/runs/{run_id}/stop")
@@ -317,52 +433,67 @@ def register_training_routes(app, db):
             db.audit(actor["id"], "run.stop", run_id, conn=c)
         return {"ok": True}
 
-    def change_station_weather(run_id, participant, body, actor):
-        if participant["status"] != "running":
-            raise HTTPException(409, "Kursant nie jeździ w tej chwili")
-        if "weather.csp" not in json.loads(participant["state"]).get("capabilities", []):
-            raise HTTPException(409, "Stanowisko nie ma Custom Shaders Patch z WeatherFX; zmiana pogody podczas jazdy jest niedostępna")
-        with db.transaction() as c:
-            command_id = enqueue(c, participant["station_id"], "set_weather",
-                                 {"run_id": run_id, "attempt_id": participant["attempt_id"], **body.model_dump()}, ttl=30)
-        # Agent odpytuje centralę co sekundę, a gra potwierdza polecenie w ciągu kilku klatek.
-        deadline = time.time() + 15
-        while time.time() < deadline:
-            row = db.one("SELECT status,result FROM commands WHERE id=?", (command_id,))
-            if row["status"] == "succeeded":
-                return json.loads(row["result"])
-            if row["status"] in ("failed", "rejected", "unknown", "expired"):
-                error = json.loads(row["result"]).get("error", "brak szczegółów")
-                db.audit(actor["id"], "weather.failed", run_id, {"error": error})
-                raise HTTPException(409, "Stanowisko nie zmieniło pogody: " + error)
-            time.sleep(.25)
-        db.audit(actor["id"], "weather.failed", run_id, {"error": "timeout", "command": command_id})
-        raise HTTPException(504, "Stanowisko nie potwierdziło zmiany w 15 s; sprawdź dziennik poleceń")
-
-    @app.post("/api/runs/{run_id}/weather")
+    @app.post("/api/runs/{run_id}/weather", status_code=202)
     def weather(run_id: str, body: WeatherChange, actor=Depends(instructor)):
+        """Zleca zmianę warunków. Odpowiedź nie oznacza wykonania: stan każdej stacji i serwera jest
+        w /api/runs (pole weather) i zmienia się, gdy gra potwierdzi wartości (audyt A02/A03/A07)."""
         run = require_row(db, "runs", run_id)
         if run["status"] != "running":
             raise HTTPException(409, "Zmiana pogody wymaga trwającej sesji")
-        participants = db.all("SELECT a.id AS attempt_id,a.station_id,a.status,s.simulated,s.state FROM attempts a JOIN stations s ON s.id=a.station_id WHERE a.run_id=?", (run_id,))
-        scenario_mode = json.loads(run["scenario"]).get("mode", run["mode"])
-        if scenario_mode == "individual" and not all(p["simulated"] for p in participants):
-            # Trening indywidualny albo wyścig wirtualny: każde stanowisko zmienia własną pogodę CSP.
-            driving = participants if len(participants) == 1 else [p for p in participants if p["status"] == "running"]
-            if not driving:
-                raise HTTPException(409, "Żaden kursant nie jeździ w tej chwili")
-            results = [change_station_weather(run_id, p, body, actor) for p in driving]
-            actual = results[0] if len(results) == 1 else {"confirmed": True, **body.model_dump(), "stations": results}
-        elif not all(p["simulated"] for p in participants):
-            try:
-                actual = app.state.server_manager.weather(run_id, body.model_dump())
-            except Exception as exc:
-                db.audit(actor["id"], "weather.failed", run_id, {"error": str(exc)})
-                raise HTTPException(409, "Serwer AC nie potwierdził zmiany pogody: " + str(exc))
-        else:
-            actual = {"confirmed": True, "simulated": True, **body.model_dump()}
-        db.audit(actor["id"], "weather.changed", run_id, actual)
-        return actual
+        scenario = json.loads(run["scenario"])
+        mode = scenario.get("mode", run["mode"])
+        participants = db.all("SELECT a.id AS attempt_id,a.station_id,a.status,s.name,s.simulated,s.state,s.last_seen FROM attempts a "
+                              "JOIN stations s ON s.id=a.station_id WHERE a.run_id=?", (run_id,))
+        change_id, target, transition = uid(), target_of(body.model_dump()), body.transition
+        driving = [p for p in participants if p["status"] == "running"]
+        if not driving:
+            raise HTTPException(409, "Żaden kursant nie jeździ w tej chwili")
+        if all(p["simulated"] for p in participants):
+            with db.transaction() as c:
+                for p in driving:
+                    add_row(c, change_id, run_id, p["station_id"], target, transition, "applied",
+                            {"sim": target, "simulated": True, "read_at": time.time()})
+                db.audit(actor["id"], "weather.requested", run_id, {"change_id": change_id, **body.model_dump()}, c)
+            return {"change_id": change_id, "state": "applied", "simulated": True}
+        if mode == "individual":
+            # Trening indywidualny albo wyścig wirtualny: równoległe polecenia do wszystkich stanowisk naraz.
+            with db.transaction() as c:
+                sent = 0
+                for p in driving:
+                    online = p["last_seen"] and time.time() - p["last_seen"] < 12
+                    if not online:
+                        add_row(c, change_id, run_id, p["station_id"], target, transition, "failed", {"reason": "Stanowisko offline"})
+                    elif "weather.csp" not in json.loads(p["state"]).get("capabilities", []):
+                        add_row(c, change_id, run_id, p["station_id"], target, transition, "failed",
+                                {"reason": "Brak Custom Shaders Patch z WeatherFX"})
+                    else:
+                        command_id = enqueue(c, p["station_id"], "set_weather", {"run_id": run_id, "attempt_id": p["attempt_id"],
+                                                                              "change_id": change_id, **body.model_dump()}, ttl=COMMAND_TTL)
+                        add_row(c, change_id, run_id, p["station_id"], target, transition, "requested", command_id=command_id)
+                        sent += 1
+                db.audit(actor["id"], "weather.requested", run_id, {"change_id": change_id, "stations": sent, **body.model_dump()}, c)
+            if not sent:
+                raise HTTPException(409, "Żadne stanowisko nie może teraz zmienić pogody (offline albo brak CSP z WeatherFX)")
+            return {"change_id": change_id, "state": "requested", "stations": sent}
+        # Wspólny serwer: serwer zmienia warunki, a stanowiska raportują, co faktycznie pokazuje gra.
+        with db.transaction() as c:
+            add_row(c, change_id, run_id, None, target, transition, "requested")
+            for p in driving:
+                add_row(c, change_id, run_id, p["station_id"], target, transition, "requested")
+            db.audit(actor["id"], "weather.requested", run_id, {"change_id": change_id, **body.model_dump()}, c)
+        try:
+            result = app.state.server_manager.weather(run_id, body.model_dump(), change_id=change_id)
+        except Exception as exc:
+            with db.transaction() as c:
+                c.execute("UPDATE weather_changes SET state='failed',detail=?,updated=? WHERE change_id=?",
+                          (dump({"reason": str(exc)}), time.time(), change_id))
+                db.audit(actor["id"], "weather.failed", run_id, {"change_id": change_id, "error": str(exc)}, c)
+            raise HTTPException(409, "Serwer AC nie przyjął zmiany pogody: " + str(exc))
+        state = result.get("state", "applied")
+        from .weather import record_server_status
+        if state in ("applied", "transitioning"):
+            record_server_status(db, change_id, state, {"server": target})
+        return {"change_id": change_id, "state": state}
 
     @app.post("/api/stations/{station_id}/profile")
     def profile(station_id: str, body: HardwareProfile, actor=Depends(instructor)):
@@ -381,7 +512,7 @@ def register_training_routes(app, db):
 
     @app.get("/api/attempts")
     def attempts(actor=Depends(user)):
-        query = "SELECT a.*,u.name AS trainee_name,s.name AS station_name,e.title AS exercise_title,r.mode,r.scenario FROM attempts a JOIN users u ON u.id=a.trainee_id JOIN stations s ON s.id=a.station_id JOIN runs r ON r.id=a.run_id JOIN exercises e ON e.id=r.exercise_id"
+        query = "SELECT a.*,u.name AS trainee_name,s.name AS station_name,COALESCE(json_extract(r.scenario,'$.title'),e.title) AS exercise_title,r.mode,r.scenario FROM attempts a JOIN users u ON u.id=a.trainee_id JOIN stations s ON s.id=a.station_id JOIN runs r ON r.id=a.run_id JOIN exercises e ON e.id=r.exercise_id"
         args = ()
         if actor["role"] == "trainee":
             query += " WHERE (a.trainee_id=? OR a.id IN (SELECT attempt_id FROM exercise_references))"
@@ -393,19 +524,29 @@ def register_training_routes(app, db):
             row["scenario"].pop("connection", None)
             row["sample_count"] = db.one("SELECT COALESCE(SUM(count),0) AS n FROM telemetry_chunks WHERE attempt_id=?", (row["id"],))["n"]
             if actor["role"] == "trainee" and row["trainee_id"] != actor["id"]:
-                row.update(trainee_id="reference", trainee_name="Wzorzec instruktora", station_name="Stanowisko wzorca", plan_item_id=None, note="", result={})
+                shared = db.one("SELECT lap FROM exercise_references WHERE attempt_id=?", (row["id"],))
+                row.update(trainee_id="reference", trainee_name="Wzorzec instruktora", station_name="Stanowisko wzorca", plan_item_id=None,
+                           note="", result={}, config={}, shared_lap=shared["lap"] if shared else None)
         return rows
 
     @app.get("/api/attempts/{attempt_id}/laps")
     def laps(attempt_id: str, actor=Depends(user)):
         can_read_attempt(db, attempt_id, actor)
-        return [{k: v for k, v in lap.items() if k != "points"} for lap in split_laps(load_samples(db, attempt_id))]
+        only = shared_lap(db, attempt_id, actor)
+        return [{k: v for k, v in lap.items() if k != "points"} for lap in split_laps(load_samples(db, attempt_id))
+                if only is None or lap["lap"] == only]
 
     @app.get("/api/attempts/{attempt_id}/analysis")
     def analysis(attempt_id: str, reference_id: str | None = None, lap: int | None = None,
                  reference_lap: int | None = None, actor=Depends(user)):
         own = can_read_attempt(db, attempt_id, actor)
         target = can_read_attempt(db, reference_id or attempt_id, actor)
+        # Cudza próba (wzorzec) tylko na zatwierdzonym okrążeniu, niezależnie od parametrów zapytania.
+        own_only, target_only = shared_lap(db, attempt_id, actor), shared_lap(db, reference_id or attempt_id, actor)
+        if own_only is not None:
+            lap = own_only
+        if target_only is not None:
+            reference_lap = target_only
         a = json.loads(require_row(db, "runs", own["run_id"])["scenario"])
         b = json.loads(require_row(db, "runs", target["run_id"])["scenario"])
         if any(a.get(k) != b.get(k) for k in ("track_key", "layout")) or a["track"]["version"] != b["track"]["version"]:
@@ -422,11 +563,18 @@ def register_training_routes(app, db):
             return result
         if comparable_config(own["config"]) != comparable_config(target["config"]):
             warnings.append("Różnice lub niepełna zgodność zapisanej konfiguracji klientów")
-        if a["track"]["source"] != "demo" and json.loads(own["config"]).get("conditions_confirmation") != "verified":
-            warnings.append("Warunki pochodzą z konfiguracji; pełny stan kontrolera CSP nie jest potwierdzony")
-        events = db.one("SELECT id FROM audit WHERE action='weather.changed' AND target IN (?,?) LIMIT 1", (own["run_id"], target["run_id"]))
-        if events:
-            warnings.append("Warunki zmieniały się podczas jazdy; sprawdź dziennik pogody")
+        if a["track"]["source"] != "demo":
+            config = json.loads(own["config"])
+            confirmation = config.get("conditions_confirmation")
+            if confirmation == "uncertain":
+                warnings.append("Warunki startowe niepewne: " + (config.get("weather_note") or "gra nie potwierdziła efektu"))
+            elif confirmation != "verified":
+                warnings.append("Warunki startowe pochodzą z konfiguracji; gra ich nie potwierdziła odczytem")
+        changed = analysis_warning(db, list({own["run_id"], target["run_id"]}))
+        legacy = db.one("SELECT id FROM audit WHERE action IN ('weather.changed','weather.requested') AND target IN (?,?) LIMIT 1",
+                        (own["run_id"], target["run_id"]))
+        if changed or legacy:
+            warnings.append(changed or "Warunki zmieniały się podczas jazdy; sprawdź dziennik pogody")
         current = select_lap(split_laps(load_samples(db, attempt_id)), lap)
         reference = select_lap(split_laps(load_samples(db, reference_id or attempt_id)), reference_lap)
         return {**analyze(current, reference, a["track"]["sections"], a["track"]["length"]), "track": a["track"],
@@ -435,7 +583,7 @@ def register_training_routes(app, db):
 
     @app.get("/api/attempts/{attempt_id}/export")
     def export(attempt_id: str, actor=Depends(user)):
-        record = can_read_attempt(db, attempt_id, actor)
+        record = can_read_attempt(db, attempt_id, actor, whole=True)
         scenario = json.loads(require_row(db, "runs", record["run_id"])["scenario"])
         scenario.pop("connection", None)
         return {"schema": "racecoach.telemetry.v1", "attempt_id": attempt_id, "scenario": scenario,
@@ -446,13 +594,23 @@ def register_training_routes(app, db):
         record = require_row(db, "attempts", attempt_id)
         if record["status"] not in ("completed", "interrupted", "failed"):
             raise HTTPException(409, "Ocena wymaga zakończenia próby")
+        run = require_row(db, "runs", record["run_id"])
+        updated = False
         with db.transaction() as c:
             result = {"decision": body.decision, "reviewer": actor["id"], "reviewed_at": time.time()}
-            c.execute("UPDATE attempts SET note=?,result=? WHERE id=?", (body.note, dump(result), attempt_id))
             if record["plan_item_id"] and body.decision != "none":
-                c.execute("UPDATE plan_items SET status=? WHERE id=?", (body.decision, record["plan_item_id"]))
-            db.audit(actor["id"], "attempt.review", attempt_id, body.model_dump(), c)
-        return {"ok": True}
+                item = c.execute("SELECT exercise_id FROM plan_items WHERE id=?", (record["plan_item_id"],)).fetchone()
+                # Zaliczenie dotyczy tylko tej wersji ćwiczenia, którą kursant faktycznie przejechał (A01).
+                if item and item["exercise_id"] == run["exercise_id"]:
+                    c.execute("UPDATE plan_items SET status=? WHERE id=?", (body.decision, record["plan_item_id"]))
+                    updated = True
+                else:
+                    result["plan_item_skipped"] = "Pozycja planu wskazuje teraz inną wersję scenariusza"
+            c.execute("UPDATE attempts SET note=?,result=? WHERE id=?", (body.note, dump(result), attempt_id))
+            db.audit(actor["id"], "attempt.review", attempt_id, {**body.model_dump(), "plan_item_updated": updated}, c)
+        return {"ok": True, "plan_item_updated": updated,
+                "warning": None if updated or not record["plan_item_id"] or body.decision == "none" else
+                "Ocena zapisana przy próbie. Pozycja planu dotyczy już innej wersji scenariusza, więc jej status się nie zmienił."}
 
     @app.post("/api/agent/attempts/{attempt_id}/telemetry")
     def ingest(attempt_id: str, body: TelemetryBatch, source=Depends(station)):

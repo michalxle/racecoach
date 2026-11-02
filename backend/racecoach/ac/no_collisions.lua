@@ -1,13 +1,23 @@
 -- RaceCoach: sesja grupowa bez kolizji między autami (tryb ducha).
 -- Skrypt online CSP, który AssettoServer przekazuje stanowiskom przez cfg/csp_extra_options.ini.
--- Wyłącza zderzenia z innymi autami (zostają kolizje z torem i barierami) i ponawia to co sekundę,
--- żeby objąć kierowców dołączających w trakcie sesji.
+--
+-- physics.disableCarCollisions unieważnia w AC okrążenie auta, którego dotyczy, dlatego skrypt
+-- wyłącza kolizje tylko dla aut pozostałych kierowców (indeks 0 = własne auto zostaje nietknięte).
+-- Trzeci argument (CSP 0.2.8+) obejmuje także auta zdalne. Kolizje z torem i barierami zostają.
+-- Każde auto jest obsługiwane raz; co sekundę sprawdzamy, czy ktoś nie dołączył.
+
+local done = {}
 
 local function apply()
   local sim = ac.getSim()
-  for i = 0, sim.carsCount - 1 do
-    -- Te same argumenty co polecenie /noclip w AssettoServer: (indeks auta, wyłącz, zachowaj kolizje z torem).
-    physics.disableCarCollisions(i, true, true)
+  for i = 1, sim.carsCount - 1 do
+    local car = ac.getCar(i)
+    if car and car.isConnected and not done[i] then
+      physics.disableCarCollisions(i, true, true)
+      done[i] = true
+    elseif car and not car.isConnected then
+      done[i] = nil
+    end
   end
 end
 

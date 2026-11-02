@@ -16,7 +16,8 @@ def test_lua_layout_matches_python_channel_format():
     body = re.search(r"local LAYOUT = \[\[(.*?)\]\]", lua, re.S).group(1)
     types = re.findall(r"\b(int|float)\s+(\w+)\s*;", body)
     assert "".join("i" if t == "int" else "f" for t, _ in types) == FORMAT[1:]
-    assert len(types) == len(csp_weather.FIELDS) and SIZE == 48
+    assert len(types) == len(csp_weather.FIELDS) and SIZE == 68
+    assert [name for _, name in types][12:] == ["simRain", "simWetness", "simWater", "rainFx", "settledId"]
     assert csp_weather.CHANNEL.startswith("AcTools.CSP.Limited.")  # dozwolone dla każdego typu skryptu CSP
 
 
@@ -45,16 +46,26 @@ def test_start_conditions_make_rainy_start_already_wet():
 
 
 class FakeChannel:
-    def __init__(self):
-        self.writes = []
+    """Gra z kontrolerem v2. engine: 'ok' – gra stosuje warunki, 'ignore' – deszcz w grze zostaje 0
+    (audyt A02, silnik ignorujący zapis). rain_fx: 1/0. settle: czy przejście się skończyło."""
+
+    def __init__(self, engine="ok", rain_fx=1, settle=True, version=2):
+        self.writes, self.engine, self.rain_fx, self.settle, self.version = [], engine, rain_fx, settle, version
 
     def write(self, *values):
         self.writes.append(values)
         return len(self.writes)
 
+    def read(self):
+        rain, wetness, water, _ = self.writes[-1]
+        sim = (rain, wetness, water) if self.engine == "ok" else (0.0, 0.0, 0.0)
+        request = len(self.writes)
+        return {"ack_id": request, "applied_rain": rain, "applied_wetness": wetness, "applied_water": water,
+                "heartbeat": 5, "controller_version": self.version, "sim_rain": sim[0], "sim_wetness": sim[1],
+                "sim_water": sim[2], "rain_fx": self.rain_fx, "settled_id": request if self.settle else 0}
+
     def wait(self, request, timeout, require_heartbeat=True):
-        return {"ack_id": request, "applied_rain": self.writes[-1][0], "applied_wetness": self.writes[-1][1],
-                "applied_water": self.writes[-1][2], "heartbeat": 5}
+        return self.read()
 
 
 def make_game(tmp_path, csp=True):
@@ -109,14 +120,53 @@ def test_rainy_start_installs_controller_confirms_and_restores_settings(tmp_path
     monkeypatch.setattr(launcher_module.subprocess, "Popen", lambda *a, **k: Process())
     monkeypatch.setattr(launcher_module, "ACReader", Reader)
     actual = launcher.start(scenario(.4), "Kamil")
-    assert actual["weather_control"] and actual["conditions_confirmation"] == "csp_controller"
+    assert actual["weather_control"] and actual["conditions_confirmation"] == "verified"
     assert actual["weather_applied"] == {"rain": .4, "wetness": 1.0, "water": .4}
     assert (game / "extension/weather-controllers/racecoach/controller.lua").is_file()
     settings = (docs / "cfg/extension/weather_fx.ini").read_text(encoding="utf-8")
     assert "CONTROLLER=racecoach" in settings and "ENABLED=1" in settings
     change = launcher.weather.change(.1, .5, .05, transition=20)
-    assert change["confirmed"] and channel.writes[-1] == (.1, .5, .05, 20)
+    assert change["confirmed"] and change["state"] == "applied" and channel.writes[-1] == (.1, .5, .05, 20)
     launcher.process = None
     launcher.stop()
     assert (docs / "cfg/extension/weather_fx.ini").read_text(encoding="utf-8") == "[BASIC]\nCONTROLLER=sol ; mój wybór\n"
     assert not launcher.weather.pending_restore()
+
+
+def weather_with(channel, tmp_path):
+    weather = CspWeather(tmp_path / "game", tmp_path / "docs", tmp_path / "state", channel_factory=lambda: channel)
+    weather.enable({"rain": .8})
+    return weather
+
+
+def test_a02_engine_ignoring_rain_is_never_confirmed(tmp_path):
+    (tmp_path / "game").mkdir()
+    weather = weather_with(FakeChannel(engine="ignore"), tmp_path)
+    start = weather.confirm_start(settle=.3)
+    assert start["state"] == "transitioning" and start["confirmed"] is False
+    report = weather.progress(grace=0)
+    assert report["state"] == "failed" and report["confirmed"] is False and report["sim"]["rain"] == 0
+    change = weather.change(.8, 1, .5, transition=0)
+    assert change["confirmed"] is False
+
+
+def test_a02_rain_without_rainfx_is_uncertain_not_success(tmp_path):
+    (tmp_path / "game").mkdir()
+    weather = weather_with(FakeChannel(rain_fx=0), tmp_path)
+    report = weather.confirm_start(settle=.1)
+    assert report["state"] == "uncertain" and "RainFX" in report["reason"] and not report["confirmed"]
+    dry = weather.change(0, 0, 0, transition=0)
+    assert dry["state"] == "applied"  # bez deszczu RainFX nie jest potrzebny
+
+
+def test_a02_transition_in_progress_is_not_success(tmp_path):
+    (tmp_path / "game").mkdir()
+    weather = weather_with(FakeChannel(settle=False), tmp_path)
+    change = weather.change(.3, .6, .2, transition=30)
+    assert change["state"] == "transitioning" and change["confirmed"] is False
+
+
+def test_a02_old_controller_is_reported(tmp_path):
+    (tmp_path / "game").mkdir()
+    weather = weather_with(FakeChannel(version=1), tmp_path)
+    assert weather.confirm_start(settle=.1)["state"] == "uncertain"

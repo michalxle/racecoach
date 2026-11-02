@@ -54,7 +54,9 @@ potrzebny jest własny reverse proxy HTTPS i `RACECOACH_SECURE_COOKIES=1`.
 
 - Logowanie, sesje z ciasteczkiem HttpOnly, konta kursantów i kontrola dostępu.
 - Indywidualne plany z kolejnością sesji, terminem, celem, kryteriami i statusem.
-- Niezmienne scenariusze: tor/layout, samochód, warunki, długość i opcjonalny profil DD.
+- Wersjonowane scenariusze: tor/layout, samochód, warunki, długość i opcjonalny profil DD. Edycja użytego
+  scenariusza tworzy nową rewizję; historia przejazdów, rekordy i zaliczenia zostają przy starej wersji,
+  a pozycje planów przechodzą na nową tylko po wyborze instruktora. Szybki przejazd bez zapisanego scenariusza.
 - Rejestracja agenta z indywidualnym tokenem, heartbeat, stan gry i sprzętu.
 - Indywidualne i grupowe realizacje: **przygotowanie → gotowość wszystkich → start**.
 - Historia każdej próby, ręczne zaliczenie/powtórzenie i notatka instruktora.
@@ -271,7 +273,7 @@ Stan `unknown` wymaga sprawdzenia lokalnego procesu i konfiguracji, zanim zwolni
 | Brak telemetrii po starcie | Potwierdzenie załadowania gry, AC 64-bit, ten sam użytkownik Steam/agenta i poprawny folder dokumentów. |
 | Nieaktywna zmiana profilu / brak bazy | Agent z `--hardware`, osobny `wheel-control`, zależności `[hardware]`, połączenie USB i brak drugiego właściciela COM/HID. |
 | Brak porównania lub błędna mapa | Pełne okrążenia bez luk, zgodny tor/layout i wersja geometrii, poprawne granice sekcji względem postępu gry. |
-| Zwykła pogoda i pora dnia | Adapter generuje konfigurację początkową; zakres 08:00–18:00. Status `configuration_only` wymaga sprawdzenia w grze, zwłaszcza przy Pure/Sol/CSP. |
+| Zwykła pogoda i pora dnia | Adapter generuje konfigurację początkową; zakres 08:00–18:00. Bez CSP warunki mają status `configuration_only` (gra ich nie potwierdza odczytem). |
 | Deszcz / zmiana pogody podczas jazdy | Trening indywidualny: CSP z włączonym WeatherFX na stanowisku — agent instaluje kontroler `racecoach` i zmienia deszcz, mokrość i wodę z potwierdzeniem z gry ([szczegóły](URUCHOMIENIE-LOKALNE.md#co-system-potrafi)). Sesja grupowa: AssettoServer z CSP WeatherFX — start w deszczu i zmiana warunków przez RCON ([instrukcja](docs/windows-station.md#deszcz-w-sesji-grupowej-assettoserver)); wyścig wirtualny: kontroler na każdym stanowisku. Bez CSP agent odmawia startu scenariusza z deszczem. |
 | Pedały i kierownica ESP32 | Odczyt osi/przycisków przez WinMM; zdalny zapis parametrów firmware wymaga dodatkowego protokołu i implementacji. |
 
@@ -340,10 +342,11 @@ połączenia. Docelowe PostgreSQL, WebSocket i większą skalę można dołoży�
 Lista w panelu pokazuje maksymalnie 200 ostatnich prób, a dziennik 100 ostatnich poleceń;
 zapisane dane pozostają w bazie.
 
-**Przed odbiorem na sprzęcie:** [status weryfikacji i lista prób](docs/validation.md).
-Deszcz na rzeczywistym stanowisku, pełna integracja wybranego kontrolera CSP oraz zapisywanie
-konfiguracji firmware pedałów i kierownicy ESP32 wymagają dalszej integracji.
-Podstawowy agent odrzuca nieobsługiwany scenariusz zamiast zgłaszać pozorny sukces.
+**Przed odbiorem na sprzęcie:** [status weryfikacji](docs/validation.md) i
+[protokół odbioru na stanowiskach](docs/odbior-stanowisk.md). Deszcz i zmiany pogody są zaimplementowane
+(kontroler CSP na stanowisku, AssettoServer w grupie), ale fizyka deszczu wymaga potwierdzenia w grze
+z aktywnym RainFX. Zapis konfiguracji firmware pedałów i kierownicy ESP32 nie jest zaimplementowany.
+Agent odrzuca nieobsługiwany scenariusz zamiast zgłaszać pozorny sukces.
 
 Dokumenty [planu](docs/plan-systemu-szkoleniowego.md) i [analizy wykonalności](docs/analiza-integracji-assetto-corsa.md)
 zachowują kontekst ustaleń sprzed implementacji; bieżący status opisuje ten README.

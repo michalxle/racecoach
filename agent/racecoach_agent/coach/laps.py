@@ -19,6 +19,7 @@ class LapEvent:
     valid: bool
     offtracks: int
     reason: str = ""  # dlaczego nieważne: "poza torem", "boks"
+    outlap: bool = False  # wyjazd z boksu na początku sesji – nie jest okrążeniem wyścigu
 
 
 class LapTracker:
@@ -36,6 +37,7 @@ class LapTracker:
         self._lap_invalid = False   # unieważnione przez boks
         self._lap_reason = ""
         self._lap_offtracks = 0
+        self._lap_outlap = False
         self._was_out = False
         self.lap_no = 0
         self.lap_from_pit = False   # bieżące okrążenie zaczęło się w boksie / alei serwisowej
@@ -68,7 +70,7 @@ class LapTracker:
         if s.completed_laps > self._completed and self._pending is None:
             self._pending = s.completed_laps
             self._pending_wait = 0
-            self._finished_flags = (self._lap_invalid, self._lap_reason, self._lap_offtracks)
+            self._finished_flags = (self._lap_invalid, self._lap_reason, self._lap_offtracks, self._lap_outlap)
             self._completed = s.completed_laps
             # nowe okrążenie zaczyna się od zera
             self._start_lap(s)
@@ -76,12 +78,12 @@ class LapTracker:
         if self._pending is not None:
             self._pending_wait += 1
             if s.last_ms != self._last_ms_seen or self._pending_wait >= LAST_TIME_WAIT_SAMPLES:
-                invalid, reason, offtracks = self._finished_flags
+                invalid, reason, offtracks, outlap = self._finished_flags
                 if offtracks and not invalid and not self.count_offtrack_laps:
                     invalid, reason = True, "poza torem"
                 if s.last_ms > 0:
                     self.lap_no += 1
-                    laps.append(LapEvent(self.lap_no, s.last_ms, not invalid, offtracks, reason if invalid else ""))
+                    laps.append(LapEvent(self.lap_no, s.last_ms, not invalid, offtracks, reason if invalid else "", outlap))
                 self._last_ms_seen = s.last_ms
                 self._pending = None
         return laps, new_offtracks
@@ -91,7 +93,8 @@ class LapTracker:
         self._lap_reason = ""
         self._lap_offtracks = 0
         self.lap_from_pit = s.in_pit or s.in_pit_lane
-        if first and self.lap_from_pit:
+        self._lap_outlap = first and self.lap_from_pit
+        if self._lap_outlap:
             self._invalidate("boks")  # okrążenie wyjazdowe z boksu
         self._was_out = s.tyres_out > MAX_TYRES_OUT
 

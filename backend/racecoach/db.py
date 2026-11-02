@@ -86,6 +86,25 @@ CREATE TABLE IF NOT EXISTS laps (
  PRIMARY KEY(attempt_id,lap_no)
 );
 CREATE INDEX IF NOT EXISTS laps_valid ON laps(valid,time_ms);
+CREATE TABLE IF NOT EXISTS weather_changes (
+ id TEXT PRIMARY KEY, change_id TEXT NOT NULL, run_id TEXT NOT NULL REFERENCES runs(id), station_id TEXT,
+ target TEXT NOT NULL, transition REAL NOT NULL, state TEXT NOT NULL, detail TEXT NOT NULL DEFAULT '{}',
+ command_id TEXT, created REAL NOT NULL, updated REAL NOT NULL
+);
+CREATE INDEX IF NOT EXISTS weather_changes_run ON weather_changes(run_id,created);
+CREATE TABLE IF NOT EXISTS session_templates (
+ id TEXT PRIMARY KEY, name TEXT NOT NULL, body TEXT NOT NULL, created REAL NOT NULL
+);
+CREATE TABLE IF NOT EXISTS station_queue (
+ id TEXT PRIMARY KEY, station_id TEXT NOT NULL REFERENCES stations(id), trainee_id TEXT NOT NULL REFERENCES trainees(user_id),
+ exercise_id TEXT NOT NULL REFERENCES exercises(id), created REAL NOT NULL
+);
+CREATE TABLE IF NOT EXISTS incidents (
+ id TEXT PRIMARY KEY, attempt_id TEXT NOT NULL REFERENCES attempts(id), kind TEXT NOT NULL, lap_no INTEGER NOT NULL,
+ progress REAL NOT NULL, x REAL NOT NULL, z REAL NOT NULL, speed REAL NOT NULL, other TEXT NOT NULL, t REAL NOT NULL,
+ created REAL NOT NULL
+);
+CREATE INDEX IF NOT EXISTS incidents_attempt ON incidents(attempt_id,t);
 CREATE TABLE IF NOT EXISTS exercise_references (
  exercise_id TEXT PRIMARY KEY REFERENCES exercises(id), attempt_id TEXT NOT NULL REFERENCES attempts(id),
  lap INTEGER NOT NULL, actor TEXT NOT NULL REFERENCES users(id), updated REAL NOT NULL
@@ -116,11 +135,21 @@ class Database:
                 self.connection.execute("ALTER TABLE exercises ADD COLUMN archived INTEGER NOT NULL DEFAULT 0")
             if "kind" not in exercise_columns:
                 self.connection.execute("ALTER TABLE exercises ADD COLUMN kind TEXT NOT NULL DEFAULT 'scenario'")
+            # successor_id: nowsza rewizja, która zastąpiła ten scenariusz (wskazówka przy archiwum).
+            if "successor_id" not in exercise_columns:
+                self.connection.execute("ALTER TABLE exercises ADD COLUMN successor_id TEXT")
+            # outlap: okrążenie wyjazdowe z boksu na początku sesji – nie liczy się do wyścigu.
+            lap_columns = {row[1] for row in self.connection.execute("PRAGMA table_info(laps)")}
+            if "outlap" not in lap_columns:
+                self.connection.execute("ALTER TABLE laps ADD COLUMN outlap INTEGER NOT NULL DEFAULT 0")
+            # race_lap: okrążenie rozpoczęte po sygnale startu wyścigu (NULL = wyścig bez sygnału).
+            if "race_lap" not in lap_columns:
+                self.connection.execute("ALTER TABLE laps ADD COLUMN race_lap INTEGER")
             station_columns = {row[1] for row in self.connection.execute("PRAGMA table_info(stations)")}
             for column in ("content", "overlay"):
                 if column not in station_columns:
                     self.connection.execute(f"ALTER TABLE stations ADD COLUMN {column} TEXT NOT NULL DEFAULT '{{}}'")
-            self.connection.execute("PRAGMA user_version=6")
+            self.connection.execute("PRAGMA user_version=8")
             self.connection.commit()
 
     @contextmanager

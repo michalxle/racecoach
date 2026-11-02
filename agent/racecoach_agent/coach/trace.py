@@ -20,6 +20,10 @@ N_POINTS = 500
 MIN_START_S = 0.04
 MIN_END_S = 0.96
 MIN_SAMPLES = 40
+# Te same progi co analiza centralna (backend/racecoach/telemetry.py, split_laps): przerwa w zapisie
+# dłuższa niż 0,5 s albo skok pozycji ponad 4% toru = okrążenie nieużyteczne (audyt A11).
+MAX_GAP_MS = 500
+MAX_POSITION_GAP = 0.04
 
 
 @dataclass
@@ -119,11 +123,21 @@ class LapRecorder:
         return out
 
 
+def data_complete(samples: list[Sample]) -> bool:
+    """Czy zapis okrążenia jest ciągły: bez długich przerw w czasie ani skoków pozycji."""
+    for a, b in zip(samples, samples[1:]):
+        if b.t - a.t > MAX_GAP_MS or b.t < a.t or b.s - a.s > MAX_POSITION_GAP:
+            return False
+    return True
+
+
 def build_trace(samples: list[Sample] | None, time_ms: int, n: int = N_POINTS) -> Trace | None:
     """Przelicza próbki na n punktów; None, jeśli okrążenie jest niepełne."""
     if not samples or len(samples) < MIN_SAMPLES:
         return None
     if samples[0].s > MIN_START_S or samples[-1].s < MIN_END_S:
+        return None
+    if not data_complete(samples):
         return None
     ss = [p.s for p in samples]
     out = {k: [] for k in ("t", "v", "g", "b", "x", "z")}

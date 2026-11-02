@@ -41,14 +41,14 @@ def test_unused_scenario_is_edited_in_place_and_deleted(logged):
     setup(logged)
     exercise_id, body = scenario(logged)
     response = logged.put(f"/api/exercises/{exercise_id}", json={**body, "car": "abarth500", "duration": 20})
-    assert response.status_code == 200 and response.json() == {"id": exercise_id, "new_revision": False}
+    assert response.status_code == 200 and response.json() == {"id": exercise_id, "new_revision": False, "open_items": []}
     row = listed(logged, exercise_id)
     assert row["car"] == "abarth500" and row["duration"] == 20 and row["revision"] == 2
     assert logged.delete(f"/api/exercises/{exercise_id}").json() == {"ok": True, "archived": False}
     assert listed(logged, exercise_id) is None
 
 
-def test_used_scenario_gets_new_revision_and_moves_open_plan_items(logged):
+def test_used_scenario_gets_new_revision_and_plan_items_move_only_on_request(logged):
     (station, _), = setup(logged)
     exercise_id, body = scenario(logged)
     plan = logged.post("/api/plans", json={"trainee_id": "anna", "title": "Plan"}).json()["id"]
@@ -61,12 +61,16 @@ def test_used_scenario_gets_new_revision_and_moves_open_plan_items(logged):
     logged.app.state.db.connection.commit()
 
     response = logged.put(f"/api/exercises/{exercise_id}", json={**body, "title": "Nowa nazwa"})
-    assert response.json() == {"id": exercise_id, "new_revision": False}
+    assert response.json() == {"id": exercise_id, "new_revision": False, "open_items": []}
     response = logged.put(f"/api/exercises/{exercise_id}", json={**body, "conditions": {"weather": "3_clear", "rain": .3}})
     new_id = response.json()["id"]
     assert response.json()["new_revision"] is True and new_id != exercise_id
     assert listed(logged, exercise_id)["archived"] is True
     assert listed(logged, new_id)["revision"] == 2
+    assert [i["id"] for i in response.json()["open_items"]] == [item]
+    items = logged.get("/api/plans").json()[0]["items"]
+    assert next(i for i in items if i["id"] == item)["exercise_id"] == exercise_id
+    assert logged.post(f"/api/exercises/{exercise_id}/migrate", json={"to": new_id, "plan_item_ids": [item]}).status_code == 200
     items = logged.get("/api/plans").json()[0]["items"]
     assert next(i for i in items if i["id"] == item)["exercise_id"] == new_id
     assert logged.post("/api/runs", json={"exercise_id": exercise_id, "mode": "individual",
@@ -164,7 +168,8 @@ def test_collisions_on_keeps_csp_options_and_kunos_refuses_ghost_mode(tmp_path, 
     folder = make_server(tmp_path, monkeypatch, "AssettoServer.exe")
     manager = ServerManager(tmp_path / "data")
     manager.start("run", group_scenario(True), [object()])
-    assert "SCRIPT" not in (folder / "cfg/csp_extra_options.ini").read_text()
+    text = (folder / "cfg/csp_extra_options.ini").read_text()
+    assert "no-collisions" not in text and "weather-probe.lua" in text  # odczyt pogody zawsze, duch tylko na życzenie
     manager.stop("run")
     kunos = make_server(tmp_path / "k", monkeypatch, "acServer.exe")
     with pytest.raises(RuntimeError, match="AssettoServer"):
@@ -174,4 +179,7 @@ def test_collisions_on_keeps_csp_options_and_kunos_refuses_ghost_mode(tmp_path, 
 
 def test_no_collisions_script_is_served(client):
     response = client.get("/api/ac/no-collisions.lua")
-    assert response.status_code == 200 and "physics.disableCarCollisions" in response.text
+    assert response.status_code == 200 and "physics.disableCarCollisions(i, true, true)" in response.text
+    assert "for i = 1," in response.text  # własne auto (indeks 0) nietknięte: wyłączenie kolizji unieważnia okrążenie
+    probe = client.get("/api/ac/weather-probe.lua")
+    assert probe.status_code == 200 and "ac.getSim()" in probe.text and "RaceCoachProbe" in probe.text
