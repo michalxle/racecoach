@@ -77,6 +77,17 @@ potrzebny jest własny reverse proxy HTTPS i `RACECOACH_SECURE_COOKIES=1`.
   ekran kierowcy (kiosk); wiadomości instruktora.
 - Wyścig na liczbę okrążeń z klasyfikacją (na serwerze AC albo wirtualny), rankingi auto+tor,
   rekordy osobiste, postęp i osiągnięcia. Opis: [URUCHOMIENIE-LOKALNE.md](URUCHOMIENIE-LOKALNE.md).
+- Prowadzenie sesji: jedno okno **Nowa sesja** (scenariusz albo szybki przejazd), start gry od razu po
+  przygotowaniu, karta sesji z etapami, stanem każdego kursanta i powodem problemu, **Powtórz** dla
+  zakończonej sesji, szablony składu (np. „Grupa wtorkowa”) i kolejka kursantów na stanowisku.
+- Wyścig startujący na sygnał instruktora (odliczanie, a na AssettoServer start z pól) z pozycjami
+  i stratami na żywo; incydenty (wyjazdy, kontakty) na mapie; powtórka sesji z suwakiem czasu;
+  porównanie dwóch kursantów; raport PDF kursanta.
+- W grze: znacznik okrążenia wzorcowego na torze (aplikacja Lua CSP) i komunikaty głosowe
+  (naturalny głos neuronowy Zofia/Marek, bez internetu syntezator Windows).
+- **Ekran stanowiska** (`http://127.0.0.1:31399/stanowisko` na komputerze stanowiska): przejazdy osoby
+  przy stanowisku, analiza, układ nakładek pod siebie oraz **wspólna analiza z instruktorem** – instruktor
+  w Analizie wybiera „Pokaż na stanowisku”, obie strony widzą i zmieniają ten sam przejazd, sekcję i kursor.
 
 Panel odświeża podgląd co 1,5 s, a agent komunikuje się z centralą przez HTTP co około sekundę.
 Osobny wątek agenta odczytuje grę do 100 razy/s i zapisuje tylko nowe pakiety fizyki.
@@ -88,9 +99,12 @@ To odczyt zależny od gry, nie gwarancja 100 nowych próbek każdego kanału.
 2. **Scenariusze:** zaimportuj pakiet toru i dodaj ćwiczenie. Każda zmiana warunków
    powinna tworzyć nowy scenariusz; historia przechowuje własną migawkę.
 3. **Plany szkolenia:** utwórz plan osoby i dodaj konkretne sesje.
-4. **Stanowiska:** przygotuj sesję, przypisz osoby, stanowiska i zgodne pozycje ich planów.
-5. Po potwierdzeniu gotowości wybierz **Start**. Panel pokazuje potwierdzenia agentów.
-6. Po przejeździe wybierz **Analiza**, okrążenie i wzorzec, a następnie sekcję toru.
+4. **Stanowiska → Nowa sesja:** wybierz scenariusz (albo szybki przejazd), osoby, stanowiska i zgodne
+   pozycje ich planów. Domyślnie gra uruchamia się sama, gdy wszystkie stanowiska są gotowe.
+5. Karta sesji pokazuje etap (przygotowanie → gotowe → jazda → koniec), stan każdego kursanta
+   i powód ewentualnego problemu. „Zakończ jazdę” zamyka grę i zapisuje przejazd.
+6. Po przejeździe wybierz **Analiza**, okrążenie i wzorzec, a następnie sekcję toru. „Pokaż na
+   stanowisku” otwiera wspólną analizę na ekranie stanowiska kursanta.
 7. Zapisz ocenę i decyzję o zaliczeniu albo ponowieniu. Próby nie są nadpisywane.
 
 Instrukcja stanowiska i granice obecnych adapterów: [Windows i Assetto Corsa](docs/windows-station.md).

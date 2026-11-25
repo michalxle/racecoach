@@ -11,7 +11,7 @@ import {
   Timer,
 } from "lucide-react";
 import { api, statusNames } from "./api";
-import type { Data, Plan, PlanItem } from "./types";
+import type { Data, PlanItem } from "./types";
 import { modeName, Badge, Initials, Empty, Button, PageIntro } from "./ui";
 import type { Page, Modal } from "./ui";
 

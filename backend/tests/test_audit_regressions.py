@@ -242,8 +242,6 @@ def test_rankings_separate_dry_and_wet_laps(logged):
 
 def test_a13_trainee_sees_only_the_shared_reference_lap(logged, client):
     from racecoach.security import password_hash
-    from racecoach.telemetry import store_chunk
-    import time as clock
     db = logged.app.state.db
     seed(db)
     attempt = db.one("SELECT a.id,a.run_id FROM attempts a WHERE a.trainee_id='piotr' AND a.status='completed' LIMIT 1")

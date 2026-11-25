@@ -213,7 +213,9 @@ class ServerManager:
                 if kind != ASSETTOSERVER:
                     raise RuntimeError("Start wyścigu na sygnał wymaga AssettoServer (RCON); acServer.exe od Kunos startuje wyścig sam po czasie oczekiwania")
                 # Rozgrzewka trwa, aż instruktor da sygnał (RCON next_session) – wtedy AC ustawia auta na polach i zapala światła.
-                config["PRACTICE"] = {"NAME": "Rozgrzewka", "TIME": str(max(scenario["duration"], 60)), "IS_OPEN": "1"}
+                # Długi limit, żeby serwer nie przeszedł sam do wyścigu (agent i tak
+                # rozpozna start wyścigu po zmianie sesji, gdyby to nastąpiło).
+                config["PRACTICE"] = {"NAME": "Rozgrzewka", "TIME": "600", "IS_OPEN": "1"}
                 config["RACE"] = {"NAME": "Wyścig", "LAPS": str(scenario["race_laps"]), "WAIT_TIME": "10", "IS_OPEN": "2"}
             elif scenario.get("race_laps"):
                 config["RACE"] = {"NAME": "Wyścig", "LAPS": str(scenario["race_laps"]), "WAIT_TIME": "60", "IS_OPEN": "2"}

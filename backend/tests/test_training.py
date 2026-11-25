@@ -1,7 +1,7 @@
 import math
 
 from racecoach.demo import seed
-from racecoach.telemetry import analyze, split_laps
+from racecoach.telemetry import split_laps
 
 
 def setup(logged):

@@ -1,7 +1,7 @@
 import json
 import sqlite3
 import threading
-import uuid
+import time
 from pathlib import Path
 
 
@@ -16,6 +16,8 @@ class AgentStore:
         CREATE TABLE IF NOT EXISTS commands(id TEXT PRIMARY KEY,state TEXT NOT NULL,result TEXT NOT NULL);
         CREATE TABLE IF NOT EXISTS outbox(id INTEGER PRIMARY KEY AUTOINCREMENT,route TEXT NOT NULL,body TEXT NOT NULL);
         CREATE TABLE IF NOT EXISTS state(key TEXT PRIMARY KEY,value TEXT NOT NULL);
+        CREATE TABLE IF NOT EXISTS parked(id INTEGER PRIMARY KEY,route TEXT NOT NULL,body TEXT NOT NULL,
+                                          status INTEGER NOT NULL,reason TEXT NOT NULL,parked REAL NOT NULL);
         """)
 
     def queue(self, route, body):
@@ -30,6 +32,22 @@ class AgentStore:
     def delivered(self, row_id):
         with self.lock, self.c:
             self.c.execute("DELETE FROM outbox WHERE id=?", (row_id,))
+
+    def park(self, row_id, status, reason):
+        """Odkłada wiadomość, której centrala trwale nie przyjmuje (np. próba z innej bazy), żeby nie
+        blokowała kolejki. Zostaje w pliku agenta do wglądu; nie jest ponawiana."""
+        with self.lock, self.c:
+            row = self.c.execute("SELECT * FROM outbox WHERE id=?", (row_id,)).fetchone()
+            if row:
+                self.c.execute("INSERT OR REPLACE INTO parked VALUES (?,?,?,?,?,?)",
+                               (row["id"], row["route"], row["body"], status, reason[:500], time.time()))
+                self.c.execute("DELETE FROM outbox WHERE id=?", (row_id,))
+                # Starsze odłożone wiadomości są usuwane, żeby plik nie rósł bez końca.
+                self.c.execute("DELETE FROM parked WHERE id NOT IN (SELECT id FROM parked ORDER BY id DESC LIMIT 200)")
+
+    def parked_count(self):
+        with self.lock:
+            return self.c.execute("SELECT COUNT(*) FROM parked").fetchone()[0]
 
     def command(self, command_id):
         with self.lock:

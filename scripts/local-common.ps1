@@ -158,10 +158,13 @@ function Initialize-RaceCoach([switch]$Force) {
 
 function Build-Panel([switch]$Force) {
     $index = Join-Path $script:Root "frontend\dist\index.html"
-    $needed = $Force -or -not (Test-Path $index)
+    $station = Join-Path $script:Root "frontend\dist\station.html"
+    $needed = $Force -or -not (Test-Path $index) -or -not (Test-Path $station)
     if (-not $needed) {
         $built = (Get-Item $index).LastWriteTime
-        $newer = Get-ChildItem (Join-Path $script:Root "frontend\src"), (Join-Path $script:Root "frontend\index.html") -Recurse -File |
+        $sources = (Join-Path $script:Root "frontend\src"), (Join-Path $script:Root "frontend\index.html"),
+                   (Join-Path $script:Root "frontend\station.html"), (Join-Path $script:Root "frontend\vite.config.ts")
+        $newer = Get-ChildItem $sources -Recurse -File |
             Where-Object { $_.LastWriteTime -gt $built } | Select-Object -First 1
         if ($newer) { $needed = $true }
     }

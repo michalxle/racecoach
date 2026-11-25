@@ -1,5 +1,6 @@
 /** Przejazdy i analiza przejazdu. */
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
+import type { ReactNode } from "react";
 import {
   ArrowDownToLine,
   ArrowRight,
@@ -13,6 +14,7 @@ import {
 import { api, date, lapTime } from "./api";
 import { AttemptCoach } from "./coaching";
 import { incidentLabel, Replay } from "./replay";
+import type { ReviewState, ReviewSync } from "./review";
 import type { Analysis, Attempt, Data, Incident, Lap } from "./types";
 import { DeltaValue, TelemetryChart, TrackMap } from "./visuals";
 import { modeName, Badge, Empty, Button, PageIntro } from "./ui";
@@ -171,6 +173,8 @@ export function Report({
   onReference,
   pending,
   action,
+  sync,
+  toolbar,
 }: {
   data: Data;
   selectedId: string;
@@ -180,6 +184,10 @@ export function Report({
   onReference: (attempt: Attempt, lap: number) => Promise<void>;
   pending: boolean;
   action?: (path: string, body?: unknown, message?: string) => Promise<void>;
+  /** Wspólna analiza: zmiany drugiej strony (incoming) i wysyłanie własnych (publish). */
+  sync?: ReviewSync | null;
+  /** Dodatkowy pasek nad wyborem przejazdu (np. wspólna analiza w panelu instruktora). */
+  toolbar?: ReactNode;
 }) {
   const candidates = data.attempts.filter((a) => a.sample_count > 10),
     attempt = candidates.find((a) => a.id === selectedId) || candidates[0];
@@ -211,12 +219,51 @@ export function Report({
   useEffect(() => {
     if (attempt && attempt.id !== selectedId) setSelectedId(attempt.id);
   }, [attempt?.id, selectedId, setSelectedId]);
+  // Wspólna analiza: wybór drugiej strony czeka, aż przełączy się przejazd albo wzorzec.
+  const pending_ = useRef<ReviewState | null>(null);
+  const pendingRefLap = useRef<number | null | undefined>(undefined);
+  function applyRest(s: ReviewState) {
+    setLap(s.lap == null ? "" : String(s.lap));
+    setSection(s.section ?? null);
+    if (s.progress != null) setProgress(s.progress);
+    const rid = s.reference_id || "";
+    if (rid && rid !== ref?.id) {
+      pendingRefLap.current = s.reference_lap ?? null;
+      setReferenceId(rid);
+    } else {
+      setReferenceId(rid);
+      setReferenceLap(s.reference_lap == null ? "" : String(s.reference_lap));
+    }
+  }
   useEffect(() => {
+    const s = sync?.incoming;
+    if (!s || !s.attempt_id) return;
+    if (s.attempt_id !== attempt?.id) {
+      pending_.current = s;
+      setSelectedId(s.attempt_id);
+    } else applyRest(s);
+  }, [sync?.incoming?.v]);
+  useEffect(() => {
+    const p = pending_.current;
+    if (p && p.attempt_id === attempt?.id) {
+      pending_.current = null;
+      applyRest(p);
+      return;
+    }
     setLap("");
     setSection(null);
     setReferenceId("");
   }, [attempt?.id]);
-  useEffect(() => setReferenceLap(""), [ref?.id]);
+  useEffect(() => {
+    const p = pendingRefLap.current;
+    pendingRefLap.current = undefined;
+    setReferenceLap(p == null ? "" : String(p));
+  }, [ref?.id]);
+  const publish = (patch: Partial<ReviewState>) => sync?.publish(patch);
+  const moveTo = (p: number) => {
+    setProgress(p);
+    publish({ progress: p });
+  };
   useEffect(() => {
     setShowReplay(false);
     if (!attempt) return;
@@ -271,6 +318,7 @@ export function Report({
     setSection(id);
     const s = analysis?.sections.find((s) => s.id === id);
     if (s) setProgress((s.start + s.end) / 2);
+    publish({ section: id, ...(s ? { progress: (s.start + s.end) / 2 } : {}) });
   }
   async function download() {
     if (!attempt) return;
@@ -399,12 +447,22 @@ export function Report({
         </section>
       ) : (
         <>
+          {toolbar}
           <div className="report-selectors panel">
             <label>
               Przejazd kursanta
               <select
                 value={attempt.id}
-                onChange={(e) => setSelectedId(e.target.value)}
+                onChange={(e) => {
+                  setSelectedId(e.target.value);
+                  publish({
+                    attempt_id: e.target.value,
+                    lap: null,
+                    reference_id: null,
+                    reference_lap: null,
+                    section: null,
+                  });
+                }}
               >
                 {candidates.map((a) => (
                   <option key={a.id} value={a.id}>
@@ -416,7 +474,15 @@ export function Report({
             </label>
             <label>
               Okrążenie
-              <select value={lap} onChange={(e) => setLap(e.target.value)}>
+              <select
+                value={lap}
+                onChange={(e) => {
+                  setLap(e.target.value);
+                  publish({
+                    lap: e.target.value === "" ? null : Number(e.target.value),
+                  });
+                }}
+              >
                 <option value="">Najlepsze z ciągłymi danymi</option>
                 {(laps[attempt.id] || []).map((l) => (
                   <option disabled={!l.usable} key={l.lap} value={l.lap}>
@@ -430,7 +496,13 @@ export function Report({
               Porównaj z (wzorzec lub inny kursant)
               <select
                 value={ref?.id || ""}
-                onChange={(e) => setReferenceId(e.target.value)}
+                onChange={(e) => {
+                  setReferenceId(e.target.value);
+                  publish({
+                    reference_id: e.target.value,
+                    reference_lap: null,
+                  });
+                }}
               >
                 {refGroups.map((name) => (
                   <optgroup key={name} label={name}>
@@ -450,7 +522,13 @@ export function Report({
               Okrążenie wzorca
               <select
                 value={referenceLap}
-                onChange={(e) => setReferenceLap(e.target.value)}
+                onChange={(e) => {
+                  setReferenceLap(e.target.value);
+                  publish({
+                    reference_lap:
+                      e.target.value === "" ? null : Number(e.target.value),
+                  });
+                }}
               >
                 <option value="">
                   {designated?.attempt_id === ref?.id
@@ -689,7 +767,7 @@ export function Report({
                     min="0"
                     max="1000"
                     value={Math.round(progress * 1000)}
-                    onChange={(e) => setProgress(Number(e.target.value) / 1000)}
+                    onChange={(e) => moveTo(Number(e.target.value) / 1000)}
                     aria-label="Pozycja na torze"
                   />
                 </label>
@@ -712,7 +790,7 @@ export function Report({
                       {...c}
                       range={range}
                       progress={progress}
-                      onProgress={setProgress}
+                      onProgress={moveTo}
                     />
                   ))}
                 </div>
@@ -756,7 +834,7 @@ export function Report({
                     </span>
                     <button
                       className="text-button"
-                      onClick={() => setProgress(i.progress)}
+                      onClick={() => moveTo(i.progress)}
                     >
                       Pokaż
                     </button>
@@ -765,27 +843,29 @@ export function Report({
               </ul>
             </section>
           )}
-          <section className="panel replay-panel no-print">
-            <div className="panel-heading">
-              <div>
-                <span className="eyebrow">POWTÓRKA SESJI</span>
-                <h2>Wszyscy kierowcy na mapie w czasie</h2>
+          {privileged && (
+            <section className="panel replay-panel no-print">
+              <div className="panel-heading">
+                <div>
+                  <span className="eyebrow">POWTÓRKA SESJI</span>
+                  <h2>Wszyscy kierowcy na mapie w czasie</h2>
+                </div>
+                <button
+                  className="button secondary small"
+                  onClick={() => setShowReplay(!showReplay)}
+                >
+                  <History size={14} />
+                  {showReplay ? "Ukryj" : "Pokaż powtórkę"}
+                </button>
               </div>
-              <button
-                className="button secondary small"
-                onClick={() => setShowReplay(!showReplay)}
-              >
-                <History size={14} />
-                {showReplay ? "Ukryj" : "Pokaż powtórkę"}
-              </button>
-            </div>
-            {showReplay && (
-              <Replay
-                runId={attempt.run_id}
-                track={analysis?.track ?? attempt.scenario.track}
-              />
-            )}
-          </section>
+              {showReplay && (
+                <Replay
+                  runId={attempt.run_id}
+                  track={analysis?.track ?? attempt.scenario.track}
+                />
+              )}
+            </section>
+          )}
           <AttemptCoach attemptId={attempt.id} />
           {analysis && (
             <section className="print-report" aria-hidden="true">

@@ -81,6 +81,22 @@ def assign_wrapped_tails(samples):
     return result
 
 
+def trim_head(points):
+    """Usuwa początek okrążenia sprzed linii pomiaru (pola startowe za linią, wyjazd z boksu).
+
+    Po starcie wyścigu na serwerze auto stoi za linią (pozycja ~0,97) w tym samym okrążeniu AC,
+    które po przejechaniu linii trwa dalej od 0. Bez obcięcia takie okrążenie nie jest monotoniczne
+    i nie nadaje się do analizy. Obcinany jest tylko krótki fragment w całości przed linią.
+    """
+    for i in range(1, len(points)):
+        if points[i - 1]["progress"] > .9 and points[i]["progress"] < .1:
+            head = points[:i]
+            if all(p["progress"] > .9 for p in head) and len(head) < len(points) - 10:
+                return points[i:]
+            break
+    return points
+
+
 def split_laps(samples):
     samples = assign_wrapped_tails(samples)
     groups = {}
@@ -96,6 +112,7 @@ def split_laps(samples):
         groups.setdefault(current["lap"], []).append(current)
     result = []
     for lap, points in sorted(groups.items()):
+        points = trim_head(points)
         monotonic = all(b["progress"] >= a["progress"] - .0001 for a, b in zip(points, points[1:]))
         gap = max((b["t"] - a["t"] for a, b in zip(points, points[1:])), default=0)
         position_gap = max((b["progress"] - a["progress"] for a, b in zip(points, points[1:])), default=0)

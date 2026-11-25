@@ -28,6 +28,7 @@ import { Stations } from "./sessions";
 import { Trainees, Plans } from "./people";
 import { Exercises, MigrationDialog } from "./scenarios";
 import { Attempts, Report } from "./attempts";
+import { InstructorReport } from "./sharedreview";
 import { FormModal } from "./forms";
 
 export default function App() {
@@ -201,7 +202,9 @@ export default function App() {
       text: warning
         ? warning
         : kind === "run" || kind === "quick"
-          ? "Przygotowanie zlecone. Poczekaj na gotowość stanowisk, a następnie wybierz Start."
+          ? (body as { auto_start?: boolean }).auto_start
+            ? "Przygotowanie zlecone – gra uruchomi się sama, gdy stanowiska będą gotowe."
+            : "Przygotowanie zlecone. Gdy stanowiska będą gotowe, kliknij „Start jazdy”."
           : kind === "profile"
             ? "Profil wysłany. Wynik odczytu zwrotnego zobaczysz w dzienniku."
             : kind === "message"
@@ -230,6 +233,7 @@ export default function App() {
         ),
       );
   const current = allowed.some((n) => n.id === page) ? page : "overview";
+  const AnalysisPage = privileged ? InstructorReport : Report;
   return (
     <div className="app-shell">
       <aside className="sidebar">
@@ -360,6 +364,7 @@ export default function App() {
               action={action}
               pending={pending}
               weatherAvailable={meta.demo || !!meta.weather_bridge}
+              onAnalysis={openAnalysis}
             />
           )}
           {current === "trainees" && privileged && (
@@ -399,7 +404,7 @@ export default function App() {
             />
           )}
           {current === "analysis" && (
-            <Report
+            <AnalysisPage
               data={data}
               selectedId={attemptId}
               setSelectedId={setAttemptId}

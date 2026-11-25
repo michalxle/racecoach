@@ -1,6 +1,6 @@
 /** Stanowiska i sesje: aktywne sesje, mapa na żywo, stan pogody i serwera, przygotowanie i szybki przejazd. */
 import { useEffect, useState } from "react";
-import type { FormEvent } from "react";
+import type { FormEvent, ReactNode } from "react";
 import {
   ArrowRight,
   Flag,
@@ -9,7 +9,6 @@ import {
   Play,
   Plus,
   SlidersHorizontal,
-  Square,
   MessageSquare,
   Layers,
   Users,
@@ -18,16 +17,17 @@ import {
   ListOrdered,
   SkipForward,
   Save,
+  Trash2,
 } from "lucide-react";
-import { api, date, lapTime, post, statusNames } from "./api";
+import { api, date, lapTime, post } from "./api";
 import { ExerciseForm } from "./content";
-import { Classification, CoachLive } from "./coaching";
+import { CoachLive } from "./coaching";
+import { RecentRuns, RunCard } from "./runs";
+import type { Action } from "./runs";
 import type { Data, Run, SessionTemplate, Station } from "./types";
 import { carColors, Meter, TrackMap } from "./visuals";
 import type { MapCar } from "./visuals";
 import {
-  empty,
-  modeName,
   Badge,
   Initials,
   Empty,
@@ -44,12 +44,14 @@ export function Stations({
   action,
   pending,
   weatherAvailable,
+  onAnalysis,
 }: {
   data: Data;
   onModal: (m: Modal) => void;
-  action: (path: string, body?: unknown, message?: string) => Promise<void>;
+  action: Action;
   pending: boolean;
   weatherAvailable: boolean;
+  onAnalysis: (attemptId: string) => void;
 }) {
   const activeRuns = data.runs.filter(
     (r) => !["completed", "interrupted"].includes(r.status),
@@ -59,7 +61,7 @@ export function Stations({
       <PageIntro
         eyebrow="POŁĄCZONE STANOWISKA"
         title="Gotowość pod kontrolą."
-        description="Przygotuj zajęcia, sprawdź sprzęt i rozpocznij sesję po potwierdzeniu stanowisk."
+        description="Nowa sesja: wybierz co i kto jedzie. Agenci przygotują stanowiska, a gra może ruszyć sama."
       >
         <Button secondary onClick={() => onModal({ kind: "pair" })}>
           <Plus size={16} />
@@ -71,130 +73,45 @@ export function Stations({
         </Button>
         <Button onClick={() => onModal({ kind: "run" })}>
           <Play size={16} />
-          Przygotuj sesję
+          Nowa sesja
         </Button>
       </PageIntro>
       {!!activeRuns.length && (
-        <section className="panel run-panel">
-          <div className="panel-heading">
-            <h2>Aktywne sesje</h2>
-            <span className="muted">
-              Gotowość jest potwierdzana przez agentów
-            </span>
-          </div>
+        <section className="run-list" aria-label="Trwające sesje">
           {activeRuns.map((r) => (
-            <div key={r.id}>
-              <div className="run-row">
-                <div className="run-icon">
-                  <Flag size={20} />
-                </div>
-                <div className="run-description">
-                  <strong>{r.title}</strong>
-                  <span>
-                    {modeName(r.mode)} ·{" "}
-                    {r.participants.map((p) => p.trainee_name).join(", ")}
-                  </span>
-                  <div className="run-members">
-                    {r.participants.map((p) => (
-                      <span key={p.id}>
-                        {p.station_name}: {statusNames[p.status] || p.status}
-                      </span>
-                    ))}
-                  </div>
-                  <RunTags run={r} />
-                  <ServerState run={r} />
-                  <WeatherState run={r} />
-                </div>
-                <Badge status={r.status} />
-                {!r.standings?.length &&
-                  r.classification &&
-                  r.classification.length > 0 && (
-                    <div className="run-classification">
-                      <span className="eyebrow">
-                        Wyścig · {r.scenario.race_laps} okr.
-                      </span>
-                      <Classification rows={r.classification} />
-                    </div>
-                  )}
-                <div className="row-actions">
-                  {r.status === "ready" && (
-                    <button
-                      className="button small"
-                      disabled={pending}
-                      onClick={() =>
-                        action(
-                          `/runs/${r.id}/start`,
-                          {},
-                          "Start zlecony. Oczekiwanie na potwierdzenie gry.",
-                        )
-                      }
-                    >
-                      <Play size={14} />
-                      Start
-                    </button>
-                  )}
-                  <button
-                    className="button secondary small"
-                    disabled={pending || r.status === "stopping"}
-                    onClick={() =>
-                      action(
-                        `/runs/${r.id}/stop`,
-                        {},
-                        "Zatrzymanie zlecone do stanowisk.",
-                      )
-                    }
-                  >
-                    <Square size={13} />
-                    Zakończ
-                  </button>
-                  {r.status === "running" &&
-                    r.scenario.grid_start &&
-                    !!r.scenario.race_laps &&
-                    !r.race_started && (
-                      <button
-                        className="button small race-go"
-                        disabled={pending}
-                        title="Wszyscy na starcie? Sygnał rusza odliczanie na stanowiskach (na serwerze AC – start sesji wyścigowej)."
-                        onClick={() =>
-                          action(
-                            `/runs/${r.id}/race/start`,
-                            {},
-                            "Sygnał startu wysłany do stanowisk.",
-                          )
-                        }
-                      >
-                        <Flag size={14} />
-                        Start wyścigu
-                      </button>
-                    )}
-                  {r.status === "running" && (
-                    <button
-                      className="button secondary small"
-                      onClick={() => onModal({ kind: "weather", id: r.id })}
-                      disabled={
-                        pending || !(r.weather_control ?? weatherAvailable)
-                      }
-                      title={
-                        (r.weather_control ?? weatherAvailable)
-                          ? undefined
-                          : r.mode === "individual"
-                            ? "Stanowisko nie zgłasza Custom Shaders Patch z WeatherFX; zmiana pogody podczas jazdy jest niedostępna."
-                            : "Sesja grupowa: zmiana pogody podczas jazdy wymaga AssettoServer (START-RaceCoach.bat -AcServer) albo mostu pogodowego."
-                      }
-                    >
-                      Zmień warunki
-                    </button>
-                  )}
-                </div>
-              </div>
-              {r.standings && r.standings.length > 0 && <Standings run={r} />}
-              {["starting", "running"].includes(r.status) && (
-                <LiveRunMap run={r} stations={data.stations} />
-              )}
-            </div>
+            <RunCard
+              key={r.id}
+              run={r}
+              data={data}
+              action={action}
+              pending={pending}
+              onModal={onModal}
+              weatherAvailable={weatherAvailable}
+            />
           ))}
         </section>
       )}
+      {!activeRuns.length && data.stations.some((s) => s.online) && (
+        <section className="panel run-empty">
+          <div>
+            <strong>Żadna sesja nie trwa.</strong>
+            <span className="muted">
+              Wybierz scenariusz albo szybki przejazd, kursantów i stanowiska –
+              resztę zrobią agenci.
+            </span>
+          </div>
+          <Button onClick={() => onModal({ kind: "run" })}>
+            <Play size={16} />
+            Nowa sesja
+          </Button>
+        </section>
+      )}
+      <RecentRuns
+        data={data}
+        action={action}
+        pending={pending}
+        onAnalysis={onAnalysis}
+      />
       <div className="station-grid">
         {data.stations.map((s) => {
           const t = s.state.telemetry,
@@ -231,9 +148,22 @@ export function Stations({
                       <Users size={17} />
                     </div>
                     <div>
-                      <strong>Stanowisko dostępne</strong>
-                      <span>Przypisz kursanta podczas przygotowania sesji</span>
+                      <strong>Stanowisko wolne</strong>
+                      <span>
+                        {s.online
+                          ? "Gotowe na kolejnego kursanta"
+                          : "Uruchom agenta na tym komputerze"}
+                      </span>
                     </div>
+                    {s.online && s.state.game === "idle" && (
+                      <button
+                        className="button small station-new"
+                        onClick={() => onModal({ kind: "run", id: s.id })}
+                      >
+                        <Play size={13} />
+                        Nowa sesja
+                      </button>
+                    )}
                   </>
                 )}
               </div>
@@ -823,9 +753,36 @@ export type SessionSettings = {
   ghost: boolean;
   voice: boolean;
   gridStart: boolean;
+  autoStart: boolean;
 };
 
-/** Tryb, rodzaj sesji i opcje sesji grupowej (kolizje, rywale na minimapie). */
+function Check({
+  checked,
+  onChange,
+  title,
+  children,
+}: {
+  checked: boolean;
+  onChange: (value: boolean) => void;
+  title: string;
+  children: ReactNode;
+}) {
+  return (
+    <label className="check-row">
+      <input
+        type="checkbox"
+        checked={checked}
+        onChange={(e) => onChange(e.target.checked)}
+      />
+      <span>
+        {title}
+        <small>{children}</small>
+      </span>
+    </label>
+  );
+}
+
+/** Tryb i rodzaj sesji, start po przygotowaniu oraz zwinięte opcje dodatkowe. */
 export function SessionOptionsFields({
   value,
   onChange,
@@ -837,22 +794,31 @@ export function SessionOptionsFields({
 }) {
   const set = (patch: Partial<SessionSettings>) =>
     onChange({ ...value, ...patch });
+  const group = value.mode === "multiplayer";
   return (
     <>
-      <div className="form-grid">
-        <label>
-          Tryb sesji
-          <select
-            value={value.mode}
-            onChange={(e) => {
-              set({ mode: e.target.value });
-              onModeChange(e.target.value);
+      <div className="segmented" role="radiogroup" aria-label="Tryb sesji">
+        {[
+          ["individual", "Indywidualna", "każdy jedzie u siebie"],
+          ["multiplayer", "Grupowa", "kilku kursantów razem"],
+        ].map(([id, label, hint]) => (
+          <button
+            type="button"
+            key={id}
+            role="radio"
+            aria-checked={value.mode === id}
+            className={value.mode === id ? "active" : ""}
+            onClick={() => {
+              set({ mode: id });
+              onModeChange(id);
             }}
           >
-            <option value="individual">Indywidualna</option>
-            <option value="multiplayer">Grupowa</option>
-          </select>
-        </label>
+            <strong>{label}</strong>
+            <small>{hint}</small>
+          </button>
+        ))}
+      </div>
+      <div className="form-grid">
         <label>
           Rodzaj
           <select
@@ -876,91 +842,86 @@ export function SessionOptionsFields({
             />
           </label>
         )}
+        <label>
+          Po przygotowaniu
+          <select
+            value={value.autoStart ? "auto" : "wait"}
+            onChange={(e) => set({ autoStart: e.target.value === "auto" })}
+          >
+            <option value="auto">Uruchom grę od razu</option>
+            <option value="wait">Czekaj na mój „Start jazdy”</option>
+          </select>
+        </label>
       </div>
       {value.race && (
         <p className="muted">
-          Po przejechaniu zadanej liczby okrążeń stanowisko kończy sesję, a
-          panel liczy klasyfikację. W trybie grupowym bez serwera AC każdy
-          jedzie u siebie (wyścig wirtualny).
+          Po ostatnim okrążeniu stanowisko samo kończy jazdę, a panel liczy
+          klasyfikację.
+          {group &&
+            " Bez serwera AC każdy jedzie u siebie (wyścig wirtualny), z serwerem – na wspólnym torze."}
         </p>
       )}
-      {value.race && value.mode === "multiplayer" && (
-        <label className="check-row">
-          <input
-            type="checkbox"
-            checked={value.gridStart}
-            onChange={(e) => set({ gridStart: e.target.checked })}
-          />
-          <span>
-            Start na sygnał instruktora
-            <small>
-              Kierowcy jadą rozgrzewkę, a wyścig rusza po kliknięciu „Start
-              wyścigu”: odliczanie na stanowiskach, a na serwerze AC – przejście
-              do sesji wyścigowej. Panel pokazuje pozycje i straty na żywo.
-            </small>
+      {value.race && group && (
+        <Check
+          checked={value.gridStart}
+          onChange={(v) => set({ gridStart: v })}
+          title="Start na sygnał instruktora"
+        >
+          Najpierw rozgrzewka, a wyścig rusza po kliknięciu „Start wyścigu”
+          (odliczanie na stanowiskach, na serwerze AC – start z pól). Panel
+          pokazuje pozycje i straty na żywo.
+        </Check>
+      )}
+      <details className="more-options">
+        <summary>
+          Więcej opcji
+          <span className="muted">
+            {[
+              value.ghost ? "znacznik wzorca" : "",
+              value.voice ? "głos" : "",
+              group && !value.collisions ? "bez kolizji" : "",
+            ]
+              .filter(Boolean)
+              .join(" · ") || "domyślne"}
           </span>
-        </label>
-      )}
-      <label className="check-row">
-        <input
-          type="checkbox"
+        </summary>
+        <Check
           checked={value.ghost}
-          onChange={(e) => set({ ghost: e.target.checked })}
-        />
-        <span>
-          Znacznik wzorca na torze
-          <small>
-            Półprzezroczysty pierścień ze strzałką pokazuje, gdzie w tej chwili
-            okrążenia jest przejazd wzorcowy. Wymaga Custom Shaders Patch.
-          </small>
-        </span>
-      </label>
-      <label className="check-row">
-        <input
-          type="checkbox"
+          onChange={(v) => set({ ghost: v })}
+          title="Znacznik wzorca na torze"
+        >
+          Półprzezroczysty pierścień ze strzałką pokazuje, gdzie w tej chwili
+          okrążenia jest przejazd wzorcowy. Wymaga Custom Shaders Patch.
+        </Check>
+        <Check
           checked={value.voice}
-          onChange={(e) => set({ voice: e.target.checked })}
-        />
-        <span>
-          Komunikaty głosowe
-          <small>
-            Po okrążeniu stanowisko czyta najważniejszą wskazówkę (np. „Zakręt 3
-            – hamuj później”) i wiadomości instruktora.
-          </small>
-        </span>
-      </label>
-      {value.mode === "multiplayer" && (
-        <>
-          <label className="check-row">
-            <input
-              type="checkbox"
+          onChange={(v) => set({ voice: v })}
+          title="Komunikaty głosowe"
+        >
+          Po okrążeniu stanowisko mówi najważniejszą wskazówkę (np. „Zakręt 3:
+          hamuj później”) i czyta wiadomości instruktora.
+        </Check>
+        {group && (
+          <>
+            <Check
               checked={value.collisions}
-              onChange={(e) => set({ collisions: e.target.checked })}
-            />
-            <span>
-              Kolizje między autami
-              <small>
-                Wyłączone: tryb ducha – auta przenikają się, zostają kolizje z
-                torem. Wymaga AssettoServer i CSP na stanowiskach.
-              </small>
-            </span>
-          </label>
-          <label className="check-row">
-            <input
-              type="checkbox"
+              onChange={(v) => set({ collisions: v })}
+              title="Kolizje między autami"
+            >
+              Wyłączone: tryb ducha – auta przenikają się, zostają kolizje z
+              torem. Wymaga AssettoServer i CSP na stanowiskach.
+            </Check>
+            <Check
               checked={value.showRivals}
-              onChange={(e) => set({ showRivals: e.target.checked })}
-            />
-            <span>
-              Pozostali kierowcy na minimapie w grze
-              <small>
-                Niebieskie kropki z imionami w nakładce RaceCoach. Panel zawsze
-                pokazuje wszystkich na mapie sesji.
-              </small>
-            </span>
-          </label>
-        </>
-      )}
+              onChange={(v) => set({ showRivals: v })}
+              title="Pozostali kierowcy na minimapie w grze"
+            >
+              Kropki z imionami w nakładce RaceCoach. Panel zawsze pokazuje
+              wszystkich na mapie sesji.
+            </Check>
+          </>
+        )}
+      </details>
     </>
   );
 }
@@ -973,6 +934,7 @@ export const sessionBody = (o: SessionSettings, rows: ParticipantRow[]) => ({
   ghost: o.ghost,
   voice: o.voice,
   grid_start: o.race && o.mode === "multiplayer" && o.gridStart,
+  auto_start: o.autoStart,
   participants: rows.map((r) => ({
     ...r,
     plan_item_id: r.plan_item_id || null,
@@ -988,39 +950,110 @@ export const defaultSession: SessionSettings = {
   ghost: true,
   voice: false,
   gridStart: false,
+  autoStart: true,
 };
 
-export function RunForm({
+function firstRow(data: Data, station?: string): ParticipantRow[] {
+  return [
+    {
+      trainee_id: data.trainees[0]?.id || "",
+      station_id: station || freeStation(data),
+      plan_item_id: "",
+    },
+  ];
+}
+
+/** Nowa sesja: ze scenariusza albo szybki przejazd – jedno okno, wspólne zasady. */
+export function SessionForm({
   data,
+  initial,
+  station,
   onSubmit,
   onClose,
 }: {
   data: Data;
+  initial: "run" | "quick";
+  station?: string;
+  onSubmit: (kind: "run" | "quick", body: unknown) => Promise<unknown>;
+  onClose: () => void;
+}) {
+  const [tab, setTab] = useState<"run" | "quick">(
+    initial === "run" && !data.exercises.some((e) => !e.archived)
+      ? "quick"
+      : initial,
+  );
+  return (
+    <>
+      <div className="tabs" role="tablist" aria-label="Co jedziemy">
+        <button
+          type="button"
+          role="tab"
+          aria-selected={tab === "run"}
+          className={tab === "run" ? "active" : ""}
+          onClick={() => setTab("run")}
+        >
+          Ze scenariusza
+        </button>
+        <button
+          type="button"
+          role="tab"
+          aria-selected={tab === "quick"}
+          className={tab === "quick" ? "active" : ""}
+          onClick={() => setTab("quick")}
+        >
+          Szybki przejazd
+        </button>
+      </div>
+      {tab === "run" ? (
+        <RunForm
+          data={data}
+          station={station}
+          onSubmit={(body) => onSubmit("run", body)}
+          onClose={onClose}
+        />
+      ) : (
+        <QuickRunForm
+          data={data}
+          station={station}
+          onSubmit={(body) => onSubmit("quick", body)}
+          onClose={onClose}
+        />
+      )}
+    </>
+  );
+}
+
+export function RunForm({
+  data,
+  station,
+  onSubmit,
+  onClose,
+}: {
+  data: Data;
+  station?: string;
   onSubmit: (body: unknown) => Promise<unknown>;
   onClose: () => void;
 }) {
   const available = data.exercises.filter((e) => !e.archived);
   const [exercise, setExercise] = useState(available[0]?.id || ""),
     [options, setOptions] = useState<SessionSettings>(defaultSession),
-    [rows, setRows] = useState<ParticipantRow[]>([
-      {
-        trainee_id: data.trainees[0]?.id || "",
-        station_id: freeStation(data),
-        plan_item_id: "",
-      },
-    ]),
+    [rows, setRows] = useState<ParticipantRow[]>(firstRow(data, station)),
     [busy, setBusy] = useState(false),
     [error, setError] = useState(""),
     [templates, setTemplates] = useState<SessionTemplate[]>([]),
+    [template, setTemplate] = useState(""),
     [templateName, setTemplateName] = useState(""),
     [saved, setSaved] = useState("");
   const selected = available.find((e) => e.id === exercise);
-  useEffect(() => {
+  const loadTemplates = () =>
     api<SessionTemplate[]>("/session-templates")
       .then(setTemplates)
       .catch(() => {});
+  useEffect(() => {
+    loadTemplates();
   }, []);
   function applyTemplate(id: string) {
+    setTemplate(id);
     const t = templates.find((t) => t.id === id);
     if (!t) return;
     const o = t.options as Partial<SessionSettings> & { exercise_id?: string };
@@ -1039,17 +1072,34 @@ export function RunForm({
   async function saveTemplate() {
     setError("");
     try {
-      const result = await post<{ replaced: boolean }>("/session-templates", {
-        name: templateName.trim(),
-        mode: options.mode,
-        participants: rows.map(({ trainee_id, station_id }) => ({
-          trainee_id,
-          station_id,
-        })),
-        options: { ...options, exercise_id: exercise },
-      });
-      setTemplates(await api<SessionTemplate[]>("/session-templates"));
+      const result = await post<{ id: string; replaced: boolean }>(
+        "/session-templates",
+        {
+          name: templateName.trim(),
+          mode: options.mode,
+          participants: rows.map(({ trainee_id, station_id }) => ({
+            trainee_id,
+            station_id,
+          })),
+          options: { ...options, exercise_id: exercise },
+        },
+      );
+      await loadTemplates();
+      setTemplate(result.id);
       setSaved(result.replaced ? "Szablon zaktualizowany" : "Szablon zapisany");
+    } catch (e) {
+      setError((e as Error).message);
+    }
+  }
+  async function deleteTemplate() {
+    const t = templates.find((t) => t.id === template);
+    if (!t || !window.confirm(`Usunąć szablon „${t.name}”?`)) return;
+    try {
+      await api(`/session-templates/${t.id}`, { method: "DELETE" });
+      setTemplate("");
+      setTemplateName("");
+      setSaved("Szablon usunięty");
+      await loadTemplates();
     } catch (e) {
       setError((e as Error).message);
     }
@@ -1069,25 +1119,37 @@ export function RunForm({
   return (
     <form onSubmit={save}>
       {templates.length > 0 && (
-        <label>
-          Szablon sesji
-          <select
-            defaultValue=""
-            onChange={(e) => applyTemplate(e.target.value)}
-          >
-            <option value="" disabled>
-              Wczytaj zapisany skład i ustawienia…
-            </option>
-            {templates.map((t) => (
-              <option key={t.id} value={t.id}>
-                {t.name} · {t.participants.length} os.
-              </option>
-            ))}
-          </select>
-        </label>
+        <div className="template-pick">
+          <label>
+            Szablon sesji
+            <select
+              value={template}
+              onChange={(e) => applyTemplate(e.target.value)}
+            >
+              <option value="">Bez szablonu</option>
+              {templates.map((t) => (
+                <option key={t.id} value={t.id}>
+                  {t.name} · {t.participants.length} os.
+                </option>
+              ))}
+            </select>
+          </label>
+          {template && (
+            <button
+              type="button"
+              className="icon-button"
+              aria-label="Usuń szablon"
+              title="Usuń szablon"
+              onClick={deleteTemplate}
+            >
+              <Trash2 size={16} />
+            </button>
+          )}
+        </div>
       )}
+      <h4 className="form-step">1. Co jedziemy</h4>
       <label>
-        Ćwiczenie
+        Scenariusz
         <select
           required
           value={exercise}
@@ -1103,11 +1165,6 @@ export function RunForm({
           ))}
         </select>
       </label>
-      <SessionOptionsFields
-        value={options}
-        onChange={setOptions}
-        onModeChange={() => setRows(rows.slice(0, 1))}
-      />
       {selected && (
         <div className="session-preview">
           <Flag size={18} />
@@ -1118,6 +1175,12 @@ export function RunForm({
           </span>
         </div>
       )}
+      <SessionOptionsFields
+        value={options}
+        onChange={setOptions}
+        onModeChange={() => setRows(rows.slice(0, 1))}
+      />
+      <h4 className="form-step">2. Kto i gdzie</h4>
       <Participants
         data={data}
         rows={rows}
@@ -1125,31 +1188,33 @@ export function RunForm({
         mode={options.mode}
         exercise={exercise}
       />
-      <p className="muted">
-        Agent sprawdzi zawartość i gotowość. Przy sesji grupowej wszyscy
-        uczestnicy korzystają z tego samego scenariusza.
-      </p>
-      <div className="template-save">
-        <input
-          aria-label="Nazwa szablonu"
-          placeholder="Nazwa szablonu, np. Grupa wtorkowa"
-          value={templateName}
-          onChange={(e) => {
-            setTemplateName(e.target.value);
-            setSaved("");
-          }}
-        />
-        <button
-          type="button"
-          className="button secondary small"
-          disabled={templateName.trim().length < 2}
-          onClick={saveTemplate}
-        >
-          <Save size={14} />
+      <details className="more-options">
+        <summary>
           Zapisz jako szablon
-        </button>
-        {saved && <span className="muted">{saved}</span>}
-      </div>
+          <span className="muted">skład i ustawienia na kolejne zajęcia</span>
+        </summary>
+        <div className="template-save">
+          <input
+            aria-label="Nazwa szablonu"
+            placeholder="np. Grupa wtorkowa"
+            value={templateName}
+            onChange={(e) => {
+              setTemplateName(e.target.value);
+              setSaved("");
+            }}
+          />
+          <button
+            type="button"
+            className="button secondary small"
+            disabled={templateName.trim().length < 2}
+            onClick={saveTemplate}
+          >
+            <Save size={14} />
+            Zapisz
+          </button>
+          {saved && <span className="muted">{saved}</span>}
+        </div>
+      </details>
       {error && (
         <div className="notice error" role="alert">
           {error}
@@ -1160,7 +1225,11 @@ export function RunForm({
           Anuluj
         </button>
         <button className="button" disabled={busy || !available.length}>
-          {busy ? "Zlecanie…" : "Przygotuj stanowiska"}
+          {busy
+            ? "Zlecanie…"
+            : options.autoStart
+              ? "Przygotuj i uruchom"
+              : "Przygotuj stanowiska"}
           <ArrowRight size={16} />
         </button>
       </div>
@@ -1171,27 +1240,25 @@ export function RunForm({
 /** Szybki przejazd: tor, auto i warunki bez zapisywania scenariusza. */
 export function QuickRunForm({
   data,
+  station,
   onSubmit,
   onClose,
 }: {
   data: Data;
+  station?: string;
   onSubmit: (body: unknown) => Promise<unknown>;
   onClose: () => void;
 }) {
   const [options, setOptions] = useState<SessionSettings>(defaultSession),
-    [rows, setRows] = useState<ParticipantRow[]>([
-      {
-        trainee_id: data.trainees[0]?.id || "",
-        station_id: freeStation(data),
-        plan_item_id: "",
-      },
-    ]);
+    [rows, setRows] = useState<ParticipantRow[]>(firstRow(data, station));
   return (
     <ExerciseForm
       data={data}
       quick
       onClose={onClose}
-      submitLabel="Przygotuj stanowiska"
+      submitLabel={
+        options.autoStart ? "Przygotuj i uruchom" : "Przygotuj stanowiska"
+      }
       onSubmit={(body) =>
         onSubmit({
           track_id: body.track_id,
@@ -1209,6 +1276,7 @@ export function QuickRunForm({
             onChange={setOptions}
             onModeChange={() => setRows(rows.slice(0, 1))}
           />
+          <h4 className="form-step">Kto i gdzie</h4>
           <Participants
             data={data}
             rows={rows}
@@ -1219,8 +1287,8 @@ export function QuickRunForm({
       }
       note={
         <p className="muted">
-          Szybki przejazd nie trafia do listy scenariuszy, ale okrążenia liczą
-          się do rankingów auta i toru, a przejazd jest w historii i analizie.
+          Szybki przejazd nie trafia do listy scenariuszy (możesz go zapisać
+          później z analizy), ale okrążenia liczą się do rankingów i historii.
         </p>
       }
     />

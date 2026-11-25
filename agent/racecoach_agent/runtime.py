@@ -26,6 +26,9 @@ from .shared_memory import ACReader
 from .voice import Speaker, lap_phrase
 
 log = logging.getLogger("racecoach.agent")
+# Odpowiedzi, po których ponowienie tej samej wiadomości nic nie zmieni (401 to zły token stanowiska –
+# wtedy nic nie przejdzie, więc wiadomości czekają na poprawny token).
+PERMANENT = {400, 403, 404, 410, 413, 422}
 
 
 def monotonic_samples(samples):
@@ -42,7 +45,8 @@ def monotonic_samples(samples):
 
 
 class Agent:
-    def __init__(self, server, token, store, launcher, hardware, overlay_port=31399, overlay_window=True, kiosk=False):
+    def __init__(self, server, token, store, launcher, hardware, overlay_port=31399, overlay_window=True, kiosk=False,
+                 voice="zofia", data_dir=None, open_screen=False):
         self.client = httpx.Client(base_url=server.rstrip("/"), headers={"Authorization": "Bearer " + token}, timeout=4)
         self.store, self.launcher, self.hardware = store, launcher, hardware
         self.pool = ThreadPoolExecutor(max_workers=1)
@@ -67,9 +71,13 @@ class Agent:
         self.overlay_port, self.overlay_window, self.kiosk = overlay_port, overlay_window, kiosk
         self.overlay_proc = None
         self.clock_offset = 0.0  # czas centrali − czas stanowiska (z sygnału życia)
-        self.speaker = Speaker()
+        self.speaker = Speaker(data_dir, voice)
+        self.open_screen = open_screen
         self.spoken_lap = None
-        self.overlay = OverlayServer(self.overlay_state, self.reference, lambda: (self.track_map or {}).get("png"), overlay_port)
+        # Ekran stanowiska: osobny klient (wątki serwera lokalnego nie dzielą połączeń z pętlą agenta).
+        self.screen_client = httpx.Client(base_url=server.rstrip("/"), headers={"Authorization": "Bearer " + token}, timeout=8)
+        self.overlay = OverlayServer(self.overlay_state, self.reference, lambda: (self.track_map or {}).get("png"), overlay_port,
+                                     proxy=self.screen_request)
         self.app_files = overlay_files.AppFiles(launcher.game_dir, launcher.documents) if hasattr(launcher, "game_dir") else None
 
     # ------------------------------------------------------------------ nakładki
@@ -110,6 +118,23 @@ class Agent:
 
     def reference(self):
         return self.coach.reference() if self.coach else None
+
+    def screen_request(self, method, path, query="", body=None):
+        """Zapytanie ekranu stanowiska do centrali (z tokenem stanowiska): (status, treść, typ)."""
+        url = path + ("?" + query if query else "")
+        try:
+            if method == "POST":
+                response = self.screen_client.post(url, content=body, headers={"Content-Type": "application/json"})
+            else:
+                response = self.screen_client.get(url)
+        except httpx.HTTPError as exc:
+            log.warning("Ekran stanowiska: centrala niedostępna (%s)", exc)
+            detail = json.dumps({"detail": "Centrala niedostępna – sprawdź połączenie stanowiska"}, ensure_ascii=False)
+            return 502, detail.encode(), "application/json"
+        if method == "POST" and path == "/api/agent/station/overlay" and response.status_code == 200:
+            self.overlay_layout = response.json()  # nakładki w grze od razu, bez czekania na sygnał życia
+            self.sync_app_files()
+        return response.status_code, response.content, response.headers.get("content-type", "application/octet-stream")
 
     def start_overlay(self, scenario):
         game_dir = self.launcher.game_dir
@@ -188,10 +213,12 @@ class Agent:
                 log.warning("Wynik polecenia wymaga uzgodnienia: %s", response.text)
                 self.store.delivered(row["id"])
                 continue
-            if response.status_code == 422 and telemetry:
-                # Ponawianie odrzuconej porcji zablokowałoby kolejkę, także zakończenie próby.
-                log.error("Centrala odrzuciła porcję telemetrii %s; pomijam ją: %s", body.get("chunk_id"), response.text[:500])
-                self.store.delivered(row["id"])
+            if response.status_code in PERMANENT:
+                # Centrala trwale odrzuca tę wiadomość (np. próba z innej bazy po zmianie centrali albo
+                # niepoprawne dane). Ponawianie zablokowałoby całą kolejkę, także nowe sesje – odkładamy ją.
+                log.error("Centrala odrzuciła %s (HTTP %s); odkładam wiadomość: %s", row["route"], response.status_code,
+                          response.text[:300])
+                self.store.park(row["id"], response.status_code, response.text)
                 continue
             response.raise_for_status()
             self.store.delivered(row["id"])
@@ -307,7 +334,6 @@ class Agent:
     def record(self):
         reader = ACReader()
         batch = []
-        started = time.monotonic()
         race_done_at = None
         race_done = False
         events = None
@@ -322,7 +348,7 @@ class Agent:
                 sample, self.game = reader.read()
                 coach = self.coach
                 if coach and reader.graphics is not None and (sample or self.game == "paused"):
-                    coach.process(from_memory(reader.physics, reader.graphics))
+                    coach.process(from_memory(reader.physics, reader.graphics, reader.segment, reader.lap_offset))
                     self.queue_laps()
                     incidents = coach.take_incidents()
                     if events is not None:
@@ -412,7 +438,9 @@ class Agent:
             overlay_files.install_apps(self.launcher.game_dir)
         # Skan wszystkich aut i torów trwa chwilę; stanowisko zgłasza się od razu, katalog dochodzi później.
         threading.Thread(target=scan_content, daemon=True, name="content-scan").start()
-        self.overlay.start()
+        if self.overlay.start() and self.open_screen:
+            import webbrowser
+            webbrowser.open(f"http://127.0.0.1:{self.overlay_port}/stanowisko")
         while not self.shutdown.is_set():
             try:
                 if not self.active and (self.future is None or self.future.done()):
@@ -469,6 +497,7 @@ class Agent:
 
     def close(self):
         self.shutdown.set()
+        self.screen_client.close()
         self.pool.shutdown(wait=True)
         self.stop_recording()
         try:

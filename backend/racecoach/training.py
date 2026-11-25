@@ -5,12 +5,12 @@ import time
 
 import os
 
-from fastapi import Depends, HTTPException, Query
+from fastapi import Depends, HTTPException
 
 from .app import instructor, require_row, station, user
 from .db import dump, uid
 from .models import (AttemptFinish, AttemptReview, Conditions, ExerciseCreate, ExerciseReference, ExerciseUpdate,
-                     HardwareProfile, PlanItemMigration, QuickRunCreate, RunCreate, TelemetryBatch, TrackCreate,
+                     HardwareProfile, PlanItemMigration, QuickRunCreate, RunCreate, RunRepeat, TelemetryBatch, TrackCreate,
                      WeatherChange)
 from .telemetry import analyze, load_samples, select_lap, split_laps, store_chunk
 from .weather import COMMAND_TTL, add_row, analysis_warning, target_of
@@ -119,6 +119,27 @@ def begin_run(db, run_id, actor_id, server_manager=None):
                                                           "coach": coach_payload(db, p, run, exercise)}, ttl=120)
         c.execute("UPDATE runs SET status='starting' WHERE id=?", (run_id,))
         db.audit(actor_id, "run.start", run_id, conn=c)
+
+
+COMMAND_NAMES = {"prepare_session": "przygotowanie", "start_session": "uruchomienie gry", "stop_session": "zatrzymanie",
+                 "set_weather": "zmiana pogody", "race_start": "sygnał startu"}
+
+
+def run_issues(db, run_id):
+    """Ostatni problem każdego stanowiska sesji (nieudane polecenie z powodem) – do wyświetlenia przy sesji."""
+    rows = db.all("SELECT c.kind,c.status,c.result,s.name AS station FROM commands c JOIN stations s ON s.id=c.station_id "
+                  "WHERE json_extract(c.payload,'$.run_id')=? AND c.status IN ('failed','rejected','unknown','expired') "
+                  "ORDER BY c.created DESC", (run_id,))
+    issues, seen = [], set()
+    for row in rows:
+        if row["station"] in seen or row["kind"] not in COMMAND_NAMES:
+            continue
+        seen.add(row["station"])
+        error = json.loads(row["result"] or "{}").get("error") or "brak szczegółów"
+        if error == "Anulowane przez instruktora":
+            continue
+        issues.append({"station": row["station"], "step": COMMAND_NAMES[row["kind"]], "status": row["status"], "error": error})
+    return issues
 
 
 def register_training_routes(app, db):
@@ -255,6 +276,8 @@ def register_training_routes(app, db):
             if history:
                 c.execute("UPDATE exercises SET archived=1 WHERE id=?", (exercise_id,))
             else:
+                # Wpisy w kolejkach stanowisk dotyczące usuwanego scenariusza znikają razem z nim.
+                c.execute("DELETE FROM station_queue WHERE exercise_id=?", (exercise_id,))
                 c.execute("DELETE FROM exercise_references WHERE exercise_id=?", (exercise_id,))
                 c.execute("DELETE FROM exercises WHERE id=?", (exercise_id,))
             db.audit(actor["id"], "exercise.archive" if history else "exercise.delete", exercise_id, conn=c)
@@ -298,6 +321,7 @@ def register_training_routes(app, db):
                 # Stan pogody tylko dla aktywnych sesji (panel odświeża listę co 1,5 s).
                 from .weather import summary
                 row["weather"] = summary(db, row["id"], row["scenario"])
+                row["issues"] = run_issues(db, row["id"])
             if connection and row["status"] not in ("completed", "interrupted"):
                 status = getattr(app.state.server_manager, "status", lambda run_id: None)(row["id"])
                 if status:
@@ -316,7 +340,22 @@ def register_training_routes(app, db):
         exercise = require_row(db, "exercises", body.exercise_id)
         if exercise["archived"]:
             raise HTTPException(409, "Scenariusz jest w archiwum; przywróć go albo wybierz aktualną wersję")
-        return prepare_run(body, exercise, actor)
+        return prepare_run(body, exercise, actor, auto_start=body.auto_start)
+
+    @app.post("/api/runs/{run_id}/repeat", status_code=201)
+    def repeat_run(run_id: str, body: RunRepeat, actor=Depends(instructor)):
+        """Ta sama sesja jeszcze raz: scenariusz (aktualna wersja), skład, stanowiska i opcje."""
+        run = require_row(db, "runs", run_id)
+        if run["status"] not in ("completed", "interrupted"):
+            raise HTTPException(409, "Sesja jeszcze trwa; zakończ ją przed powtórzeniem")
+        from .extras import current_version
+        old = json.loads(run["scenario"])
+        exercise = current_version(db, run["exercise_id"])
+        participants = [{"trainee_id": a["trainee_id"], "station_id": a["station_id"]}
+                        for a in db.all("SELECT trainee_id,station_id FROM attempts WHERE run_id=? ORDER BY created", (run_id,))]
+        options = {k: old[k] for k in ("race_laps", "collisions", "show_rivals", "ghost", "voice", "grid_start") if k in old}
+        request = RunCreate(exercise_id=exercise["id"], mode=run["mode"], participants=participants, auto_start=body.auto_start, **options)
+        return prepare_run(request, exercise, actor, auto_start=body.auto_start)
 
     @app.post("/api/runs/quick", status_code=201)
     def quick_run(body: QuickRunCreate, actor=Depends(instructor)):
@@ -329,7 +368,7 @@ def register_training_routes(app, db):
                       (exercise_id, title[:150], body.track_id, body.car, dump(body.conditions.model_dump()), body.duration, "either", 1, None, "quick"))
         try:
             options = RunCreate(exercise_id=exercise_id, **body.model_dump(include=set(RunCreate.model_fields) - {"exercise_id"}))
-            return prepare_run(options, require_row(db, "exercises", exercise_id), actor)
+            return prepare_run(options, require_row(db, "exercises", exercise_id), actor, auto_start=body.auto_start)
         except Exception:
             with db.transaction() as c:
                 if not c.execute("SELECT id FROM runs WHERE exercise_id=?", (exercise_id,)).fetchone():
@@ -588,6 +627,10 @@ def register_training_routes(app, db):
         scenario.pop("connection", None)
         return {"schema": "racecoach.telemetry.v1", "attempt_id": attempt_id, "scenario": scenario,
                 "config": json.loads(record["config"]), "samples": load_samples(db, attempt_id)}
+
+    # Ekran stanowiska korzysta z tych samych odczytów (po sprawdzeniu, że stanowisko może widzieć próbę).
+    app.state.attempt_handlers = {**getattr(app.state, "attempt_handlers", {}), "laps": laps, "analysis": analysis,
+                                  "export": export}
 
     @app.post("/api/attempts/{attempt_id}/review")
     def review(attempt_id: str, body: AttemptReview, actor=Depends(instructor)):

@@ -29,6 +29,9 @@ class AcSnapshot:
     z: float = 0.0
     vx: float | None = None
     vz: float | None = None
+    segment: int = 0  # numer sesji w grze w tej próbie (rośnie np. przy przejściu z rozgrzewki do wyścigu)
+    session_type: int = -1  # typ sesji w grze: 0 trening, 1 kwalifikacje, 2 wyścig
+    lap_offset: int = 0  # przesunięcie numerów okrążeń w telemetrii w kolejnych sesjach gry
 
     @property
     def gear_display(self) -> int:
@@ -36,10 +39,11 @@ class AcSnapshot:
         return self.gear - 1
 
 
-def from_memory(physics, graphics) -> AcSnapshot:
+def from_memory(physics, graphics, segment=0, lap_offset=0) -> AcSnapshot:
     return AcSnapshot(status=graphics.status, completed_laps=graphics.laps, current_ms=graphics.current_ms,
                       last_ms=graphics.last_ms, best_ms=graphics.best_ms, in_pit=bool(graphics.in_pits),
                       in_pit_lane=bool(graphics.in_pitlane), speed_kmh=max(0.0, physics.speed), gear=physics.gear,
                       gas=physics.gas, brake=physics.brake, tyres_out=physics.tyres_out,
                       spline=graphics.progress, x=graphics.coordinates[0], z=graphics.coordinates[2],
-                      vx=physics.velocity[0], vz=physics.velocity[2])
+                      vx=physics.velocity[0], vz=physics.velocity[2], segment=segment, lap_offset=lap_offset,
+                      session_type=getattr(graphics, "session", -1))

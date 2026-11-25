@@ -12,7 +12,12 @@ export async function api<T>(
 ): Promise<T> {
   const response = await fetch("/api" + path, {
     ...options,
-    headers: { "Content-Type": "application/json", ...options.headers },
+    // X-RaceCoach: ekran stanowiska u agenta przyjmuje zmiany tylko z tym nagłówkiem (ochrona przed innymi stronami).
+    headers: {
+      "Content-Type": "application/json",
+      "X-RaceCoach": "1",
+      ...options.headers,
+    },
   });
   if (!response.ok) {
     const data = await response

@@ -34,15 +34,17 @@ Potem w panelu:
    stanowisku, z nazwami z plików gry. Mapę toru agent pobiera sam przy zapisie scenariusza. Nazwa
    scenariusza uzupełnia się sama. `PRZYGOTUJ-SCENARIUSZ.bat` nie jest już potrzebny (zostaje jako
    alternatywa z konsoli).
-3. **Stanowiska → Przygotuj sesję** — wybierz ćwiczenie, kursanta i stanowisko `Stanowisko <nazwa komputera>`.
-   Rodzaj: **trening** na czas albo **wyścig** na liczbę okrążeń.
-2. Poczekaj, aż agent sprawdzi zawartość gry i zgłosi gotowość, kliknij **Start** — agent sam uruchomi AC
-   z właściwym autem, torem i warunkami.
+3. **Stanowiska → Nowa sesja** (albo „Nowa sesja” na karcie stanowiska) — zakładka **Ze scenariusza**
+   albo **Szybki przejazd**, kursant i stanowisko. Rodzaj: **trening** na czas albo **wyścig** na liczbę
+   okrążeń. „Po przygotowaniu: Uruchom grę od razu” (domyślnie) – agent sprawdzi grę i sam ją uruchomi
+   z właściwym autem, torem i warunkami; „Czekaj na mój Start jazdy” – start klikasz na karcie sesji.
+   Karta sesji pokazuje etap i stan każdego kursanta, a przy problemie – jego powód (np. brak toru).
 3. Jedź. W grze widać **nakładki** (delta, czasy, minimapa, wskazówki, instruktor), a w karcie stanowiska
    w panelu: okrążenie, deltę, ostatni i najlepszy czas oraz wskazówki po każdym okrążeniu.
    Przycisk **Wiadomość** wysyła kierowcy tekst do nakładki. Do analizy linii jazdy przejedź
    co najmniej 2 pełne okrążenia (wyjazd z boksu to niepełne okrążenie).
-4. Kliknij **Zakończ** — agent zamknie grę, przywróci Twoją konfigurację AC i wyśle nagranie.
+4. Kliknij **Zakończ jazdę** — agent zamknie grę, przywróci Twoją konfigurację AC i wyśle nagranie.
+   W **Ostatnich sesjach** jest analiza każdego kursanta i **Powtórz** (ten sam skład jednym kliknięciem).
 5. **Analiza** — wybierz próbę i okrążenie: mapa z linią jazdy, sekcje, delta i wykresy, a niżej lista
    okrążeń zmierzonych przez grę ze wskazówkami trenera. Możesz ustawić okrążenie wzorcowe ćwiczenia.
 6. **Rankingi** — najlepsze czasy na każdej kombinacji auta i toru, rekordy osobiste z wykresem postępu,
@@ -72,7 +74,19 @@ ważne okrążenie. Okrążenie jest nieważne po wyjeździe więcej niż dwoma 
   po prawej stronie ekranu podczas jazdy (albo w Content Managerze: Ustawienia → Assetto Corsa → Aplikacje Python).
 
 **Układ okienek:** Stanowiska → **Nakładki** otwiera podgląd; przeciągnij okienka myszą, odznacz
-niepotrzebne. Układ zapisuje się w centrali i w ciągu sekundy trafia do gry.
+niepotrzebne. Układ zapisuje się w centrali i w ciągu sekundy trafia do gry. To samo kursant zrobi sam
+na ekranie stanowiska (zakładka **Nakładki**).
+
+**Ekran stanowiska:** `http://127.0.0.1:31399/stanowisko` na komputerze stanowiska (agent wypisuje adres
+przy starcie; `--screen` otwiera go od razu). Zakładki: **Moje przejazdy**, **Analiza**, **Nakładki**
+(układ pod siebie) i **Na żywo**. Gdy instruktor w Analizie kliknie **Pokaż na stanowisku**, ekran przechodzi
+do wspólnej analizy: obie strony widzą ten sam przejazd, okrążenie, sekcję i kursor i mogą je zmieniać.
+Stanowisko widzi przejazdy, które odbyły się na nim, wzorce ćwiczeń i to, co instruktor pokazuje.
+
+**Komunikaty głosowe** (opcja sesji „Więcej opcji → Komunikaty głosowe”): po okrążeniu krótkie polecenie
+(„Zakręt 3: hamuj później.”) i wiadomości instruktora. Głos neuronowy Microsoft (Zofia; `--voice marek`
+dla męskiego) wymaga internetu i pakietu `edge-tts` (instalowany przez `START-RaceCoach.bat`); nagrane
+frazy są zapamiętywane. Bez internetu agent czyta syntezatorem Windows (`--voice system` wymusza go).
 
 **Ekran kierowcy (kiosk):** `http://127.0.0.1:31399/kiosk` na monitorze stanowiska — kursant, scenariusz,
 cel, duży czas okrążenia, delta, wskazówki i wiadomości. `START-RaceCoach.bat -Kiosk` otwiera go

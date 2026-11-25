@@ -46,9 +46,20 @@ def test_race_lap_counts_only_after_signal():
 
 
 def test_voice_phrase_is_short_instruction():
-    line = {"corner": 3, "text": "Zakręt 3, strata 0,25 s – hamujesz o 12 m za wcześnie"}
-    assert short_tip(line) == "Zakręt 3 – hamuj później"
-    assert lap_phrase({"lines": [line]}) == "Zakręt 3 – hamuj później"
+    # Teksty w dokładnie takim formacie, jaki tworzy trener (coach._explain).
+    real = {
+        "Zakręt 3, strata 0,25 s – hamujesz ok. 12 m za wcześnie. Przesuń punkt hamowania bliżej zakrętu.": "Zakręt 3: hamuj później.",
+        "Zakręt 2, strata 0,4 s – za późne hamowanie – w apeksie o 7 km/h wolniej. Zacznij hamować wcześniej.": "Zakręt 2: hamuj wcześniej i wnieś więcej prędkości.",
+        "Zakręt 5, strata 0,3 s – w apeksie o 5 km/h wolniej niż na najlepszym okrążeniu. Puść hamulec wcześniej.": "Zakręt 5: puść hamulec wcześniej, więcej prędkości w zakręcie.",
+        "Zakręt 1, strata 0,2 s – pełny gaz ok. 15 m później. Otwieraj gaz wcześniej na wyjściu.": "Zakręt 1: wcześniej na gaz.",
+        "Zakręt 4, strata 0,2 s – na wyjściu brak pełnego gazu. Wyprostuj kierownicę i dodaj gazu.": "Zakręt 4: na wyjściu pełny gaz.",
+        "Zakręt 6, strata 0,2 s – tracisz na całej długości zakrętu – sprawdź tor jazdy i płynność.": "Zakręt 6: płynniej przez cały zakręt.",
+    }
+    for text, phrase in real.items():
+        assert short_tip({"corner": int(text.split()[1][:-1]), "text": text}) == phrase
+    assert lap_phrase({"lines": [{"corner": 1, "text": next(iter(real))}]}) == "Zakręt 1: hamuj później."
+    assert lap_phrase({"summary": "Lepiej niż wzorzec o 0,312 s! …", "delta_ms": -312, "lines": []}) == \
+        "Świetne okrążenie, szybciej o 0,3 sekundy."
     assert lap_phrase({"insufficient": True}) is None
     spoken = []
     speaker = Speaker(runner=spoken.append)
@@ -59,6 +70,24 @@ def test_voice_phrase_is_short_instruction():
     while not spoken and time.time() < deadline:
         time.sleep(.01)
     assert spoken == ["Start za 5 sekund"]
+
+
+def test_neural_voice_uses_cache_and_falls_back_to_windows(tmp_path, monkeypatch):
+    import racecoach_agent.voice as voice
+    played, sapi = [], []
+    monkeypatch.setattr(voice, "os", __import__("types").SimpleNamespace(name="nt"))
+    monkeypatch.setattr(voice.Speaker, "_play_mp3", staticmethod(played.append))
+    monkeypatch.setattr(voice.Speaker, "_speak_sapi", staticmethod(sapi.append))
+    speaker = voice.Speaker(tmp_path, "zofia", runner=lambda text: None)
+    cached = tmp_path / "voice-cache" / voice.cache_name("zofia", "Zakręt 3: hamuj później.")
+    cached.parent.mkdir(parents=True)
+    cached.write_bytes(b"mp3")
+    speaker._speak("Zakręt 3: hamuj później.")
+    assert played == [cached] and sapi == []
+    # Brak pakietu edge-tts albo sieci: fraza czytana syntezatorem Windows, głos neuronowy wstrzymany.
+    monkeypatch.setitem(sys.modules, "edge_tts", None)
+    speaker._speak("Nowa fraza")
+    assert sapi == ["Nowa fraza"] and speaker._neural_paused()
 
 
 def test_lua_ghost_app_is_installed(tmp_path):

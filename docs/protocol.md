@@ -22,7 +22,8 @@ Polecenie ma `id`, `station_id`, `kind`, `payload`, `created`, `expires` i `stat
 Payload uruchomienia zawiera `run_id`, `attempt_id` oraz migawkę scenariusza.
 
 Obsługiwane operacje: `prepare_session`, `start_session`, `stop_session`, `hardware_profile`,
-`set_weather`, `message`, `export_track`. Wynik `set_weather` ma `state` (`transitioning`, `applied`,
+`set_weather`, `message`, `export_track`, `race_start` (sygnał startu: `go_at` w czasie centrali,
+`countdown`; agent przelicza go na swój zegar z różnicy `server_time` w odpowiedzi heartbeat). Wynik `set_weather` ma `state` (`transitioning`, `applied`,
 `uncertain`, `failed`) i odczyt z gry `sim`; `confirmed:true` tylko przy `applied`. Dalszy przebieg
 zmiany agent raportuje w heartbeat (`weather`), a centrala zapisuje go w `weather_changes`.
 Zdarzenie okrążenia ma `outlap` dla wyjazdu z boksu na początku sesji (nie liczy się do wyścigu).
@@ -41,6 +42,21 @@ anulowanej sesji. Operator musi doprowadzić do potwierdzonego zatrzymania/uzgod
 Stan połączenia, gry i bazy to osobne informacje. Offline oznacza brak heartbeat dłuższy niż 12 s.
 Zlecenie startu wymaga gotowości wszystkich uczestników i aktualnego połączenia.
 
+Sesja z `auto_start` (kolejka stanowiska, opcja „Uruchom grę od razu”) zleca `start_session` sama,
+gdy wszystkie stanowiska potwierdzą przygotowanie. `/api/runs` podaje przy trwającej sesji `issues`:
+ostatnie nieudane polecenie każdego stanowiska z powodem.
+
+## Incydenty i ekran stanowiska
+
+`POST /api/agent/attempts/{id}/incidents` – `{incidents: [{kind: offtrack|contact_car|contact_wall, lap_no,
+progress, x, z, speed, other, t}]}`; `t` na zegarze próbek telemetrii, ponowna wysyłka nie duplikuje wpisu.
+
+Ekran stanowiska korzysta z tokenu stanowiska przez agenta (`/api/agent/station/data`,
+`/api/agent/station/attempts/{id}/{laps|analysis|incidents|coach|export}`, `/api/agent/station/overlay`).
+Stanowisko widzi przejazdy z tego stanowiska, wzorce ćwiczeń i przejazdy pokazane we wspólnej analizie.
+Wspólna analiza: `GET/POST /api/stations/{id}/review` (instruktor, także `active`) i
+`GET/POST /api/agent/station/review` (stanowisko, bez zmiany `active`); stan ma licznik `v` i autora `by`.
+
 ## Telemetria
 
 Porcja: `chunk_id` i maksymalnie 1000 próbek. Próbki mają rosnące `seq`, niemalejący `t`,
@@ -50,8 +66,12 @@ Ponowna wysyłka identycznej porcji nie duplikuje nagrania. Inna zawartość teg
 identyfikatora, nakładające się numery i cofający się czas/okrążenie są odrzucane.
 Spóźniony bufor może dotrzeć po zakończeniu próby, więc raport należy oceniać po dosłaniu danych.
 
+Gdy gra zaczyna nową sesję (serwer przechodzi z rozgrzewki do wyścigu albo zapętla trening),
+nagranie trwa dalej: czas `t` rośnie od ostatniej próbki, a okrążenia mają kolejne numery.
+
 Dane są kompresowane w SQLite. Agent zachowuje niedostarczone porcje w lokalnej kolejce
-i usuwa je dopiero po odpowiedzi serwera. Przy ponownym uruchomieniu nie powtarza niepewnych
+i usuwa je dopiero po odpowiedzi serwera. Wiadomość trwale odrzucaną (400/403/404/410/413/422, np. próba
+z innej bazy po zmianie centrali) agent odkłada do tabeli `parked` zamiast blokować kolejkę. Przy ponownym uruchomieniu nie powtarza niepewnych
 akcji startu; zgłasza `unknown` i oznacza poprzednią próbę jako przerwaną.
 
 ## Niezmienność historii

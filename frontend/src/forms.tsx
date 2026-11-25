@@ -2,12 +2,11 @@
 import { useState } from "react";
 import type { FormEvent } from "react";
 import { Check } from "lucide-react";
-import { date } from "./api";
 import { ExerciseForm } from "./content";
 import type { Data } from "./types";
 import { Dialog } from "./ui";
 import type { Modal } from "./ui";
-import { RunForm, QuickRunForm } from "./sessions";
+import { SessionForm } from "./sessions";
 
 export function FormModal({
   modal,
@@ -69,8 +68,8 @@ export function FormModal({
     plan: "Indywidualny plan szkolenia",
     item: "Sesja w planie kursanta",
     exercise: modal.id ? "Edytuj scenariusz" : "Nowy scenariusz treningowy",
-    run: "Przygotuj sesję",
-    quick: "Szybki przejazd",
+    run: "Nowa sesja",
+    quick: "Nowa sesja",
     profile: `Profil DD · ${station?.name}`,
     pair: "Zarejestruj stanowisko",
     import: "Importuj pakiet toru",
@@ -184,23 +183,19 @@ export function FormModal({
       title={titles[modal.kind]}
       subtitle={
         modal.kind === "run" || modal.kind === "quick"
-          ? "Przygotowanie nie rozpoczyna jeszcze jazdy."
+          ? "Wybierz, co jedziemy, i kto siada na którym stanowisku."
           : modal.kind === "exercise" && modal.id
             ? "Po pierwszym przejeździe zmiana toru, auta lub warunków tworzy nową rewizję."
             : undefined
       }
       onClose={onClose}
     >
-      {modal.kind === "run" ? (
-        <RunForm
+      {modal.kind === "run" || modal.kind === "quick" ? (
+        <SessionForm
           data={data}
-          onSubmit={(body) => onSubmit("run", body)}
-          onClose={onClose}
-        />
-      ) : modal.kind === "quick" ? (
-        <QuickRunForm
-          data={data}
-          onSubmit={(body) => onSubmit("quick", body)}
+          initial={modal.kind}
+          station={modal.id}
+          onSubmit={(kind, body) => onSubmit(kind, body)}
           onClose={onClose}
         />
       ) : modal.kind === "exercise" ? (

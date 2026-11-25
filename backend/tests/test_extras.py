@@ -139,11 +139,14 @@ def test_virtual_race_start_signal_counts_only_laps_after_go(logged):
 
 def test_race_tracker_gap_is_time_since_leader_passed_same_point():
     tracker = RaceTracker()
-    for t, d in ((0, 0), (10, .2), (20, .4)):
-        tracker.record("leader", d, now=t)
-    tracker.record("second", .2, now=20)
+    # Lider: przed linią w chwili sygnału, przejazd przez linię w t=2.
+    for t, p in ((0, .5), (1, .95), (2, .02), (3, .1), (4, .2)):
+        tracker.record("leader", 3, p, now=t)
+    # Drugi przejeżdża linię w t=4 i w t=6 jest tam, gdzie lider był w t=3.
+    for t, p in ((3, .97), (4, .03), (6, .1)):
+        tracker.record("second", 9, p, now=t)
     rows = tracker.standings([{"attempt_id": "leader", "name": "A"}, {"attempt_id": "second", "name": "B"}])
-    assert [r["name"] for r in rows] == ["A", "B"] and rows[1]["gap_s"] == 10.0
+    assert [r["name"] for r in rows] == ["A", "B"] and rows[1]["gap_s"] == 3.0
 
 
 def test_server_race_waits_in_warm_up_until_signal(tmp_path, monkeypatch):

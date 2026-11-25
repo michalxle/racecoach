@@ -116,6 +116,8 @@ class SessionOptions(Model):
     ghost: bool = True
     voice: bool = False
     grid_start: bool = False
+    # Start gry od razu po potwierdzeniu gotowości wszystkich stanowisk (bez drugiego kliknięcia).
+    auto_start: bool = False
 
     @model_validator(mode="after")
     def unique_participants(self):
@@ -293,6 +295,21 @@ class SessionTemplate(Model):
 class QueueEntry(Model):
     trainee_id: str
     exercise_id: str
+
+
+class ReviewUpdate(Model):
+    """Wspólna analiza: zmiana wyboru (pola pominięte zostają bez zmian)."""
+    active: bool | None = None
+    attempt_id: str | None = Field(default=None, max_length=64)
+    reference_id: str | None = Field(default=None, max_length=64)
+    lap: int | None = Field(default=None, ge=0, le=100000)
+    reference_lap: int | None = Field(default=None, ge=0, le=100000)
+    section: str | None = Field(default=None, max_length=20)
+    progress: float | None = Field(default=None, ge=0, le=1)
+
+
+class RunRepeat(Model):
+    auto_start: bool = True
 
 
 class KeepQuick(Model):

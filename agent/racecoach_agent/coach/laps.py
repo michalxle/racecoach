@@ -31,6 +31,7 @@ class LapTracker:
 
     def reset(self) -> None:
         self._completed: int | None = None
+        self._segment: int | None = None
         self._last_ms_seen = 0
         self._pending: int | None = None   # numer okrążenia czekający na iLastTime
         self._pending_wait = 0
@@ -49,9 +50,11 @@ class LapTracker:
         if s.status != AC_LIVE:
             return laps, 0
 
-        if self._completed is None or s.completed_laps < self._completed:
-            # pierwszy odczyt albo restart sesji w grze
+        if self._completed is None or s.completed_laps < self._completed or s.segment != self._segment:
+            # pierwszy odczyt albo nowa sesja w grze (np. start wyścigu po rozgrzewce): niedokończone
+            # okrążenie poprzedniej sesji przepada, kolejne liczą się od nowa
             self._completed = s.completed_laps
+            self._segment = s.segment
             self._last_ms_seen = s.last_ms
             self._pending = None
             self._start_lap(s, first=True)

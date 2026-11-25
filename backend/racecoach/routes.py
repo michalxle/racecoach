@@ -69,6 +69,8 @@ def register_routes(app, db):
     register_overlay_routes(app, db)
     from .extras import register_extras
     register_extras(app, db)
+    from .station_screen import register_station_screen
+    register_station_screen(app, db)
 
 
 def rivals(db, station_id):

@@ -31,6 +31,7 @@ class LiveSession:
         self.race_go = None
         self.lap_started_at = time.time()
         self._last_completed = None
+        self._segment = None
         self.incidents = []
         self.tracker = LapTracker()
         self.recorder = LapRecorder()
@@ -64,9 +65,16 @@ class LiveSession:
             return
         self.recorder.add(snap)
         now = time.time()
-        if self._last_completed is not None and snap.completed_laps < self._last_completed:
-            self.lap_started_at = now  # nowa sesja w grze (np. start wyścigu na serwerze)
+        if self._last_completed is not None and (snap.completed_laps < self._last_completed or snap.segment != self._segment):
+            # Nowa sesja w grze (np. start wyścigu na serwerze), także bez ukończonego okrążenia rozgrzewki:
+            # okrążenie zaczyna się teraz.
+            self.lap_started_at = now
+            if self.grid_start and self.race_go is None and snap.session_type == 2:
+                # Serwer sam przeszedł do wyścigu (np. skończył się czas rozgrzewki): to jest start.
+                with self.lock:
+                    self.race_go = now
         self._last_completed = snap.completed_laps
+        self._segment = snap.segment
         laps, offtracks = self.tracker.update(snap)
         self.offtracks += offtracks
         if offtracks:
@@ -118,7 +126,7 @@ class LiveSession:
             if analysis is not None and previous and previous != self.coach.label:
                 note = f"Nowy cel delty: {self.coach.label} (wcześniej: {previous})."
                 analysis = {**analysis, "ref_change": note, "summary": f"{analysis.get('summary', '')} {note}".strip()}
-        event = {"lap_no": lap.lap_no, "lap": max(0, (self.tracker._completed or 1) - 1), "time_ms": lap.time_ms,
+        event = {"lap_no": lap.lap_no, "lap": max(0, (self.tracker._completed or 1) - 1 + (snap.lap_offset if snap is not None else 0)), "time_ms": lap.time_ms,
                  "valid": lap.valid, "offtracks": lap.offtracks, "reason": lap.reason, "outlap": lap.outlap,
                  "race_lap": self._race_lap(started) if self.grid_start else None,
                  "tips": analysis or {}, "trace": trace.to_dict() if trace is not None and lap.valid else None}

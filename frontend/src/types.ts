@@ -129,6 +129,7 @@ export type Scenario = {
   ghost?: boolean;
   voice?: boolean;
   grid_start?: boolean;
+  auto_start?: boolean;
 };
 export type QueueEntry = {
   id: string;
@@ -231,6 +232,8 @@ export type Run = {
   classification?: import("./coaching").ClassRow[];
   race_started?: boolean;
   standings?: Standing[];
+  /** Ostatni problem każdego stanowiska (nieudane polecenie z powodem). */
+  issues?: { station: string; step: string; status: string; error: string }[];
   participants: {
     id: string;
     status: string;

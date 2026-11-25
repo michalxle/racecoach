@@ -1,12 +1,17 @@
-"""Lokalny serwer nakładek agenta (tylko 127.0.0.1): strona nakładek, kiosk, stan sesji i mapa toru.
+"""Lokalny serwer agenta (tylko 127.0.0.1): nakładki, kiosk, ekran stanowiska, stan sesji i mapa toru.
 
 Okno nad grą, kiosk na monitorze stanowiska i ewentualny OBS czytają stan prosto od agenta,
 kilkadziesiąt razy na sekundę, bez pośrednictwa centrali.
+
+Ekran stanowiska (/stanowisko) to strona panelu RaceCoach pobierana z centrali. Jej zapytania o dane
+idą przez agenta, który dodaje token stanowiska – przeglądarka nie zna tokenu, a stanowisko widzi tylko
+to, na co centrala pozwala stanowiskom (przejazdy z tego stanowiska, wzorce, wspólna analiza).
 """
 from __future__ import annotations
 
 import json
 import logging
+import re
 import threading
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
@@ -17,11 +22,37 @@ FILES = {"/": "overlay.html", "/index.html": "overlay.html", "/overlay.html": "o
          "/overlay.css": "overlay.css", "/kiosk": "kiosk.html", "/kiosk.html": "kiosk.html"}
 TYPES = {".html": "text/html; charset=utf-8", ".js": "text/javascript; charset=utf-8", ".css": "text/css; charset=utf-8"}
 
+# Zapytania ekranu stanowiska → odpowiadające im ścieżki centrali (wyłącznie te; reszta 404).
+ATTEMPT = re.compile(r"^/api/attempts/([0-9a-f]{32}|seed-attempt-\d+)/(laps|analysis|incidents|coach|export)$")
+API_GET = {"/api/station/data": "/api/agent/station/data", "/api/review": "/api/agent/station/review",
+           "/api/overlay-layout": "/api/agent/station/overlay"}
+API_POST = {"/api/review": "/api/agent/station/review", "/api/overlay-layout": "/api/agent/station/overlay"}
+ASSET = re.compile(r"^/assets/[A-Za-z0-9._-]+\.(js|css|svg|png|woff2?)$")
+
+
+def central_path(method, path):
+    """Ścieżka centrali dla zapytania ekranu stanowiska albo None, gdy zapytanie nie jest dozwolone."""
+    if method == "GET":
+        match = ATTEMPT.match(path)
+        if match:
+            return f"/api/agent/station/attempts/{match.group(1)}/{match.group(2)}"
+        if path in ("/stanowisko", "/stanowisko/"):
+            return "/station.html"
+        if ASSET.match(path):
+            return path
+        return API_GET.get(path)
+    if method == "POST":
+        return API_POST.get(path)
+    return None
+
 
 class OverlayServer:
-    def __init__(self, state, reference, map_file, port=31399):
-        """state(), reference() → dict; map_file() → ścieżka map.png bieżącego toru albo None."""
+    def __init__(self, state, reference, map_file, port=31399, proxy=None):
+        """state(), reference() → dict; map_file() → ścieżka map.png bieżącego toru albo None;
+        proxy(method, path, query, body) → (status, bytes, content_type) – zapytanie do centrali z tokenem."""
         self.state, self.reference, self.map_file, self.port = state, reference, map_file, port
+        self.proxy = proxy
+        self.assets = {}
         self.httpd = None
 
     def start(self):
@@ -31,13 +62,35 @@ class OverlayServer:
             def log_message(self, *args):
                 pass
 
-            def send(self, code, body, kind):
+            def send(self, code, body, kind, cache=False):
                 self.send_response(code)
                 self.send_header("Content-Type", kind)
-                self.send_header("Cache-Control", "no-store")
+                self.send_header("Cache-Control", "max-age=86400, immutable" if cache else "no-store")
                 self.send_header("Content-Length", str(len(body)))
+                self.send_header("X-Content-Type-Options", "nosniff")
                 self.end_headers()
                 self.wfile.write(body)
+
+            def forward(self, method, path, body=None):
+                target = central_path(method, path)
+                if target is None or outer.proxy is None:
+                    return self.send(404, b"Nie znaleziono", "text/plain; charset=utf-8")
+                query = self.path.split("?", 1)[1] if "?" in self.path else ""
+                asset = target.startswith("/assets/")
+                if asset and target in outer.assets:
+                    return self.send(200, *outer.assets[target], cache=True)
+                status, content, kind = outer.proxy(method, target, query, body)
+                if asset and status == 200:
+                    outer.assets[target] = (content, kind)  # pliki z nazwą zawierającą skrót treści
+                return self.send(status, content, kind, cache=asset and status == 200)
+
+            def trusted(self):
+                # Inna strona otwarta w przeglądarce stanowiska nie może zmieniać danych przez agenta:
+                # wymagany nagłówek, którego przeglądarka nie wyśle bez zgody (CORS), i zgodne źródło.
+                if self.headers.get("X-RaceCoach") != "1":
+                    return False
+                origin = self.headers.get("Origin")
+                return origin in (None, f"http://127.0.0.1:{outer.port}", f"http://localhost:{outer.port}")
 
             def do_GET(self):
                 path = self.path.split("?", 1)[0]
@@ -53,7 +106,23 @@ class OverlayServer:
                         file = outer.map_file()
                         if file:
                             return self.send(200, Path(file).read_bytes(), "image/png")
-                    self.send(404, b"Nie znaleziono", "text/plain; charset=utf-8")
+                        return self.send(404, b"Nie znaleziono", "text/plain; charset=utf-8")
+                    return self.forward("GET", path)
+                except (BrokenPipeError, ConnectionResetError):
+                    pass
+                except Exception:
+                    log.exception("Błąd serwera nakładek")
+                    self.send(500, b"Blad", "text/plain")
+
+            def do_POST(self):
+                path = self.path.split("?", 1)[0]
+                try:
+                    if not self.trusted():
+                        return self.send(403, b"Niedozwolone", "text/plain; charset=utf-8")
+                    length = int(self.headers.get("Content-Length") or 0)
+                    if length > 200_000:
+                        return self.send(413, b"Za duze", "text/plain")
+                    return self.forward("POST", path, self.rfile.read(length) if length else b"{}")
                 except (BrokenPipeError, ConnectionResetError):
                     pass
                 except Exception:
@@ -67,7 +136,8 @@ class OverlayServer:
             return False
         self.httpd.daemon_threads = True
         threading.Thread(target=self.httpd.serve_forever, daemon=True, name="overlay-http").start()
-        log.info("Nakładki: http://127.0.0.1:%s/  · ekran stanowiska: http://127.0.0.1:%s/kiosk", self.port, self.port)
+        log.info("Ekran stanowiska: http://127.0.0.1:%s/stanowisko  · nakładki: http://127.0.0.1:%s/  · kiosk: /kiosk",
+                 self.port, self.port)
         return True
 
     def stop(self):

@@ -6,9 +6,10 @@ from __future__ import annotations
 
 import bisect
 import json
+import threading
 import time
 import zlib
-from collections import defaultdict, deque
+from collections import deque
 
 from fastapi import Depends, HTTPException, Query
 
@@ -25,44 +26,89 @@ HISTORY_S = 900  # ile sekund historii dystansu trzymać do liczenia różnic
 class RaceTracker:
     """Dystans wyścigu każdego uczestnika w czasie (z sygnału życia, ok. 1 raz/s) → pozycje i różnice.
 
+    Dystans liczy się od pierwszego przejazdu przez linię po sygnale startu, osobno dla każdego
+    kierowcy: w wyścigu wirtualnym kierowca jest w chwili sygnału w środku okrążenia (rozgrzewki),
+    a na serwerze stoi na polu startowym za linią. Okrążenia rozgrzewki się nie liczą.
     Różnica do lidera = ile sekund wcześniej lider był w miejscu, w którym kierowca jest teraz.
+    Dostęp z wielu wątków (sygnały życia stanowisk i lista sesji w panelu) chroni blokada.
     """
 
+    STALE_S = 3600
+
     def __init__(self):
-        self.history = defaultdict(lambda: deque(maxlen=HISTORY_S * 2))
+        self.lock = threading.Lock()
+        self.riders = {}
 
-    def record(self, attempt_id, distance, now=None):
+    def record(self, attempt_id, lap, progress, now=None):
+        """Kolejny odczyt pozycji na torze (lap – licznik gry, progress 0..1).
+
+        Dystans narasta o przyrost pozycji (przewinięcie przez linię = +1), więc nie zależy od licznika
+        okrążeń gry ani od okrążeń rozgrzewki. Skok, którego auto nie mogło przejechać w sekundę
+        (teleport na pola startowe, nowa sesja, powrót do boksu), zeruje kierowcę do następnej linii.
+        """
         now = time.time() if now is None else now
-        points = self.history[attempt_id]
-        if points and distance + 0.5 < points[-1][1]:
-            points.clear()  # restart sesji w grze – nowy przebieg
-        points.append((now, distance))
+        progress = min(1.0, max(0.0, float(progress)))
+        with self.lock:
+            rider = self.riders.get(attempt_id)
+            if rider is None:
+                rider = self.riders[attempt_id] = {"progress": progress, "distance": None, "seen": now,
+                                                   "history": deque(maxlen=HISTORY_S * 2)}
+            else:
+                previous = rider["progress"]
+                wrapped = previous > .9 and progress < .1
+                delta = progress - previous + (1 if wrapped else 0)
+                # Najszybsze auto przejeżdża kilka procent okrążenia na sekundę; przy przerwie w sygnale
+                # (np. chwilowy brak sieci) limit rośnie z czasem.
+                limit = .2 * max(1.0, now - rider["seen"])
+                if not wrapped and (delta < -.05 or delta > limit):
+                    rider["distance"] = None
+                    rider["history"].clear()
+                elif rider["distance"] is None:
+                    if wrapped:
+                        rider["distance"] = progress   # pierwszy przejazd przez linię po sygnale
+                else:
+                    rider["distance"] += delta
+                rider["progress"], rider["seen"] = progress, now
+            if rider["distance"] is not None:
+                history = rider["history"]
+                # Historia rośnie monotonicznie (cofnięcie o kilka metrów nie psuje wyszukiwania).
+                history.append((now, max(rider["distance"], history[-1][1] if history else 0.0)))
+            # Uczestnicy dawno zakończonych sesji nie zostają w pamięci.
+            for key in [k for k, r in self.riders.items() if now - r["seen"] > self.STALE_S]:
+                del self.riders[key]
 
-    def time_at(self, attempt_id, distance):
-        """Chwila, w której uczestnik osiągnął dany dystans (interpolacja), albo None."""
-        points = self.history.get(attempt_id)
-        if not points or points[-1][1] < distance:
+    def _time_at(self, history, distance):
+        if not history or history[-1][1] < distance:
             return None
-        distances = [d for _, d in points]
+        distances = [d for _, d in history]
         i = bisect.bisect_left(distances, distance)
         if i == 0:
-            return points[0][0]
-        (t0, d0), (t1, d1) = points[i - 1], points[i]
+            return history[0][0]
+        (t0, d0), (t1, d1) = history[i - 1], history[i]
         return t0 if d1 == d0 else t0 + (t1 - t0) * (distance - d0) / (d1 - d0)
+
+    def time_at(self, attempt_id, distance):
+        """Chwila, w której uczestnik osiągnął dany dystans wyścigu (interpolacja), albo None."""
+        with self.lock:
+            rider = self.riders.get(attempt_id)
+            return self._time_at(list(rider["history"]) if rider else [], distance)
 
     def standings(self, entries):
         """entries: [{attempt_id, name, ...}] → posortowane z position, distance, gap_s."""
+        with self.lock:
+            snapshot = {e["attempt_id"]: list(self.riders[e["attempt_id"]]["history"]) if e["attempt_id"] in self.riders else []
+                        for e in entries}
         rows = []
         for entry in entries:
-            points = self.history.get(entry["attempt_id"])
-            rows.append({**entry, "distance": points[-1][1] if points else 0.0, "seen": points[-1][0] if points else None})
+            history = snapshot[entry["attempt_id"]]
+            rows.append({**entry, "distance": history[-1][1] if history else 0.0, "seen": history[-1][0] if history else None})
         rows.sort(key=lambda r: -r["distance"])
         leader = rows[0] if rows else None
         for position, row in enumerate(rows, 1):
             row["position"] = position
             row["gap_s"] = None
             if leader and row is not leader and row["seen"]:
-                passed = self.time_at(leader["attempt_id"], row["distance"])
+                passed = self._time_at(snapshot[leader["attempt_id"]], row["distance"])
                 if passed is not None:
                     row["gap_s"] = round(max(0.0, row["seen"] - passed), 1)
             row["distance"] = round(row["distance"], 3)
@@ -74,14 +120,14 @@ def race_started(scenario):
 
 
 def record_race_progress(app, db, station_id, telemetry):
-    """Wywoływane z sygnału życia stanowiska: zapis dystansu dla trwającego wyścigu."""
+    """Wywoływane z sygnału życia stanowiska: zapis pozycji dla trwającego wyścigu."""
     if not telemetry or telemetry.get("progress") is None:
         return
     row = db.one("SELECT a.id,r.scenario FROM attempts a JOIN runs r ON r.id=a.run_id WHERE a.station_id=? AND a.status='running' "
                  "AND json_extract(r.scenario,'$.race_laps') IS NOT NULL ORDER BY a.created DESC LIMIT 1", (station_id,))
     if not row or not race_started(json.loads(row["scenario"])):
         return
-    app.state.race_tracker.record(row["id"], float(telemetry.get("lap", 0)) + float(telemetry["progress"]))
+    app.state.race_tracker.record(row["id"], telemetry.get("lap", 0) or 0, telemetry["progress"])
 
 
 def live_standings(app, db, run_id):
@@ -143,6 +189,19 @@ def replay(db, run_id, hz=2.0):
             incidents.append({**inc, "name": track["name"], "at": round(offsets[track["attempt_id"]] + inc["t"] - origin, 1)})
     duration = max(t["points"][-1][0] for t in tracks)
     return {"duration": duration, "tracks": tracks, "incidents": incidents}
+
+
+def current_version(db, exercise_id):
+    """Aktualna wersja scenariusza z kolejki: po edycji z nową rewizją kolejka jedzie nową wersją."""
+    exercise = require_row(db, "exercises", exercise_id)
+    seen = set()
+    while exercise["archived"] and exercise["successor_id"] and exercise["id"] not in seen:
+        seen.add(exercise["id"])
+        exercise = require_row(db, "exercises", exercise["successor_id"])
+    if exercise["archived"]:
+        raise HTTPException(409, f"Scenariusz „{exercise['title']}” z kolejki jest w archiwum; usuń wpis z kolejki "
+                                 "albo przywróć scenariusz")
+    return exercise
 
 
 def nearest_rival(db, attempt, x, z, radius=25.0):
@@ -225,9 +284,10 @@ def register_extras(app, db):
         if not queue:
             raise HTTPException(409, "Kolejka stanowiska jest pusta")
         entry = queue[0]
-        body = RunCreate(exercise_id=entry["exercise_id"], mode="individual",
+        exercise = current_version(db, entry["exercise_id"])
+        body = RunCreate(exercise_id=exercise["id"], mode="individual",
                          participants=[{"trainee_id": entry["trainee_id"], "station_id": station_id}])
-        result = app.state.prepare_run(body, require_row(db, "exercises", entry["exercise_id"]), actor, auto_start=True)
+        result = app.state.prepare_run(body, exercise, actor, auto_start=True)
         with db.transaction() as c:
             c.execute("DELETE FROM station_queue WHERE id=?", (entry["id"],))
             db.audit(actor["id"], "queue.next", station_id, {"run_id": result["id"], "trainee_id": entry["trainee_id"]}, c)
@@ -266,6 +326,8 @@ def register_extras(app, db):
         from .training import can_read_attempt
         can_read_attempt(db, attempt_id, current, whole=True)
         return db.all("SELECT kind,lap_no,progress,x,z,speed,other,t FROM incidents WHERE attempt_id=? ORDER BY t", (attempt_id,))
+
+    app.state.attempt_handlers = {**getattr(app.state, "attempt_handlers", {}), "incidents": attempt_incidents}
 
     # ------------------------------------------------------------ powtórka
     @app.get("/api/runs/{run_id}/replay")

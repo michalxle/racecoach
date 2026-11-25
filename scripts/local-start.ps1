@@ -59,6 +59,19 @@ if (-not $NoAgent -and -not $NoOverlayWindow) {
     }
 }
 
+# Naturalny głos komunikatów (neuronowy Microsoft Zofia/Marek) – bez niego agent użyje syntezatora Windows.
+if (-not $NoAgent) {
+    $ErrorActionPreference = "Continue"
+    & $Python -c "import edge_tts" 2>$null
+    $hasVoice = $LASTEXITCODE -eq 0
+    $ErrorActionPreference = "Stop"
+    if (-not $hasVoice) {
+        Write-Step "Instalacja naturalnego głosu komunikatów (edge-tts, jednorazowo)"
+        & $Python -m pip install --disable-pip-version-check -q "edge-tts>=7,<8"
+        if ($LASTEXITCODE -ne 0) { Write-Warn "Nie udało się zainstalować edge-tts - komunikaty przeczyta syntezator Windows." }
+    }
+}
+
 $config = Read-LocalConfig
 $baseUrl = "http://127.0.0.1:$Port"
 if ($Lan) { $bind = "0.0.0.0" } else { $bind = "127.0.0.1" }

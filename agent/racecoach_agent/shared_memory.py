@@ -84,6 +84,19 @@ class NamedMapping:
 
 
 class ACReader:
+    """Odczyt próbek telemetrii z pamięci AC.
+
+    Czas próbek (``t``) i numer okrążenia (``lap``) rosną przez całą próbę. Gdy gra zaczyna nową
+    sesję (serwer przechodzi z rozgrzewki do wyścigu, zapętla trening po upływie czasu, kończy wyścig),
+    licznik okrążeń i czas okrążenia w AC wracają do zera – wtedy zaczyna się nowy odcinek nagrania:
+    czas liczy się dalej od ostatniej próbki, a okrążenia mają kolejne numery. ``segment`` rośnie
+    przy każdym takim przejściu (trener na stanowisku zaczyna wtedy liczyć okrążenia od nowa).
+    """
+
+    # Ile kolejnych pakietów z cofniętym czasem okrążenia czekać na zwiększenie licznika okrążeń,
+    # zanim uznamy, że to nowa sesja w grze (na linii mety AC zeruje czas klatkę wcześniej niż licznik).
+    BOUNDARY_PACKETS = 150
+
     def __init__(self):
         self.maps = []
         self.last_packet = None
@@ -93,6 +106,11 @@ class ACReader:
         self.physics = self.graphics = None
         self.last_current_ms = None
         self.boundary_skips = 0
+        self.segment = 0          # numer odcinka (sesji w grze) w tej próbie
+        self.lap_offset = 0       # dodawany do licznika okrążeń AC w kolejnych odcinkach
+        self.session_type = None
+        self.time_left = None
+        self.last_t = None
 
     def connect(self):
         if self.maps:
@@ -112,6 +130,27 @@ class ACReader:
                 "simulated": False, "assists": {"stability": static.stability, "auto_clutch": static.auto_clutch},
                 "spline_length": static.spline_length}
 
+    def _new_session(self, graphics):
+        """Czy gra zaczęła nową sesję (inny typ sesji, licznik okrążeń w dół, zegar sesji w górę)."""
+        if self.lap is None:
+            return False
+        if self.session_type is not None and graphics.session != self.session_type:
+            return True
+        if graphics.laps < self.lap:
+            return True
+        # Zegar treningu/kwalifikacji odlicza w dół; skok o ponad 5 s w górę = nowa sesja tego samego typu
+        # (zapętlony trening na serwerze). W wyścigu zegar nie jest miarodajny (czas oczekiwania na starcie).
+        return graphics.session in (0, 1) and self.time_left is not None and graphics.time_left - self.time_left > 5000
+
+    def _start_segment(self, graphics):
+        # Kolejny odcinek zaczyna się chwilę po ostatniej próbce i od następnego numeru okrążenia.
+        start = (self.last_t if self.last_t is not None else self.completed_time) + 0.05
+        self.completed_time = start
+        self.lap_offset = (self.lap if self.lap is not None else 0) + self.lap_offset + 1 - graphics.laps
+        self.segment += 1
+        self.boundary_skips = 0
+        self.last_current_ms = None
+
     def read(self):
         self.connect()
         physics, graphics = self.maps[0].read(), self.maps[1].read()
@@ -120,27 +159,35 @@ class ACReader:
             return None, "paused" if graphics.status == 3 else "idle"
         if physics.packet_id == self.last_packet:
             return None, "live"
-        if self.lap is not None and graphics.laps < self.lap:
-            raise RuntimeError("Gra zresetowała okrążenie; rozpocznij nową próbę")
-        if self.lap is not None and graphics.laps == self.lap and self.last_current_ms is not None \
+        if self._new_session(graphics):
+            self._start_segment(graphics)
+        elif self.lap is not None and graphics.laps == self.lap and self.last_current_ms is not None \
                 and graphics.current_ms < self.last_current_ms:
             # Na linii mety AC zeruje czas okrążenia klatkę wcześniej, niż zwiększa licznik okrążeń.
             # Taka klatka dałaby próbkę z cofniętym czasem, więc czekamy na zmianę numeru okrążenia.
+            # Gdy licznik się nie zmienia, to nowa sesja w grze bez ukończonego okrążenia.
             self.boundary_skips += 1
-            if self.boundary_skips > 200:
-                raise RuntimeError("Czas okrążenia cofnął się bez zmiany numeru okrążenia; próba wymaga nowego nagrania")
-            self.last_packet = physics.packet_id
-            return None, "live"
-        self.boundary_skips = 0
-        if self.lap is not None and graphics.laps > self.lap:
-            if graphics.laps != self.lap + 1 or graphics.last_ms <= 0:
-                raise RuntimeError("Utracono granicę okrążenia; próba wymaga nowego nagrania")
-            self.completed_time += graphics.last_ms / 1000
+            if self.boundary_skips <= self.BOUNDARY_PACKETS:
+                self.last_packet = physics.packet_id
+                return None, "live"
+            self._start_segment(graphics)
+        else:
+            self.boundary_skips = 0
+            if self.lap is not None and graphics.laps > self.lap:
+                if graphics.laps != self.lap + 1 or graphics.last_ms <= 0:
+                    raise RuntimeError("Utracono granicę okrążenia; próba wymaga nowego nagrania")
+                self.completed_time += graphics.last_ms / 1000
         self.lap = graphics.laps
+        self.session_type = graphics.session
+        self.time_left = graphics.time_left
         self.last_current_ms = graphics.current_ms
         self.last_packet = physics.packet_id
-        sample = {"seq": self.seq, "t": self.completed_time + graphics.current_ms / 1000,
-                  "lap": graphics.laps, "progress": min(1, max(0, graphics.progress)),
+        t = self.completed_time + graphics.current_ms / 1000
+        if self.last_t is not None and t < self.last_t:
+            t = self.last_t  # ostatnia linia obrony: czas próbek nigdy się nie cofa
+        self.last_t = t
+        sample = {"seq": self.seq, "t": t,
+                  "lap": graphics.laps + self.lap_offset, "progress": min(1, max(0, graphics.progress)),
                   "x": graphics.coordinates[0], "y": graphics.coordinates[1], "z": graphics.coordinates[2],
                   "speed": max(0, physics.speed), "throttle": min(1, max(0, physics.gas)), "brake": min(1, max(0, physics.brake)),
                   "steer": physics.steer, "gear": physics.gear - 1, "rpm": max(0, physics.rpm),

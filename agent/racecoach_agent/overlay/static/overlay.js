@@ -10,7 +10,9 @@ const $ = (s) => document.querySelector(s);
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const params = new URLSearchParams(location.search);
 const GAME = params.get('gra') === '1';           // okno nad grą: bez paska, bez tła, bez przeciągania
-const EDIT = CENTRAL && !GAME;                      // przeciąganie zapisuje układ w centrali
+// Edycja układu: w panelu centrali (/overlay/<stanowisko>) albo na ekranie stanowiska (/?edytuj=1 u agenta).
+const LOCAL_EDIT = !CENTRAL && !GAME && params.get('edytuj') === '1';
+const EDIT = (CENTRAL && !GAME) || LOCAL_EDIT;      // przeciąganie zapisuje układ w centrali
 
 const DEFAULTS = {
   'w-delta': { x: 0.5, y: 0.12, center: true },
@@ -75,10 +77,15 @@ function saveLayout() {
   saveTimer = setTimeout(() => {
     const pos = {};
     for (const w of document.querySelectorAll('.widget')) pos[w.id] = { x: w.offsetLeft / innerWidth, y: w.offsetTop / innerHeight };
-    fetch(`/api/stations/${encodeURIComponent(STATION)}/overlay`, {
-      method: 'POST', headers: { 'Content-Type': 'application/json' }, credentials: 'same-origin',
+    // Lokalnie agent przekazuje układ do centrali z tokenem stanowiska (nagłówek chroni przed innymi stronami).
+    const url = CENTRAL ? `/api/stations/${encodeURIComponent(STATION)}/overlay` : '/api/overlay-layout';
+    fetch(url, {
+      method: 'POST', headers: { 'Content-Type': 'application/json', 'X-RaceCoach': '1' }, credentials: 'same-origin',
       body: JSON.stringify({ pos, off: settings.off }),
-    }).then((r) => r.json()).then((l) => { layoutId = l.id; }).catch(() => {});
+    }).then((r) => (r.ok ? r.json() : Promise.reject(r))).then((l) => {
+      layoutId = l.id;
+      $('#bar-hint').textContent = 'zapisano – układ trafia do gry przy następnej jeździe i od razu w aplikacjach RaceCoach';
+    }).catch(() => { $('#bar-hint').textContent = 'nie zapisano – brak połączenia z centralą'; });
   }, 400);
 }
 function placeAll() {
@@ -94,8 +101,9 @@ function place(w) {
   w.style.top = `${Math.max(0, Math.min(y, innerHeight - wh))}px`;
 }
 function buildToolbar() {
-  $('#bar-title').textContent = CENTRAL ? 'Nakładki – układ dla stanowiska' : 'Nakładki – podgląd stanowiska';
-  if (!EDIT) $('#bar-hint').textContent = 'układ ustawia się w panelu centrali (Stanowiska → Nakładki) · klawisz H ukrywa pasek';
+  $('#bar-title').textContent = CENTRAL ? 'Nakładki – układ dla stanowiska'
+    : LOCAL_EDIT ? 'Nakładki – ułóż okienka pod siebie' : 'Nakładki – podgląd stanowiska';
+  if (!EDIT) $('#bar-hint').textContent = 'układ ustawisz na ekranie stanowiska (/stanowisko → Nakładki) albo w panelu centrali · klawisz H ukrywa pasek';
   $('#toggles').innerHTML = [...document.querySelectorAll('.widget')].map((w) =>
     `<label class="tgl"><input type="checkbox" data-w="${w.id}" ${settings.off[w.id] ? '' : 'checked'} ${EDIT ? '' : 'disabled'}> ${esc(w.dataset.name)}</label>`).join('');
   $('#toggles').addEventListener('change', (e) => {
@@ -122,7 +130,11 @@ function buildToolbar() {
   };
   let timer = null;
   const bar = $('#bar');
-  const show = () => { bar.classList.remove('hidden'); clearTimeout(timer); timer = setTimeout(() => bar.classList.add('hidden'), 4000); };
+  const show = () => {
+    bar.classList.remove('hidden');
+    clearTimeout(timer);
+    if (!LOCAL_EDIT) timer = setTimeout(() => bar.classList.add('hidden'), 4000);  // w edytorze pasek zostaje
+  };
   addEventListener('mousemove', show);
   addEventListener('keydown', (e) => { if (e.key === 'h' || e.key === 'H') bar.classList.toggle('hidden'); });
   show();
@@ -199,7 +211,10 @@ function renderStatic() {
   const session = st.session || {};
   const race = st.race;
   const lapNo = (lv.lap_no || 0) + 1;
-  $('#t-lap').textContent = !st.active ? 'BRAK SESJI' : race && race.laps ? `OKRĄŻENIE ${Math.min(lapNo, race.laps)}/${race.laps}` : `OKRĄŻENIE ${lapNo}`;
+  // W wyścigu liczą się tylko okrążenia wyścigu (bez wyjazdu z boksu i bez rozgrzewki przed sygnałem).
+  const raceLap = race && race.laps ? Math.min((race.count || 0) + 1, race.laps) : null;
+  $('#t-lap').textContent = !st.active ? 'BRAK SESJI' : race && race.waiting ? 'ROZGRZEWKA'
+    : raceLap ? `OKRĄŻENIE ${raceLap}/${race.laps}` : `OKRĄŻENIE ${lapNo}`;
   $('#t-pos').textContent = race && race.done ? 'META' : race ? 'WYŚCIG' : '';
   renderCountdown(race);
   $('#t-last').textContent = fmtMs(lv.last_ms);

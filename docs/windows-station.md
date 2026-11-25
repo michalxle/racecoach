@@ -31,6 +31,11 @@ Podaj rzeczywisty folder dokumentów użytkownika gry, również jeśli znajduje
 Uruchamiaj agenta po zalogowaniu tego samego użytkownika Windows, który uruchamia Steam i grę.
 Token nie jest argumentem procesu i nie trafia do logów programu.
 
+Opcjonalnie: `--voice zofia|marek|system` (głos komunikatów; naturalny głos wymaga
+`pip install -e "./agent[voice]"` i internetu) oraz `--screen` (otwiera ekran stanowiska
+`http://127.0.0.1:31399/stanowisko` – przejazdy, analiza, układ nakładek, wspólna analiza z instruktorem).
+`--game-dir` musi wskazywać folder z `content\cars` i `acs.exe` (np. biblioteka Steam na innym dysku).
+
 Agent raportuje katalog aut i layoutów. Uruchomienie wymaga potwierdzenia zawartości, a następnie
 tożsamości gry z pamięci współdzielonej: auto, tor i layout muszą odpowiadać scenariuszowi.
 Nie przejmuje już działającego `acs.exe`. Równoległy launcher należy zamknąć.

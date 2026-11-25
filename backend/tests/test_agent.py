@@ -44,8 +44,10 @@ def test_reader_ignores_repeated_packets_and_replay():
     g.status, g.laps, g.current_ms, g.last_ms = 2, 1, 100, 90000
     sample, _ = reader.read()
     assert sample["t"] == 90.1
-    p.packet_id, g.laps = 3, 0
-    with pytest.raises(RuntimeError): reader.read()
+    # Nowa sesja w grze (licznik okrążeń wraca do zera): nagranie trwa dalej jako kolejny odcinek.
+    p.packet_id, g.laps, g.current_ms = 3, 0, 50
+    sample, _ = reader.read()
+    assert reader.segment == 1 and sample["lap"] == 2 and sample["t"] >= 90.1
 
 
 def test_agent_outbox_and_command_recovery_survive_restart(tmp_path):

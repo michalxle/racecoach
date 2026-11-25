@@ -200,6 +200,14 @@ def register_coaching_routes(app, db):
                       (attempt_id, body.lap_no, body.lap, body.time_ms, int(body.valid), body.offtracks, body.reason,
                        dump(body.tips), dump(body.trace) if body.trace else None, time.time(), int(body.outlap),
                        None if body.race_lap is None else int(body.race_lap)))
+            if body.race_lap:
+                # Wyścig ruszył bez sygnału z panelu (serwer sam przeszedł do wyścigu): zapisujemy start,
+                # żeby panel pokazał pozycje i nie proponował już sygnału.
+                run = c.execute("SELECT id,scenario FROM runs WHERE id=?", (record["run_id"],)).fetchone()
+                scenario = json.loads(run["scenario"])
+                if scenario.get("grid_start") and not scenario.get("race_started_at"):
+                    scenario["race_started_at"] = time.time()
+                    c.execute("UPDATE runs SET scenario=? WHERE id=?", (dump(scenario), run["id"]))
         return {"ok": True}
 
     @app.get("/api/attempts/{attempt_id}/coach")
@@ -211,6 +219,8 @@ def register_coaching_routes(app, db):
             row["tips"] = json.loads(row["tips"])
             row["valid"] = bool(row["valid"])
         return rows
+
+    app.state.attempt_handlers = {**getattr(app.state, "attempt_handlers", {}), "coach": attempt_coach}
 
     @app.get("/api/runs/{run_id}/classification")
     def run_classification(run_id: str, actor=Depends(instructor)):

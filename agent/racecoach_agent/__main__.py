@@ -24,6 +24,9 @@ def main():
     parser.add_argument("--overlay-port", type=int, default=31399, help="port lokalnej strony nakładek (127.0.0.1)")
     parser.add_argument("--no-overlay-window", action="store_true", help="bez okna nakładek nad grą (zostają aplikacje w AC)")
     parser.add_argument("--kiosk", action="store_true", help="przy starcie sesji otwórz ekran kierowcy w Edge (tryb kiosk)")
+    parser.add_argument("--voice", choices=["zofia", "marek", "system"], default="zofia",
+                        help="głos komunikatów: neuronowy Zofia/Marek (internet, pakiet edge-tts) albo syntezator Windows")
+    parser.add_argument("--screen", action="store_true", help="po starcie otwórz ekran stanowiska w przeglądarce")
     args = parser.parse_args()
     if not 0 <= args.max_strength <= 100:
         parser.error("--max-strength musi należeć do zakresu 0–100")
@@ -31,6 +34,8 @@ def main():
     if parsed.scheme not in ("http", "https") or not parsed.hostname or parsed.username or parsed.password:
         parser.error("Podaj adres http(s) centrali bez danych logowania")
     logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(message)s")
+    # Każde zapytanie do centrali (kilka na sekundę) zasłaniałoby ważne komunikaty agenta.
+    logging.getLogger("httpx").setLevel(logging.WARNING)
     lock = socket.socket()
     try:
         lock.bind(("127.0.0.1", 31398))
@@ -46,7 +51,8 @@ def main():
     hardware = Hardware(args.hardware, args.ddcontrol, args.max_strength)
     store = AgentStore(Path(args.data) / "agent.sqlite3")
     agent = Agent(args.server, token, store, launcher, hardware, overlay_port=args.overlay_port,
-                  overlay_window=not args.no_overlay_window, kiosk=args.kiosk)
+                  overlay_window=not args.no_overlay_window, kiosk=args.kiosk, voice=args.voice, data_dir=args.data,
+                  open_screen=args.screen)
     try:
         agent.run()
     except KeyboardInterrupt:
