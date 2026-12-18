@@ -24,6 +24,7 @@ param(
     [switch]$KeepVideo,
     [switch]$OverlaySafe,
     [ValidateRange(0, 100)][int]$Duck = 25,
+    [ValidateSet("", "zofia", "marek", "ava", "andrew", "system")][string]$Voice = "",
     [switch]$Kiosk,
     [switch]$NoBrowser,
     [switch]$Reinstall
@@ -92,6 +93,8 @@ if ($Kiosk) { $agentArgs += "--kiosk" }
 if ($KeepVideo) { $agentArgs += "--keep-video" }
 if ($OverlaySafe) { $agentArgs += "--overlay-safe" }
 $agentArgs += @("--duck", "$Duck")
+if ($Voice) { Set-ConfigValue $config "voice" $Voice; Save-LocalConfig $config }
+if ($config.PSObject.Properties["voice"] -and $config.voice) { $agentArgs += @("--voice", $config.voice) }
 if ($config.PSObject.Properties["hardware"] -and $config.hardware -and $config.hardware -ne "off") {
     if (-not ($config.PSObject.Properties["ddcontrol"] -and $config.ddcontrol)) { Stop-WithError "Baza DD wymaga -DDControl ze ścieżką do wheel-control." }
     $strength = 25

@@ -271,8 +271,8 @@ def test_pit_message_and_voice():
     request = {"tyres": "H", "refuel": True, "repair": True, "note": "spokojnie"}
     assert lc.pit_message(request) == "ZJEDŹ DO BOKSU: opony H, tankowanie, naprawa · spokojnie"
     assert lc.pit_message({}) == "ZJEDŹ DO BOKSU"
-    assert voice.pit_phrase(request) == ("Zjedź do boksu na tym okrążeniu. Zmień opony na mieszankę H. Zatankuj. "
-                                         "Napraw auto. Spokojnie.")
+    assert voice.pit_phrase(request) == ("Zapraszamy do boksu na tym okrążeniu. W menu boksu wybierz opony H. "
+                                         "Zatankuj auto. Wybierz też naprawę. Spokojnie.")
     assert voice.assist_phrase("abs", "off", "applied") == "ABS wyłączony."
     assert voice.assist_phrase("tc", "up", "applied") == "Kontrola trakcji zwiększona."
     assert voice.assist_phrase("tc", "up", "limit") == ""
@@ -357,7 +357,7 @@ def test_agent_commands_and_read_loop(tmp_path):
     agent.execute(command("set_assist", assist="abs", action="off", request_id="r1"))
     assert agent.error is None
     agent.execute(command("pit_call", tyres="H", refuel=False, repair=False, note=""))
-    assert agent.coach.message["text"] == "ZJEDŹ DO BOKSU: opony H" and said[-1].startswith("Zjedź do boksu")
+    assert agent.coach.message["text"] == "ZJEDŹ DO BOKSU: opony H" and said[-1].startswith("Zapraszamy do boksu")
     # Polecenie dla innej próby jest odrzucane.
     agent.execute({**command("pit_cancel"), "payload": {"attempt_id": "other"}})
     assert "nieaktywnej" in agent.error
@@ -749,8 +749,8 @@ def test_pit_call_with_automatic_service():
 def test_auto_pit_voice_and_message():
     request = {"tyres": "H", "refuel": True, "auto": True}
     assert lc.pit_message(request) == "ZJEDŹ DO BOKSU I STAŃ: opony H, tankowanie – zrobi to agent"
-    assert voice.pit_phrase(request) == ("Zjedź do boksu na tym okrążeniu i zatrzymaj się na swoim stanowisku. "
-                                         "Opony zmienimy automatycznie na mieszankę H. Zatankujemy auto.")
+    assert voice.pit_phrase(request) == ("Zapraszamy do boksu na tym okrążeniu. Zatrzymaj się na swoim stanowisku, "
+                                         "resztą zajmiemy się my. Założymy opony H. Zatankujemy auto.")
     assert voice.PIT_SERVICE_PHRASE in voice.session_phrases()
 
 

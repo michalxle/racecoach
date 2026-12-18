@@ -50,21 +50,21 @@ def test_race_lap_counts_only_after_signal():
 def test_voice_phrase_is_short_friendly_instruction():
     # Teksty w dokładnie takim formacie, jaki tworzy trener (coach._explain).
     real = {
-        "Zakręt 3, strata 0,25 s – hamujesz ok. 12 m za wcześnie. Przesuń punkt hamowania bliżej zakrętu.": "W trzecim zakręcie możesz hamować trochę później.",
-        "Zakręt 2, strata 0,4 s – za późne hamowanie – w apeksie o 7 km/h wolniej. Zacznij hamować wcześniej.": "W drugim zakręcie zacznij hamować odrobinę wcześniej, wniesiesz więcej prędkości.",
-        "Zakręt 5, strata 0,3 s – w apeksie o 5 km/h wolniej niż na najlepszym okrążeniu. Puść hamulec wcześniej.": "W piątym zakręcie puść hamulec trochę wcześniej, przejedziesz go szybciej.",
-        "Zakręt 1, strata 0,2 s – pełny gaz ok. 15 m później. Otwieraj gaz wcześniej na wyjściu.": "Na wyjściu z pierwszego zakrętu możesz wcześniej wejść na gaz.",
-        "Zakręt 4, strata 0,2 s – na wyjściu brak pełnego gazu. Wyprostuj kierownicę i dodaj gazu.": "Na wyjściu z czwartego zakrętu wyprostuj koła i daj pełny gaz.",
-        "Zakręt 6, strata 0,2 s – tracisz na całej długości zakrętu – sprawdź tor jazdy i płynność.": "Szósty zakręt przejedź trochę płynniej.",
+        "Zakręt 3, strata 0,25 s – hamujesz ok. 12 m za wcześnie. Przesuń punkt hamowania bliżej zakrętu.": "W trzecim zakręcie spróbuj zahamować odrobinę później, tam jest jeszcze czas.",
+        "Zakręt 2, strata 0,4 s – za późne hamowanie – w apeksie o 7 km/h wolniej. Zacznij hamować wcześniej.": "W drugim zakręcie spróbuj zacząć hamować odrobinę wcześniej, wniesiesz więcej prędkości.",
+        "Zakręt 5, strata 0,3 s – w apeksie o 5 km/h wolniej niż na najlepszym okrążeniu. Puść hamulec wcześniej.": "W piątym zakręcie spróbuj puścić hamulec trochę wcześniej, przejedziesz go szybciej.",
+        "Zakręt 1, strata 0,2 s – pełny gaz ok. 15 m później. Otwieraj gaz wcześniej na wyjściu.": "Na wyjściu z pierwszego zakrętu spróbuj wcześniej wejść na gaz.",
+        "Zakręt 4, strata 0,2 s – na wyjściu brak pełnego gazu. Wyprostuj kierownicę i dodaj gazu.": "Na wyjściu z czwartego zakrętu wyprostuj koła i spokojnie daj pełny gaz.",
+        "Zakręt 6, strata 0,2 s – tracisz na całej długości zakrętu – sprawdź tor jazdy i płynność.": "Szósty zakręt spróbuj przejechać trochę płynniej.",
     }
     for text, phrase in real.items():
         assert short_tip({"corner": int(text.split()[1][:-1]), "text": text}) == phrase
     # Drugi wariant w kolejnym okrążeniu – trener nie powtarza w kółko tego samego zdania.
     first = next(iter(real))
     assert short_tip({"corner": 3, "text": first}, 1) != short_tip({"corner": 3, "text": first}, 0)
-    assert short_tip({"corner": 21, "text": first}) == "W zakręcie numer 21 możesz hamować trochę później."
+    assert short_tip({"corner": 21, "text": first}) == "W zakręcie numer 21 spróbuj zahamować odrobinę później, tam jest jeszcze czas."
     assert lap_phrase({"lap_no": 2, "lines": [{"corner": 1, "text": first}], "valid": True}) == \
-        "W pierwszym zakręcie możesz hamować trochę później."
+        "W pierwszym zakręcie spróbuj zahamować odrobinę później, tam jest jeszcze czas."
     assert lap_phrase({"lap_no": 2, "summary": "Lepiej niż wzorzec ćwiczenia o 0,312 s! …", "delta_ms": -312,
                        "vs": "wzorzec ćwiczenia", "lines": [], "valid": True}) == "Świetne okrążenie, szybciej od wzorca o trzy dziesiąte sekundy!"
     assert lap_phrase({"lap_no": 2, "summary": "Lepiej niż rekord osobisty o 0,04 s!", "delta_ms": -40,
@@ -131,7 +131,7 @@ def test_stale_and_replaced_voice_messages_are_skipped():
 
 def test_instructor_message_is_introduced():
     from racecoach_agent.voice import message_phrase
-    assert message_phrase("  Zjedź   do boksu ") == "Wiadomość od instruktora: Zjedź do boksu"
+    assert message_phrase("  Zjedź   do boksu ") == "Instruktor mówi: Zjedź do boksu"
 
 
 def test_without_polish_windows_voice_messages_are_skipped(monkeypatch):

@@ -34,8 +34,14 @@ from pathlib import Path
 
 log = logging.getLogger("racecoach.voice")
 
-VOICES = {"zofia": "pl-PL-ZofiaNeural", "marek": "pl-PL-MarekNeural"}
-RATE = "-4%"          # odrobinę wolniej niż domyślnie – wyraźniej przy hałasie i skupieniu na jeździe
+# Głosy neuronowe Microsoft (edge-tts): nazwa, tempo, ton. Wolniej i odrobinę niżej brzmi łagodniej
+# i jest wyraźniejsze przy hałasie silnika. Ava i Andrew to nowsze głosy wielojęzyczne (płynniejsza
+# intonacja, mówią po polsku z lekkim akcentem); Zofia i Marek – polskie.
+PRESETS = {"zofia": ("pl-PL-ZofiaNeural", "-12%", "-4Hz"),
+           "marek": ("pl-PL-MarekNeural", "-10%", "-3Hz"),
+           "ava": ("en-US-AvaMultilingualNeural", "-6%", "+0Hz"),
+           "andrew": ("en-US-AndrewMultilingualNeural", "-6%", "+0Hz")}
+VOICES = {name: preset[0] for name, preset in PRESETS.items()}
 NEURAL_RETRY_S = 300  # po awarii głosu neuronowego: ile sekund używać syntezatora Windows
 TIP_TTL_S = 8         # wskazówka po okrążeniu starsza niż tyle sekund nie jest już aktualna
 MESSAGE_TTL_S = 30    # wiadomość instruktora
@@ -108,17 +114,17 @@ def countdown_phrase(n):
 # Wskazówki trenera (coach._explain) → podpowiedź w trakcie jazdy. Dwa warianty każdej frazy,
 # na zmianę w kolejnych okrążeniach, żeby trener nie brzmiał jak automat.
 HINTS = [
-    (r"hamujesz\b.*za wcześnie", ("{Cin} możesz hamować trochę później.",
-                                  "{Cin} jest jeszcze zapas, hamuj odrobinę później.")),
-    (r"za późne hamowanie", ("{Cin} zacznij hamować odrobinę wcześniej, wniesiesz więcej prędkości.",
-                             "{Cin} hamuj chwilę wcześniej, łatwiej utrzymasz prędkość w zakręcie.")),
-    (r"w apeksie o \d+ km/h wolniej", ("{Cin} puść hamulec trochę wcześniej, przejedziesz go szybciej.",
-                                       "{Cin} spróbuj wcześniej zwolnić hamulec i wnieść więcej prędkości.")),
-    (r"pełny gaz ok\. \d+ m później", ("Na wyjściu z {of} możesz wcześniej wejść na gaz.",
-                                       "Na wyjściu z {of} gaz może przyjść trochę wcześniej.")),
-    (r"brak pełnego gazu", ("Na wyjściu z {of} wyprostuj koła i daj pełny gaz.",
+    (r"hamujesz\b.*za wcześnie", ("{Cin} spróbuj zahamować odrobinę później, tam jest jeszcze czas.",
+                                  "{Cin} masz jeszcze zapas, spokojnie hamuj odrobinę później.")),
+    (r"za późne hamowanie", ("{Cin} spróbuj zacząć hamować odrobinę wcześniej, wniesiesz więcej prędkości.",
+                             "{Cin} zahamuj chwilę wcześniej, łatwiej utrzymasz prędkość w zakręcie.")),
+    (r"w apeksie o \d+ km/h wolniej", ("{Cin} spróbuj puścić hamulec trochę wcześniej, przejedziesz go szybciej.",
+                                       "{Cin} wcześniej zwolnij hamulec i wnieś więcej prędkości.")),
+    (r"pełny gaz ok\. \d+ m później", ("Na wyjściu z {of} spróbuj wcześniej wejść na gaz.",
+                                       "Na wyjściu z {of} gaz może przyjść trochę wcześniej, śmiało.")),
+    (r"brak pełnego gazu", ("Na wyjściu z {of} wyprostuj koła i spokojnie daj pełny gaz.",
                             "Na wyjściu z {of} śmiało dodaj pełny gaz.")),
-    (r"tracisz na całej długości", ("{Name} przejedź trochę płynniej.",
+    (r"tracisz na całej długości", ("{Name} spróbuj przejechać trochę płynniej.",
                                     "{Name} – spokojniej i płynniej, czas przyjdzie sam.")),
 ]
 FIRST_LAP = "Pierwsze okrążenie zapisane. Od następnego podpowiem, gdzie szukać czasu."
@@ -182,19 +188,20 @@ def lap_phrase(tips):
 
 def message_phrase(text):
     text = " ".join(str(text).split())
-    return f"Wiadomość od instruktora: {text}" if text else ""
+    return f"Instruktor mówi: {text}" if text else ""
 
 
 # ------------------------------------------------------------------ ABS/TC i pit stop z panelu instruktora
 ASSIST_WORDS = {"abs": ("ABS", "wyłączony", "zwiększony", "zmniejszony"),
                 "tc": ("Kontrola trakcji", "wyłączona", "zwiększona", "zmniejszona")}
-PIT_REMIND_PHRASE = "Przypominam: zjedź do boksu na tym okrążeniu."
+PIT_REMIND_PHRASE = "Przypominam: na tym okrążeniu zjeżdżamy do boksu."
+MANUAL_PIT_PHRASE = "Zapraszamy do boksu na tym okrążeniu."
 PIT_DRIVE_THROUGH_PHRASE = "Nie było postoju w boksie. Przy następnym zjeździe zatrzymaj się na swoim stanowisku."
 PIT_STOPPED_PHRASE = "Jesteś w boksie. Wybierz w menu to, o co prosił instruktor."
-PIT_DONE_PHRASE = "Pit stop zrobiony. Spokojnie rozgrzej opony na wyjeździe."
+PIT_DONE_PHRASE = "Pit stop zrobiony. Na wyjeździe spokojnie rozgrzej opony."
 PIT_MISMATCH_PHRASE = "Uwaga: w aucie jest inna mieszanka opon, niż prosił instruktor."
-PIT_SERVICE_PHRASE = "Zostań w boksie. Zmieniamy opony, gra przeładuje się na chwilę."
-PIT_SERVICED_PHRASE = "Gotowe, nowe opony są założone. Możesz wyjeżdżać z boksu."
+PIT_SERVICE_PHRASE = "Świetnie, zostań w boksie. Resztą zajmiemy się my, gra na chwilę się przeładuje."
+PIT_SERVICED_PHRASE = "Gotowe, wszystko zrobione. Możesz spokojnie wyjeżdżać z boksu."
 
 
 def assist_phrase(assist, action, state):
@@ -208,24 +215,24 @@ def assist_phrase(assist, action, state):
 def pit_phrase(request):
     if request.get("auto"):
         # Obsługę robi agent: kursant tylko zjeżdża i staje, niczego nie wybiera.
-        parts = ["Zjedź do boksu na tym okrążeniu i zatrzymaj się na swoim stanowisku."]
+        parts = ["Zapraszamy do boksu na tym okrążeniu. Zatrzymaj się na swoim stanowisku, resztą zajmiemy się my."]
         if request.get("tyres"):
-            parts.append(f"Opony zmienimy automatycznie na mieszankę {request['tyres']}.")
+            parts.append(f"Założymy opony {request['tyres']}.")
         if request.get("refuel"):
             parts.append("Zatankujemy auto.")
         if request.get("repair"):
-            parts.append("Auto zostanie naprawione.")
+            parts.append("Naprawimy też auto.")
         note = " ".join(str(request.get("note") or "").split()).rstrip(".!")
         if note:
             parts.append(note[0].upper() + note[1:] + ".")
         return " ".join(parts)
-    parts = ["Zjedź do boksu na tym okrążeniu."]
+    parts = [MANUAL_PIT_PHRASE]
     if request.get("tyres"):
-        parts.append(f"Zmień opony na mieszankę {request['tyres']}.")
+        parts.append(f"W menu boksu wybierz opony {request['tyres']}.")
     if request.get("refuel"):
-        parts.append("Zatankuj.")
+        parts.append("Zatankuj auto.")
     if request.get("repair"):
-        parts.append("Napraw auto.")
+        parts.append("Wybierz też naprawę.")
     note = " ".join(str(request.get("note") or "").split())
     if note:
         note = note.rstrip(".!")
@@ -241,8 +248,7 @@ def session_phrases(corners=range(1, 9)):
     """Typowe frazy sesji – nagrywane z wyprzedzeniem, żeby w trakcie jazdy nie czekać na sieć."""
     phrases = [FIRST_LAP, *INVALID_LAP, START_PHRASE, FINISH_PHRASE, GO_PHRASE, PIT_REMIND_PHRASE,
                PIT_DRIVE_THROUGH_PHRASE, PIT_STOPPED_PHRASE, PIT_DONE_PHRASE, PIT_MISMATCH_PHRASE,
-               PIT_SERVICE_PHRASE, PIT_SERVICED_PHRASE,
-               "Zjedź do boksu na tym okrążeniu."]
+               PIT_SERVICE_PHRASE, PIT_SERVICED_PHRASE, MANUAL_PIT_PHRASE]
     phrases += [assist_phrase(a, action, "applied") for a in ASSIST_WORDS for action in ("off", "up", "down")]
     for n in corners:
         for _, templates in HINTS:
@@ -258,7 +264,8 @@ GO_PHRASE = "Start!"
 
 
 def cache_name(voice, text):
-    return hashlib.sha1(f"{voice}|{RATE}|{text}".encode("utf-8")).hexdigest()[:20] + ".mp3"
+    _, rate, pitch = PRESETS.get(voice, ("", "", ""))
+    return hashlib.sha1(f"{voice}|{rate}|{pitch}|{text}".encode("utf-8")).hexdigest()[:20] + ".mp3"
 
 
 class Speaker:
@@ -422,7 +429,8 @@ class Speaker:
         import edge_tts  # pakiet opcjonalny: pip install -e "./agent[voice]"
         self.cache.mkdir(parents=True, exist_ok=True)
         temporary = target.with_name(target.stem + f".{threading.get_ident()}.part")
-        edge_tts.Communicate(text, VOICES[self.voice], rate=RATE, connect_timeout=4, receive_timeout=10).save_sync(str(temporary))
+        name, rate, pitch = PRESETS[self.voice]
+        edge_tts.Communicate(text, name, rate=rate, pitch=pitch, connect_timeout=4, receive_timeout=10).save_sync(str(temporary))
         temporary.replace(target)
         self._trim_cache()
         return target

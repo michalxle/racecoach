@@ -126,6 +126,9 @@ czytane zawsze. Wskazówki po okrążeniu („Zakręt 3: hamuj później.”) to
 Wskazówki głosowe po okrążeniu” (domyślnie włączona). Głos neuronowy Microsoft (Zofia; `--voice marek`
 dla męskiego) wymaga internetu i pakietu `edge-tts` (instalowany przez `START-Stanowisko.bat`); nagrane
 frazy są zapamiętywane. Bez internetu agent czyta polskim głosem Windows (`--voice system` wymusza go).
+Do wyboru: `zofia` (domyślny, polski, spokojny), `marek` (polski, męski), `ava` i `andrew` (nowsze głosy
+wielojęzyczne – płynniejsza intonacja, lekki obcy akcent; `andrew` męski). Wybór na stanowisku
+(zapamiętywany): `START-Stanowisko.bat -Voice ava`. Próbki: `glos-probki` w folderze analizy.
 Gdy nie ma ani jednego, ani drugiego, karta stanowiska w panelu pokazuje ostrzeżenie „Głos: …”.
 Na czas komunikatu agent **ścisza samą grę** (proces `acs.exe` w mikserze Windows) do 25% i płynnie
 przywraca głośność po komunikacie – głos przebija się przez silnik, a inne programy się nie zmieniają.
@@ -181,6 +184,7 @@ Parametry dopisuje się po nazwie pliku w PowerShell/cmd, np. `.\START-Admin.bat
 | `-Hardware openffboard` / `ffbeast` `-DDControl "C:\sim_soft\wheel-control"` `-MaxStrength 25` | Zdalne profile bazy DD przez projekt `wheel-control` (zapamiętywane). Zamknij wtedy GUI DD Control/Configurator. Bez tego gra używa kierownicy normalnie. |
 | `-NoOverlayWindow` | Bez okna nakładek nad grą (i bez instalacji PySide6); zostają aplikacje RaceCoach w grze. |
 | `-Kiosk` | Przy starcie sesji otwiera ekran kierowcy w Edge na pełnym ekranie. |
+| `-Voice ava` | Głos komunikatów: `zofia` (domyślny), `marek`, `ava`, `andrew`, `system`. Zapamiętywany. |
 | `-Duck 25` | Głośność gry w % na czas komunikatu głosowego (domyślnie 25; `100` = bez ściszania). |
 | `-OverlaySafe` | Okno nakładek rysowane bez GPU – gdy nakładki migają na danej karcie graficznej. |
 | `-KeepVideo` | Nie zmieniaj trybu wyświetlania gry (domyślnie agent uruchamia AC w oknie bez ramki na cały ekran). |
