@@ -10,7 +10,7 @@ from pathlib import Path
 
 from . import car_settings as car
 from .csp_weather import CspWeather
-from .live_car import ControlsFile
+from .live_car import ControlsFile, SetupFile
 from .shared_memory import ACReader
 
 
@@ -36,6 +36,8 @@ class Launcher:
         # Klawisze ABS/TC dla sterowania z panelu instruktora (None = niedostępne, powód w controls_error).
         self.controls = ControlsFile(self.documents, self.data_dir)
         self.assist_keys, self.controls_error = None, ""
+        # Setup z nową mieszanką/paliwem przy automatycznej zmianie opon w boksie.
+        self.setup = SetupFile(self.documents, self.data_dir)
 
     def weather_presets(self):
         folder = self.game_dir / "content/weather"
@@ -87,7 +89,7 @@ class Launcher:
                 raise RuntimeError("Deszcz w sesji grupowej wymaga AssettoServer z CSP WeatherFX na komputerze centrali; nie zostanie uruchomiony jako suchy")
             if not self.weather.available():
                 raise RuntimeError("Deszcz wymaga Custom Shaders Patch z włączonym WeatherFX (folder extension w grze); nie zostanie uruchomiony jako suchy")
-        if self.backup.exists() or self.existed.exists() or self.weather.pending_restore() or self.assists.pending_restore() or self.controls.pending_restore():
+        if self.backup.exists() or self.existed.exists() or self.weather.pending_restore() or self.assists.pending_restore() or self.controls.pending_restore() or self.setup.pending_restore():
             raise RuntimeError("Pozostała kopia konfiguracji po poprzednim uruchomieniu. Uruchom agenta z --restore-config po zamknięciu gry")
         if scenario["mode"] == "multiplayer" and not scenario.get("connection"):
             raise RuntimeError("Brak konfiguracji serwera sesji grupowej")
@@ -208,6 +210,64 @@ class Launcher:
         finally:
             reader.close()
 
+    def relaunch(self, scenario, driver_name, setup_values, timeout=120, pause=.5):
+        """Przeładowanie gry w trakcie próby (zmiana opon w boksie): ten sam scenariusz i konfiguracja,
+        do tego setup z nową mieszanką/paliwem. Auto startuje w boksie (SPAWN_SET=PIT, w sieci – boks serwera).
+        Kopie race.ini, assists.ini, controls.ini i pogody zostają z pierwszego startu; restore() je przywraca."""
+        old = self.process
+        frozen = self._packet()
+        if old is not None and old.poll() is None:
+            old.terminate()
+            try:
+                old.wait(timeout=8)
+            except subprocess.TimeoutExpired:
+                old.kill()
+                old.wait(timeout=5)
+        path = self.setup.write(scenario["car"], setup_values)
+        config = self.make_config(scenario, driver_name)
+        config["CAR_0"].update(self.setup.race_keys(scenario["car"]))
+        race_file = self.documents / "cfg/race.ini"
+        temporary = race_file.with_suffix(".racecoach.tmp")
+        with temporary.open("w", encoding="utf-8") as f:
+            config.write(f, space_around_delimiters=False)
+        temporary.replace(race_file)
+        self.process = subprocess.Popen([str(self.game_dir / "acs.exe")], cwd=self.game_dir)
+        reader = ACReader()
+        try:
+            deadline = time.monotonic() + timeout
+            while time.monotonic() < deadline:
+                if self.cancel is not None and self.cancel.is_set():
+                    raise RuntimeError("Przeładowanie anulowane przy wyłączeniu agenta")
+                if self.process.poll() is not None:
+                    raise RuntimeError("Gra zakończyła się podczas przeładowania w boksie")
+                try:
+                    # Pamięć gry trwa po zamknięciu procesu (agent ma ją otwartą) – czekamy na nowe pakiety
+                    # i stan „jazda”, żeby nie odczytać starej mieszanki.
+                    actual = reader.identity()
+                    physics, graphics = reader.maps[0].read(), reader.maps[1].read()
+                    fresh = frozen is None or physics.packet_id != frozen
+                    if fresh and graphics.status == 2 and all(actual[k] == scenario[k] for k in ("track_id", "layout", "car")):
+                        state = reader.car_state()
+                        if state.get("tyre_compound"):
+                            return {**state, "setup": str(path)}
+                except OSError:
+                    pass
+                time.sleep(pause)
+            raise RuntimeError("Gra nie wczytała się ponownie w ciągu 2 minut")
+        finally:
+            reader.close()
+
+    def _packet(self):
+        """Numer pakietu fizyki w chwili przed przeładowaniem (None, gdy pamięci gry nie ma)."""
+        reader = ACReader()
+        try:
+            reader.connect()
+            return reader.maps[0].read().packet_id
+        except OSError:
+            return None
+        finally:
+            reader.close()
+
     def confirm_car(self, reader, settings, attempts=10, pause=.5):
         """Odczyt ustawień auta z gry; mieszanka opon pojawia się w pamięci chwilę po wczytaniu auta."""
         applied, result = {}, {"state": "unverified", "issues": [], "unchecked": []}
@@ -241,6 +301,7 @@ class Launcher:
         self.weather_active = False
         self.assists.restore()
         self.controls.restore()
+        self.setup.restore()
         self.assist_keys = None
         race_file = self.documents / "cfg/race.ini"
         if self.backup.exists():

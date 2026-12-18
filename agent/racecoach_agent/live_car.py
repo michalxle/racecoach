@@ -19,6 +19,7 @@ mieszankę z poleceniem instruktora.
 """
 from __future__ import annotations
 
+import json
 import os
 import re
 import shutil
@@ -219,6 +220,16 @@ class AssistController:
             self.results[assist] = {"state": "queued", "action": action, "id": request_id}
         return {"accepted": True, "assist": assist, "action": action}
 
+    def reapply(self):
+        """Po przeładowaniu gry auto wraca do swoich poziomów – przywracamy te ustawione przez instruktora."""
+        with self.lock:
+            for assist in ASSISTS:
+                target = self.expected[assist]
+                if target is None or any(q["assist"] == assist for q in self.queue):
+                    continue
+                self.queue.append({"assist": assist, "action": "to", "target": target, "id": "reapply", "queued": self.clock()})
+                self.results[assist] = {"state": "queued", "action": "to", "id": "reapply"}
+
     def release(self):
         """Puszcza wciśnięty klawisz (koniec sesji, wyłączenie agenta)."""
         with self.lock:
@@ -272,6 +283,8 @@ class AssistController:
                 return
             if op["action"] == "off" and value <= EPS:
                 return self._finish("applied")
+            if op["action"] == "to" and abs(value - op["target"]) <= EPS:
+                return self._finish("applied")
             if not self.focused():
                 self.waiting = "okno gry nieaktywne"
                 return
@@ -280,7 +293,8 @@ class AssistController:
                 return
             self.waiting = ""
             up, down = SECTIONS[assist]
-            op["key"] = self.keys[up if op["action"] == "up" else down]
+            rising = op["action"] == "up" or (op["action"] == "to" and value < op["target"])
+            op["key"] = self.keys[up if rising else down]
             op["ref"] = value
             try:
                 self.press(op["key"], True)
@@ -300,9 +314,14 @@ class AssistController:
                 if op["action"] == "off" and value > EPS and op["presses"] < MAX_PRESSES:
                     op["phase"] = "wait"
                     return
+                if op["action"] == "to" and abs(value - op["target"]) > EPS and op["presses"] < MAX_PRESSES:
+                    op["phase"] = "wait"
+                    return
                 return self._finish("applied")
             if now - op["t"] >= SETTLE_S:
                 op["misses"] += 1
+                if op["action"] == "to" and op["presses"]:
+                    return self._finish("limit", "Nie udało się wrócić do poziomu instruktora")
                 if op["action"] == "off" and op["presses"]:
                     # Zeszło, ile się dało, ale nie do zera: najniższy poziom auta nie jest „wyłączony”.
                     return self._finish("limit", "Najniższy poziom w tym aucie nie wyłącza asysty")
@@ -368,13 +387,16 @@ class PitCall:
         with self.lock:
             self.request = {"id": request.get("id"), "tyres": (request.get("tyres") or "").strip(),
                             "refuel": bool(request.get("refuel")), "repair": bool(request.get("repair")),
-                            "note": " ".join(str(request.get("note") or "").split())[:120]}
+                            "note": " ".join(str(request.get("note") or "").split())[:120],
+                            # auto: obsługę w boksie robi agent (przeładowanie gry), kursant nic nie wybiera.
+                            "auto": bool(request.get("auto")), "tyre_index": request.get("tyre_index"),
+                            "manual_reason": request.get("manual_reason") or ""}
             self.status, self.laps_at_call, self.reminders, self.result = "called", None, 0, None
             self._event("called")
 
     def cancel(self):
         with self.lock:
-            if self.status in ("none", "done", "cancelled"):
+            if self.status in ("none", "done", "cancelled", "failed", "service"):
                 return False
             self.status = "cancelled"
             self._event("cancelled")
@@ -398,9 +420,15 @@ class PitCall:
             # Wjazd i postój mogą przyjść w tym samym odczycie (np. po przerwie w odczytach).
             if self.status == "pitlane":
                 if speed_kmh < STOPPED_KMH:
-                    self.status = "stopped"
-                    self._event("stopped")
-                    notices.append("stopped")
+                    if self.request.get("auto"):
+                        # Agent przeładuje grę z nową mieszanką; etap kończy serviced() albo failed().
+                        self.status = "service"
+                        self._event("service")
+                        notices.append("service")
+                    else:
+                        self.status = "stopped"
+                        self._event("stopped")
+                        notices.append("stopped")
                 elif not in_pit_lane and not in_pit:
                     self.status, self.laps_at_call = "called", laps
                     self._event("drive_through")
@@ -415,6 +443,20 @@ class PitCall:
                     self._event("done", **self.result)
                     notices.append("done")
         return notices
+
+    def serviced(self, compound=""):
+        """Gra wczytana z nowymi ustawieniami; auto stoi w boksie – wyjazd zamknie pit stop."""
+        with self.lock:
+            if self.status != "service":
+                return
+            self.status = "stopped"
+            self._event("serviced", compound=compound)
+
+    def failed(self, reason):
+        with self.lock:
+            self.status = "failed"
+            self.result = {"tyres": "failed", "compound": "", "reason": reason}
+            self._event("failed", reason=reason)
 
     def _event(self, stage, **extra):
         self.updated = self.clock()
@@ -441,7 +483,10 @@ def pit_message(request):
         parts.append("tankowanie")
     if request.get("repair"):
         parts.append("naprawa")
-    text = "ZJEDŹ DO BOKSU" + (": " + ", ".join(parts) if parts else "")
+    if request.get("auto"):
+        text = "ZJEDŹ DO BOKSU I STAŃ" + (": " + ", ".join(parts) + " – zrobi to agent" if parts else "")
+    else:
+        text = "ZJEDŹ DO BOKSU" + (": " + ", ".join(parts) if parts else "")
     note = " ".join(str(request.get("note") or "").split())
     return f"{text} · {note}" if note else text
 
@@ -449,15 +494,143 @@ def pit_message(request):
 class LiveCar:
     """Stan auta w trakcie jazdy dla jednej próby: asysty, wezwanie do boksu i ostatni odczyt."""
 
-    def __init__(self, assists, pit=None):
+    def __init__(self, assists, pit=None, compounds=None, sender=None):
         self.assists, self.pit = assists, pit or PitCall()
         self.compound = ""
+        self.compounds = list(compounds or [])   # [{"index", "name", "short"}] – do automatycznej zmiany opon
+        self.sender = sender                     # KeySender: po przeładowaniu gry nowy proces
+        self.fuel = None
+        self.max_fuel = None
+
+    def set_pid(self, pid):
+        if self.sender is not None:
+            self.sender.pid = pid
 
     def take_events(self):
         return self.assists.take_events() + self.pit.take_events()
 
     def state(self):
-        return {"assists": self.assists.state(), "pit": self.pit.state(), "compound": self.compound}
+        return {"assists": self.assists.state(), "pit": self.pit.state(), "compound": self.compound,
+                "compounds": [{"short": c["short"], "name": c["name"]} for c in self.compounds]}
+
+
+# ------------------------------------------------------------------ automatyczna zmiana opon w boksie
+def _clean(value):
+    return (value or "").split(";", 1)[0].strip()
+
+
+def read_compounds(game_dir, car):
+    """Mieszanki z rozpakowanych danych auta (``data/tyres.ini``): indeks 0 = [FRONT], n = [FRONT_n].
+
+    Zaszyfrowanego ``data.acd`` agent nie odczytuje – dane auta można rozpakować w Content Managerze.
+    """
+    path = Path(game_dir) / "content/cars" / car / "data/tyres.ini"
+    if not path.is_file():
+        return []
+    text = path.read_text(encoding="utf-8", errors="replace")
+    result = []
+    for match in re.finditer(r"^\s*\[FRONT(?:_(\d+))?\]\s*$", text, re.M):
+        index = int(match.group(1) or 0)
+        section = "FRONT" + (f"_{index}" if match.group(1) else "")
+        name, short = _clean(ini_value(text, section, "NAME")), _clean(ini_value(text, section, "SHORT_NAME"))
+        if name or short:
+            result.append({"index": index, "name": name or short, "short": short or name})
+    return sorted(result, key=lambda c: c["index"])
+
+
+class CompoundCache:
+    """Mieszanki poznane z gry (indeks z setupu → nazwa odczytana po wczytaniu) – dla aut bez tyres.ini."""
+
+    def __init__(self, data_dir):
+        self.path = Path(data_dir) / "compounds.json"
+
+    def load(self):
+        try:
+            return json.loads(self.path.read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            return {}
+
+    def known(self, car):
+        entries = self.load().get(car) or {}
+        result = []
+        for index, name in entries.items():
+            short = (re.findall(r"\(([^)]+)\)", name) or [name])[-1]
+            result.append({"index": int(index), "name": name, "short": short})
+        return sorted(result, key=lambda c: c["index"])
+
+    def learn(self, car, index, reported):
+        if index is None or not reported:
+            return
+        data = self.load()
+        data.setdefault(car, {})[str(int(index))] = reported
+        self.path.parent.mkdir(parents=True, exist_ok=True)
+        self.path.write_text(json.dumps(data, ensure_ascii=False, indent=1), encoding="utf-8")
+
+
+def compounds_for(game_dir, data_dir, car):
+    found = read_compounds(game_dir, car)
+    if found:
+        return found
+    return CompoundCache(data_dir).known(car)
+
+
+def match_compound(compounds, requested):
+    """Indeks mieszanki po skrócie albo nazwie (np. „H”, „Hard”, „Hard (H)”) albo None."""
+    wanted = (requested or "").strip().lower()
+    if not wanted:
+        return None
+    for c in compounds:
+        if wanted in (c["short"].lower(), c["name"].lower()) or compound_matches(c["name"], wanted):
+            return c["index"]
+    return None
+
+
+class SetupFile:
+    """Setup RaceCoach dla zmiany w boksie: ``Documents/Assetto Corsa/setups/<auto>/generic/racecoach_pit.ini``.
+
+    Tylko wpisy, które zmieniamy (``[TYRES] VALUE`` = indeks mieszanki, ``[FUEL] VALUE`` = litry); plik
+    usuwany po sesji (albo przywracany, jeśli ktoś miał plik o tej nazwie).
+    """
+
+    NAME = "racecoach_pit.ini"
+
+    def __init__(self, documents, data_dir):
+        self.documents, self.data_dir = Path(documents), Path(data_dir)
+        self.marker = self.data_dir / "setup.written"
+        self.backup = self.data_dir / "setup.ini.backup"
+
+    def path(self, car):
+        return self.documents / "setups" / car / "generic" / self.NAME
+
+    def pending_restore(self):
+        return self.marker.exists()
+
+    def write(self, car, values):
+        path = self.path(car)
+        self.data_dir.mkdir(parents=True, exist_ok=True)
+        if not self.marker.exists():
+            if path.exists():
+                shutil.copy2(path, self.backup)
+            self.marker.write_text(str(path), encoding="utf-8")
+        path.parent.mkdir(parents=True, exist_ok=True)
+        text = "".join(f"[{section}]\nVALUE={int(round(value))}\n\n" for section, value in values.items())
+        path.write_text(text, encoding="utf-8")
+        return path
+
+    def race_keys(self, car):
+        """Wpisy [CAR_0] w race.ini jak w Content Managerze (SETUP + pełna ścieżka dla CSP)."""
+        return {"SETUP": f"generic/{self.NAME}", "_EXT_SETUP_FILENAME": str(self.path(car))}
+
+    def restore(self):
+        if not self.marker.exists():
+            return
+        path = Path(self.marker.read_text(encoding="utf-8").strip())
+        if self.backup.exists():
+            shutil.copy2(self.backup, path)
+            self.backup.unlink()
+        elif path.exists():
+            path.unlink()
+        self.marker.unlink()
 
 
 def locked_assists(settings):

@@ -150,6 +150,10 @@ def register_live_car(app, db):
         allowed = legal_tyres(db, run, scenario)
         if body.tyres and allowed and body.tyres.lower() not in {t.lower() for t in allowed}:
             raise HTTPException(422, f"Mieszanka {body.tyres} nie jest dozwolona na serwerze tej sesji (dozwolone: {', '.join(allowed)})")
+        # Mieszanki auta znane agentowi (data/tyres.ini albo poznane z gry): inna nazwa to pomyłka.
+        known = [c.get("short") for c in (state.get("car_live") or {}).get("compounds") or [] if c.get("short")]
+        if body.tyres and known and body.tyres.lower() not in {k.lower() for k in known}:
+            raise HTTPException(422, f"To auto nie ma mieszanki {body.tyres} (dostępne: {', '.join(known)})")
         request = {**body.model_dump(), "note": " ".join(body.note.split()), "id": uid()}
         with db.transaction() as c:
             command = enqueue(c, attempt["station_id"], "pit_call", {"run_id": run["id"], "attempt_id": attempt_id, **request},

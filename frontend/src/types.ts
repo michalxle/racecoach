@@ -111,19 +111,30 @@ export type AssistResult = {
   reason?: string;
 };
 export type PitState = {
-  status: "none" | "called" | "pitlane" | "stopped" | "done" | "cancelled";
+  status:
+    | "none"
+    | "called"
+    | "pitlane"
+    | "service"
+    | "stopped"
+    | "done"
+    | "failed"
+    | "cancelled";
   request: null | {
     tyres: string;
     refuel: boolean;
     repair: boolean;
     note: string;
+    auto?: boolean;
+    manual_reason?: string;
   };
   reminders: number;
-  result: null | { tyres: string; compound: string };
+  result: null | { tyres: string; compound: string; reason?: string };
 };
 export type CarLive = {
   simulated?: boolean;
   compound: string;
+  compounds?: { short: string; name: string }[];
   assists: {
     available: boolean;
     reason: string;

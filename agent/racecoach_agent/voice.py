@@ -193,6 +193,8 @@ PIT_DRIVE_THROUGH_PHRASE = "Nie było postoju w boksie. Przy następnym zjeździ
 PIT_STOPPED_PHRASE = "Jesteś w boksie. Wybierz w menu to, o co prosił instruktor."
 PIT_DONE_PHRASE = "Pit stop zrobiony. Spokojnie rozgrzej opony na wyjeździe."
 PIT_MISMATCH_PHRASE = "Uwaga: w aucie jest inna mieszanka opon, niż prosił instruktor."
+PIT_SERVICE_PHRASE = "Zostań w boksie. Zmieniamy opony, gra przeładuje się na chwilę."
+PIT_SERVICED_PHRASE = "Gotowe, nowe opony są założone. Możesz wyjeżdżać z boksu."
 
 
 def assist_phrase(assist, action, state):
@@ -204,6 +206,19 @@ def assist_phrase(assist, action, state):
 
 
 def pit_phrase(request):
+    if request.get("auto"):
+        # Obsługę robi agent: kursant tylko zjeżdża i staje, niczego nie wybiera.
+        parts = ["Zjedź do boksu na tym okrążeniu i zatrzymaj się na swoim stanowisku."]
+        if request.get("tyres"):
+            parts.append(f"Opony zmienimy automatycznie na mieszankę {request['tyres']}.")
+        if request.get("refuel"):
+            parts.append("Zatankujemy auto.")
+        if request.get("repair"):
+            parts.append("Auto zostanie naprawione.")
+        note = " ".join(str(request.get("note") or "").split()).rstrip(".!")
+        if note:
+            parts.append(note[0].upper() + note[1:] + ".")
+        return " ".join(parts)
     parts = ["Zjedź do boksu na tym okrążeniu."]
     if request.get("tyres"):
         parts.append(f"Zmień opony na mieszankę {request['tyres']}.")
@@ -226,6 +241,7 @@ def session_phrases(corners=range(1, 9)):
     """Typowe frazy sesji – nagrywane z wyprzedzeniem, żeby w trakcie jazdy nie czekać na sieć."""
     phrases = [FIRST_LAP, *INVALID_LAP, START_PHRASE, FINISH_PHRASE, GO_PHRASE, PIT_REMIND_PHRASE,
                PIT_DRIVE_THROUGH_PHRASE, PIT_STOPPED_PHRASE, PIT_DONE_PHRASE, PIT_MISMATCH_PHRASE,
+               PIT_SERVICE_PHRASE, PIT_SERVICED_PHRASE,
                "Zjedź do boksu na tym okrążeniu."]
     phrases += [assist_phrase(a, action, "applied") for a in ASSIST_WORDS for action in ("off", "up", "down")]
     for n in corners:

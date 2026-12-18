@@ -45,13 +45,19 @@ export function pitText(pit: PitState) {
     : "";
   switch (pit.status) {
     case "called":
-      return `Wezwany do boksu${what ? ` (${what})` : ""} – czeka na zjazd${
+      return `Wezwany do boksu${what ? ` (${what}${r?.auto ? " – zrobi agent" : " – wybierze kursant"})` : ""} – czeka na zjazd${
         pit.reminders ? ` · przypomnienia: ${pit.reminders}` : ""
       }`;
     case "pitlane":
       return "W alei serwisowej";
+    case "service":
+      return "Zmiana w boksie – gra przeładowuje się (kursant czeka)";
     case "stopped":
+      if (r?.auto)
+        return "Zmiana zrobiona – auto stoi w boksie, kursant może wyjeżdżać";
       return `Postój w boksie${what ? ` – ma wybrać: ${what}` : ""}`;
+    case "failed":
+      return `Zmiana w boksie nieudana: ${pit.result?.reason ?? "sprawdź stanowisko"}`;
     case "done": {
       const tyres = pit.result?.tyres;
       const read = pit.result?.compound ? ` (gra: ${pit.result.compound})` : "";
@@ -211,18 +217,32 @@ export function CarLiveControls({
           </button>
         )}
       </div>
+      {active && pit.request?.manual_reason && (
+        <p className="muted small">{pit.request.manual_reason}</p>
+      )}
       {form && !active && (
         <div className="pit-form">
           <label>
             Opony
-            <input
-              value={tyres}
-              maxLength={10}
-              placeholder="bez zmiany, np. H"
-              onChange={(e) =>
-                setTyres(e.target.value.replace(/[^A-Za-z0-9_+-]/g, ""))
-              }
-            />
+            {live.compounds?.length ? (
+              <select value={tyres} onChange={(e) => setTyres(e.target.value)}>
+                <option value="">bez zmiany mieszanki</option>
+                {live.compounds.map((c) => (
+                  <option key={c.short} value={c.short}>
+                    {c.name}
+                  </option>
+                ))}
+              </select>
+            ) : (
+              <input
+                value={tyres}
+                maxLength={10}
+                placeholder="bez zmiany, np. H"
+                onChange={(e) =>
+                  setTyres(e.target.value.replace(/[^A-Za-z0-9_+-]/g, ""))
+                }
+              />
+            )}
           </label>
           <label className="check-row">
             <input
@@ -254,8 +274,12 @@ export function CarLiveControls({
             Wezwij
           </button>
           <p className="muted small wide">
-            Kursant dostaje komunikat w grze i głosem. Opony, paliwo i naprawę
-            wybiera w menu pit stopu; po wyjeździe agent sprawdzi mieszankę.
+            Kursant dostaje komunikat w grze i głosem, zjeżdża i staje w boksie
+            – nic nie wybiera. Agent przeładowuje grę z nową mieszanką (ok.
+            30–60 s, auto zostaje w boksie; przy okazji nowy komplet opon i
+            naprawa), przywraca ABS/TC i sprawdza mieszankę.
+            {!live.compounds?.length &&
+              " Brak listy mieszanek tego auta na stanowisku – opony wybierze kursant w menu pit stopu (rozpakuj dane auta w Content Managerze)."}
           </p>
         </div>
       )}

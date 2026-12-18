@@ -563,7 +563,8 @@ def test_demo_simulates_assists_and_pit_stop(logged):
     demo_pit_progress(db, state, job)
     assert state["car_live"]["pit"]["status"] == "done" and state["car_live"]["compound"] == "H"
     stages = [r["stage"] for r in db.all("SELECT stage FROM car_events WHERE kind='pit' ORDER BY created")]
-    assert stages == ["called", "pitlane", "stopped", "done"]
+    assert stages == ["called", "pitlane", "service", "serviced", "done"]
+    assert state["car_live"]["pit"]["request"]["auto"] is True
     assert demo_command(db, state, job, {"kind": "pit_cancel"}, {"attempt_id": "seed-attempt-0"})["cancelled"] is False
 
 
@@ -575,3 +576,275 @@ def test_key_sender_structures_match_windows_abi():
     # INPUT w Windows: 28 B (32-bit) albo 40 B (64-bit); zły rozmiar = SendInput odrzuca każde naciśnięcie.
     assert ctypes.sizeof(sender.INPUT) == (40 if ctypes.sizeof(ctypes.c_void_p) == 8 else 28)
     assert isinstance(sender.focused(), bool)   # bez naciskania klawiszy
+
+
+
+# --- automatyczna zmiana opon w boksie -------------------------------------------------------------------
+
+TYRES_INI = """[HEADER]
+VERSION=10
+
+[FRONT]
+NAME=Semislicks ; komentarz
+SHORT_NAME=SM
+
+[REAR]
+NAME=Semislicks
+SHORT_NAME=SM
+
+[FRONT_1]
+NAME=Hard
+SHORT_NAME=H
+
+[REAR_1]
+NAME=Hard
+SHORT_NAME=H
+
+[FRONT_2]
+NAME=Medium
+SHORT_NAME=M
+"""
+
+
+def test_compounds_from_unpacked_tyres_ini_and_learned_cache(tmp_path):
+    game, data = tmp_path / "game", tmp_path / "data"
+    assert lc.read_compounds(game, "car_x") == []
+    cache = lc.CompoundCache(data)
+    cache.learn("car_x", 1, "Hard (H)")
+    cache.learn("car_x", 0, "")          # pusty odczyt nic nie zapisuje
+    assert lc.compounds_for(game, data, "car_x") == [{"index": 1, "name": "Hard (H)", "short": "H"}]
+    folder = game / "content/cars/car_x/data"
+    folder.mkdir(parents=True)
+    (folder / "tyres.ini").write_text(TYRES_INI, encoding="utf-8")
+    compounds = lc.compounds_for(game, data, "car_x")
+    assert compounds == [{"index": 0, "name": "Semislicks", "short": "SM"}, {"index": 1, "name": "Hard", "short": "H"},
+                         {"index": 2, "name": "Medium", "short": "M"}]
+    assert lc.match_compound(compounds, "h") == 1 and lc.match_compound(compounds, "Medium") == 2
+    assert lc.match_compound(compounds, "S") is None and lc.match_compound(compounds, "") is None
+    assert lc.match_compound([{"index": 3, "name": "Soft (S)", "short": "Soft (S)"}], "S") == 3
+
+
+def test_setup_file_written_and_restored(tmp_path):
+    documents, data = tmp_path / "docs", tmp_path / "data"
+    setup = lc.SetupFile(documents, data)
+    path = setup.path("car_x")
+    path.parent.mkdir(parents=True)
+    path.write_text("[TYRES]\nVALUE=0\n", encoding="utf-8")   # plik o tej nazwie już był
+    setup.write("car_x", {"TYRES": 2, "FUEL": 31.6})
+    assert path.read_text(encoding="utf-8") == "[TYRES]\nVALUE=2\n\n[FUEL]\nVALUE=32\n\n"
+    assert setup.race_keys("car_x") == {"SETUP": "generic/racecoach_pit.ini", "_EXT_SETUP_FILENAME": str(path)}
+    setup.write("car_x", {"TYRES": 1})       # druga zmiana w tej samej sesji: kopia oryginału zostaje
+    assert setup.pending_restore()
+    setup.restore()
+    assert path.read_text(encoding="utf-8") == "[TYRES]\nVALUE=0\n" and not setup.pending_restore()
+    setup.write("car_y", {"TYRES": 1})
+    setup.restore()
+    assert not setup.path("car_y").exists()
+
+
+class FakeMemory:
+    """Pamięć gry: po przeładowaniu nowe pakiety, stan „jazda” i mieszanka z setupu."""
+
+    def __init__(self, compound):
+        self.packet, self.status, self.compound = 500, 2, compound
+        self.maps = [SimpleNamespace(read=lambda: SimpleNamespace(packet_id=self.packet)),
+                     SimpleNamespace(read=lambda: SimpleNamespace(status=self.status))]
+
+    def reader(self):
+        memory = self
+
+        class Reader:
+            maps = memory.maps
+
+            def connect(self):
+                pass
+
+            def identity(self):
+                return {"track_id": "monza", "layout": "", "car": "car_x"}
+
+            def car_state(self):
+                return {"tyre_compound": memory.compound}
+
+            def close(self):
+                pass
+        return Reader()
+
+
+def test_launcher_relaunch_writes_setup_and_waits_for_fresh_game(tmp_path, monkeypatch):
+    from racecoach_agent import launcher as launcher_module
+    documents = tmp_path / "docs"
+    (documents / "cfg").mkdir(parents=True)
+    (tmp_path / "game").mkdir()
+    memory = FakeMemory("Semislicks (SM)")
+    monkeypatch.setattr(launcher_module, "ACReader", memory.reader)
+    started = []
+
+    class Process:
+        pid = 4321
+
+        def __init__(self, *args, **kw):
+            started.append(args)
+            # Stara pamięć jeszcze przez chwilę, potem gra wczytana z setupem.
+            memory.status, memory.compound = 0, "Semislicks (SM)"
+
+        def poll(self):
+            return None
+
+    monkeypatch.setattr(launcher_module.subprocess, "Popen", Process)
+    launcher = launcher_module.Launcher(tmp_path / "game", documents, tmp_path / "data")
+    scenario = {"track_id": "monza", "layout": "", "car": "car_x", "duration": 15, "mode": "individual",
+                "conditions": {"weather": "3_clear", "air_temp": 22, "road_temp": 29, "grip": 1, "time": "13:00"}}
+    ticks = []
+
+    def sleep(_):
+        ticks.append(1)
+        if len(ticks) == 2:
+            memory.packet, memory.status, memory.compound = 7, 2, "Hard (H)"
+    monkeypatch.setattr(launcher_module.time, "sleep", sleep)
+    state = launcher.relaunch(scenario, "Anna", {"TYRES": 1, "FUEL": 20}, pause=0)
+    assert state["tyre_compound"] == "Hard (H)" and len(started) == 1 and launcher.process.pid == 4321
+    race = (documents / "cfg/race.ini").read_text(encoding="utf-8")
+    assert "SETUP=generic/racecoach_pit.ini" in race and "_EXT_SETUP_FILENAME=" in race and "SPAWN_SET=PIT" in race
+    assert launcher.setup.path("car_x").read_text(encoding="utf-8").startswith("[TYRES]\nVALUE=1")
+    monkeypatch.setattr(launcher_module, "game_running", lambda: False)
+    launcher.restore()
+    assert not launcher.setup.path("car_x").exists()
+
+
+def test_assists_reapplied_after_reload():
+    game, clock = Game({"abs": 2.0, "tc": 1.0}), Clock()
+    ctl = controller(game, clock)
+    ctl.request("abs", "off")
+    ctl.request("tc", "up")
+    run(ctl, game, clock, 8)
+    assert ctl.state()["expected"] == {"abs": 0.0, "tc": 2.0}
+    game.values = {"abs": 2.0, "tc": 1.0}     # gra wczytana ponownie: poziomy fabryczne auta
+    ctl.reapply()
+    run(ctl, game, clock, 8)
+    assert game.values == {"abs": 0.0, "tc": 2.0} and ctl.state()["manual"] == {}
+    assert ctl.state()["results"]["abs"]["state"] == "applied"
+    with pytest.raises(RuntimeError):
+        ctl.request("abs", "to")   # „do poziomu” tylko wewnętrznie, nie z panelu
+
+
+def test_pit_call_with_automatic_service():
+    pit = lc.PitCall()
+    pit.call({"tyres": "H", "auto": True, "tyre_index": 1})
+    pit.update(True, False, 50, laps=2)
+    assert pit.update(True, True, 0, laps=2) == ["service"] and pit.state()["status"] == "service"
+    assert not pit.cancel()                       # w trakcie przeładowania nie da się odwołać
+    assert pit.update(False, False, 0, laps=0) == []   # stara pamięć gry w czasie przeładowania
+    pit.serviced("Hard (H)")
+    assert pit.state()["status"] == "stopped"
+    assert pit.update(False, False, 60, laps=0, compound="Hard (H)") == ["done"]
+    assert pit.state()["result"]["tyres"] == "verified"
+    assert [e["stage"] for e in pit.take_events()] == ["called", "pitlane", "service", "serviced", "done"]
+    broken = lc.PitCall()
+    broken.call({"tyres": "H", "auto": True})
+    broken.update(True, True, 0, laps=0)
+    broken.failed("Gra zakończyła się podczas przeładowania")
+    assert broken.state()["status"] == "failed" and broken.state()["result"]["tyres"] == "failed"
+
+
+def test_auto_pit_voice_and_message():
+    request = {"tyres": "H", "refuel": True, "auto": True}
+    assert lc.pit_message(request) == "ZJEDŹ DO BOKSU I STAŃ: opony H, tankowanie – zrobi to agent"
+    assert voice.pit_phrase(request) == ("Zjedź do boksu na tym okrążeniu i zatrzymaj się na swoim stanowisku. "
+                                         "Opony zmienimy automatycznie na mieszankę H. Zatankujemy auto.")
+    assert voice.PIT_SERVICE_PHRASE in voice.session_phrases()
+
+
+def make_service_agent(tmp_path, relaunch):
+    agent, store = make_agent(tmp_path)
+
+    class Launcher:
+        data_dir = tmp_path / "data"
+        process = SimpleNamespace(pid=99, poll=lambda: None)
+
+        def stop(self):
+            pass
+    launcher = Launcher()
+    launcher.relaunch = relaunch
+    agent.launcher = launcher
+    agent.active["scenario"] = {"car": "car_x", "track_id": "monza", "layout": ""}
+    game = Game({"abs": 2.0, "tc": 1.0})
+    sender = SimpleNamespace(pid=1)
+    compounds = [{"index": 0, "name": "Semislicks", "short": "SM"}, {"index": 1, "name": "Hard", "short": "H"}]
+    agent.live_car = lc.LiveCar(lc.AssistController(dict(lc.DEFAULT_KEYS), game.press, lambda: True),
+                                compounds=compounds, sender=sender)
+    agent.live_car.fuel, agent.live_car.max_fuel = 18.4, 60.0
+    return agent, store, game, sender
+
+
+def test_agent_plans_automatic_or_manual_pit_service(tmp_path):
+    agent, store, _, _ = make_service_agent(tmp_path, lambda *a: {})
+    live = agent.live_car
+    assert agent.plan_pit(live, {"tyres": "h"}) | {} == {"tyres": "h", "auto": True, "tyre_index": 1, "manual_reason": ""}
+    unknown = agent.plan_pit(live, {"tyres": "S"})
+    assert unknown["auto"] is False and "rozpakuj dane auta" in unknown["manual_reason"]
+    assert agent.plan_pit(live, {"refuel": True})["auto"] is True
+    assert agent.plan_pit(live, {"note": "tylko postój"})["auto"] is False
+    close_agent(agent, store)
+
+
+def test_agent_services_pit_by_reloading_game(tmp_path):
+    calls = []
+
+    def relaunch(scenario, driver, values):
+        calls.append((driver, values))
+        return {"tyre_compound": "Hard (H)"}
+    agent, store, game, sender = make_service_agent(tmp_path, relaunch)
+    said = []
+    agent.speaker.say = lambda text, ttl=None, key=None: said.append(text)
+    agent.live_car.assists.expected["abs"] = 0.0
+    agent.execute(command("pit_call", tyres="H", refuel=True, repair=False, note=""))
+    assert agent.live_car.pit.state()["request"]["auto"] is True
+    assert agent.coach.message["text"] == "ZJEDŹ DO BOKSU I STAŃ: opony H, tankowanie – zrobi to agent"
+
+    def reader(in_pitlane=0, in_pits=0, speed=0.0):
+        physics = SimpleNamespace(abs=game.values["abs"], tc=game.values["tc"], acceleration=[0, 0, 0], brake=0.0,
+                                  speed=speed, fuel=18.4)
+        graphics = SimpleNamespace(tyre_compound="Semislicks (SM)", in_pitlane=in_pitlane, in_pits=in_pits, laps=1)
+        return SimpleNamespace(physics=physics, graphics=graphics)
+    import threading as threading_module
+    import racecoach_agent.runtime as runtime
+    original = runtime.memory_text
+    runtime.memory_text = lambda value: value
+    try:
+        agent.tick_car(reader(in_pitlane=1, speed=50), agent.coach)
+        agent.tick_car(reader(in_pitlane=1, in_pits=1, speed=0), agent.coach)
+        for thread in threading_module.enumerate():
+            if thread.name == "pit-service":
+                thread.join(timeout=5)
+    finally:
+        runtime.memory_text = original
+    assert calls == [("Kursant RaceCoach", {"TYRES": 1, "FUEL": 60.0})]
+    assert sender.pid == 99 and not agent.restarting
+    assert agent.live_car.pit.state()["status"] == "stopped" and voice.PIT_SERVICED_PHRASE in said
+    assert voice.PIT_SERVICE_PHRASE in said and agent.live_car.assists.state()["queued"] == ["abs"]
+    assert lc.CompoundCache(tmp_path / "data").known("car_x") == [{"index": 1, "name": "Hard (H)", "short": "H"}]
+    close_agent(agent, store)
+
+
+def test_agent_reports_failed_reload(tmp_path):
+    def relaunch(*args):
+        raise RuntimeError("Gra zakończyła się podczas przeładowania w boksie")
+    agent, store, _, _ = make_service_agent(tmp_path, relaunch)
+    live = agent.live_car
+    live.pit.call({"tyres": "H", "auto": True, "tyre_index": 1})
+    live.pit.update(True, True, 0, laps=1)
+    agent.service_pit(live, agent.coach, live.pit.request)
+    assert live.pit.state()["status"] == "failed" and "przeładowania" in live.pit.state()["result"]["reason"]
+    assert not agent.restarting and "nieudana" in agent.coach.message["text"]
+    close_agent(agent, store)
+
+
+def test_pit_call_rejects_compound_unknown_for_the_car(logged):
+    station, auth, run_id, attempt = live_run(logged)
+    beat = {"version": "0.3.0", "game": "live", "capabilities": ["ac.launch", "car.live"], "catalog": [],
+            "car_live": {"assists": {"available": True}, "pit": {"status": "none"},
+                         "compounds": [{"short": "SM", "name": "Semislicks"}, {"short": "H", "name": "Hard"}]}}
+    logged.post("/api/agent/heartbeat", headers=auth, json=beat)
+    wrong = logged.post(f"/api/attempts/{attempt}/pit", json={"tyres": "S"})
+    assert wrong.status_code == 422 and "SM, H" in wrong.json()["detail"]
+    assert logged.post(f"/api/attempts/{attempt}/pit", json={"tyres": "h"}).status_code == 202

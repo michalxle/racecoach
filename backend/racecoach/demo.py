@@ -71,11 +71,15 @@ def demo_lap(factor=1.0, variant=0, lap=0, seq_start=0, start_time=0, n=1600):
 
 
 # Demo bez gry: ABS/TC i pit stop symulowane (jawnie oznaczone), żeby pokazać panel instruktora.
-DEMO_PIT_STAGES = [(2, "pitlane"), (4, "stopped"), (7, "done")]
+# (sekundy od wezwania, etap w dzienniku, stan wezwania); obsługa w boksie robiona przez agenta.
+DEMO_PIT_STAGES = [(2, "pitlane", "pitlane"), (4, "service", "service"), (7, "serviced", "stopped"), (9, "done", "done")]
+DEMO_PIT_MANUAL = [(2, "pitlane", "pitlane"), (4, "stopped", "stopped"), (7, "done", "done")]
 
 
 def demo_car_state():
     return {"simulated": True, "compound": "SM",
+            "compounds": [{"short": "SM", "name": "Semislicks (SM)"}, {"short": "H", "name": "Hard (H)"},
+                          {"short": "M", "name": "Medium (M)"}],
             "assists": {"available": True, "reason": "", "locked": {}, "values": {"abs": 2.0, "tc": 3.0},
                         "expected": {"abs": None, "tc": None}, "manual": {}, "results": {}, "busy": None,
                         "queued": [], "waiting": ""},
@@ -107,6 +111,7 @@ def demo_command(db, state, job, cmd, payload):
         return {"accepted": True, "simulated": True}
     if cmd["kind"] == "pit_call":
         request = {k: payload.get(k) for k in ("id", "tyres", "refuel", "repair", "note")}
+        request.update(auto=bool(request["tyres"] or request["refuel"] or request["repair"]), manual_reason="")
         live["pit"] = {"status": "called", "request": request, "reminders": 0, "result": None, "updated": time.time()}
         if job is not None:
             job["pit_at"] = time.time()
@@ -127,11 +132,13 @@ def demo_pit_progress(db, state, job):
     if not live or started is None:
         return
     pit = live["pit"]
-    order = ["called"] + [stage for _, stage in DEMO_PIT_STAGES]
-    for delay, stage in DEMO_PIT_STAGES:
-        if time.time() - started < delay or order.index(stage) <= order.index(pit["status"]):
+    stages = DEMO_PIT_STAGES if (pit["request"] or {}).get("auto") else DEMO_PIT_MANUAL
+    done = pit.setdefault("stages_done", [])
+    for delay, stage, status in stages:
+        if time.time() - started < delay or stage in done:
             continue
-        pit.update(status=stage, updated=time.time())
+        done.append(stage)
+        pit.update(status=status, updated=time.time())
         detail = {"request": pit["request"]}
         if stage == "done":
             tyres = (pit["request"] or {}).get("tyres") or ""

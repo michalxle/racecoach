@@ -179,6 +179,9 @@ const stageNames: Record<string, string> = {
   pitlane: "wjazd do alei",
   drive_through: "przejazd aleją bez postoju",
   stopped: "postój w boksie",
+  service: "zmiana w boksie (przeładowanie gry)",
+  serviced: "nowe ustawienia wczytane",
+  failed: "zmiana w boksie nieudana",
   done: "wyjazd z boksu",
   cancelled: "wezwanie odwołane",
 };

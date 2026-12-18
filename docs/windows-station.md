@@ -230,13 +230,27 @@ blokuje jazdy – tylko sterowania asystami (panel podaje powód).
   (zablokowane w `assists.ini` i na serwerze) centrala odrzuca polecenie. W sesji grupowej serwer musi
   dopuszczać regulację (`ABS_ALLOWED`/`TC_ALLOWED` = 1, czyli „fabryczne” w ustawieniach auta).
 
-**Wezwanie do boksu.** Instruktor podaje, co zmienić (mieszanka, tankowanie, naprawa, krótka uwaga).
-Kursant dostaje komunikat w nakładce i w aplikacji RaceCoach w grze oraz głosem. Agent śledzi etapy z
-pamięci gry: wezwany → w alei (`isInPitLane`) → postój (`isInPit` / prędkość ≈ 0) → wyjazd. Minięcie
-linii mety bez zjazdu daje przypomnienie, przejazd aleją bez postoju – prośbę o ponowny zjazd. Opony,
-paliwo i naprawę kursant wybiera w menu pit stopu gry (AC nie pozwala ustawić ich z zewnątrz); po wyjeździe
-agent porównuje mieszankę z gry z poleceniem („opony zgodne” / „INNA mieszanka”). W sesji grupowej
-centrala przyjmuje tylko mieszankę dozwoloną na serwerze (`LEGAL_TYRES`). Wezwanie można odwołać.
+**Wezwanie do boksu – obsługę robi agent.** Instruktor wybiera mieszankę z listy auta (oraz tankowanie,
+naprawę, krótką uwagę). Kursant dostaje komunikat w nakładce, w aplikacji RaceCoach w grze i głosem
+(„Zjedź do boksu na tym okrążeniu i zatrzymaj się na swoim stanowisku. Opony zmienimy automatycznie…”).
+Agent śledzi etapy z pamięci gry: wezwany → w alei (`isInPitLane`) → postój (`isInPit` / prędkość ≈ 0).
+Minięcie linii mety bez zjazdu daje przypomnienie, przejazd aleją bez postoju – prośbę o ponowny zjazd.
+
+Po zatrzymaniu kursant **niczego nie wybiera**: AC nie pozwala zmienić opon z zewnątrz w trakcie jazdy,
+więc agent przeładowuje grę z setupem RaceCoach (`Documents\Assetto Corsa\setups\<auto>\generic\racecoach_pit.ini`:
+`[TYRES] VALUE` = indeks mieszanki, `[FUEL] VALUE` = obecne paliwo albo pełny bak przy tankowaniu; w `race.ini`
+`[CAR_0] SETUP` i `_EXT_SETUP_FILENAME` jak w Content Managerze). Auto startuje w boksie (ok. 30–60 s),
+przy okazji z nowym kompletem opon i bez uszkodzeń. Agent czeka na nowe pakiety gry (pamięć poprzedniego
+procesu jest jeszcze otwarta), przywraca poziomy ABS/TC ustawione przez instruktora, mówi „Gotowe, możesz
+wyjeżdżać”, a po wyjeździe porównuje mieszankę z gry z poleceniem („opony zgodne” / „INNA mieszanka”).
+Próba trwa dalej (to samo nagranie, nowy odcinek jazdy). Setup jest usuwany po sesji (`--restore-config`).
+
+Lista mieszanek: z rozpakowanych danych auta `content\cars\<auto>\data\tyres.ini` (indeks 0 = `[FRONT]`,
+n = `[FRONT_n]`; dane rozpakowuje „Unpack data” w Content Managerze – agent nie odszyfrowuje `data.acd`)
+albo poznana wcześniej z gry (`compounds.json` w katalogu danych agenta). Bez listy panel pozwala wpisać
+skrót, a opony wybiera kursant w menu pit stopu (panel i komunikat to mówią). W sesji grupowej centrala
+przyjmuje tylko mieszankę dozwoloną na serwerze (`LEGAL_TYRES`), a przeładowanie to ponowne dołączenie
+stanowiska do serwera. Wezwanie można odwołać (poza samym przeładowaniem).
 
 **Odcinki jazdy i analiza.** Zmiana mieszanki, ABS albo TC (przez instruktora albo kursanta) i postój w
 boksie zaczynają nowy odcinek (`stint`); okrążenie, w którym coś się zmieniło, jest oznaczone jako
@@ -245,8 +259,9 @@ dziennik zmian (`car_events`). Analiza ostrzega, gdy porównywane okrążenie je
 porównywane okrążenia jechano na innych ustawieniach.
 
 Do sprawdzenia na stanowisku z AC: czy gra przyjmuje klawisze F13–F16 i SendInput w pełnym ekranie,
-jakie wartości `physics.abs`/`physics.tc` odpowiadają poziomom ABS/TC oraz zachowanie flag
-`isInPit`/`isInPitLane` przy postoju w boksie.
+jakie wartości `physics.abs`/`physics.tc` odpowiadają poziomom ABS/TC, zachowanie flag
+`isInPit`/`isInPitLane` przy postoju w boksie, czy AC/CSP wczytuje częściowy setup z `[TYRES]`/`[FUEL]`
+przez `[CAR_0] SETUP` (także online) i czy serwer przyjmuje ponowne dołączenie kierowcy w trwającej sesji.
 
 ## Pogoda i CSP
 

@@ -19,7 +19,8 @@ from . import content as game_content
 from .coach.session import LiveSession
 from .coach.snapshot import from_memory
 from .launcher import game_running
-from .live_car import AssistController, KeySender, LiveCar, locked_assists, pit_message
+from .live_car import (AssistController, CompoundCache, KeySender, LiveCar, compounds_for, locked_assists,
+                       match_compound, pit_message)
 from .overlay import files as overlay_files
 from .overlay import window as overlay_window
 from .overlay.server import OverlayServer
@@ -73,6 +74,8 @@ class Agent:
         # Trener i nakładki
         self.coach = None
         self.live_car = None   # ABS/TC i wezwanie do boksu z panelu instruktora (tylko w trakcie próby)
+        self.restarting = False   # przeładowanie gry w boksie (zmiana opon) – koniec procesu to nie koniec próby
+        self.driver_name = "Kursant RaceCoach"
         self.idle_message = None
         self.overlay_layout = {}
         self.rivals = []
@@ -267,7 +270,8 @@ class Agent:
                     # Gra ładuje się do 90 s – w tym czasie nagrywamy typowe frazy dla zakrętów tego toru.
                     corners = [c.n for c in self.coach.coach.corners] or range(1, 9)
                     self.speaker.prepare(voice.session_phrases(corners))
-                actual = self.launcher.start(payload["scenario"], info.get("trainee") or "Kursant RaceCoach")
+                self.driver_name = info.get("trainee") or "Kursant RaceCoach"
+                actual = self.launcher.start(payload["scenario"], self.driver_name)
                 actual["hardware"] = self.hardware.snapshot()
                 self.live_car = self.make_live_car(payload["scenario"])
                 actual["live_assists"] = self.live_car.assists.state()["available"]
@@ -336,12 +340,13 @@ class Agent:
                 result = live.assists.request(payload["assist"], payload["action"], payload.get("request_id"))
             elif kind == "pit_call":
                 live = self.require_live(payload)
-                live.pit.call(payload)
+                request = self.plan_pit(live, payload)
+                live.pit.call(request)
                 if self.coach:
-                    self.coach.set_message(pit_message(payload))
+                    self.coach.set_message(pit_message(request))
                 self.sync_app_files()
-                self.speaker.say(voice.pit_phrase(payload), ttl=20, key="pit")
-                result = {"called": True}
+                self.speaker.say(voice.pit_phrase(request), ttl=20, key="pit")
+                result = {"called": True, "auto": request["auto"], "manual_reason": request["manual_reason"]}
             elif kind == "pit_cancel":
                 live = self.require_live(payload)
                 cancelled = live.pit.cancel()
@@ -384,7 +389,55 @@ class Agent:
                 reason = f"Brak sterowania klawiaturą gry: {exc}"
         controller = AssistController(keys, press, focused, locked=locked_assists(scenario.get("car_settings")),
                                       unavailable=reason)
-        return LiveCar(controller)
+        compounds = []
+        if hasattr(self.launcher, "game_dir") and scenario.get("car"):
+            compounds = compounds_for(self.launcher.game_dir, self.launcher.data_dir, scenario["car"])
+        return LiveCar(controller, compounds=compounds, sender=press.__self__ if press else None)
+
+    def plan_pit(self, live, payload):
+        """Czy obsługę w boksie zrobi agent (przeładowanie gry z nowym setupem), czy kursant w menu gry."""
+        request = dict(payload)
+        services = bool(payload.get("tyres") or payload.get("refuel") or payload.get("repair"))
+        index, reason = None, ""
+        if payload.get("tyres"):
+            index = match_compound(live.compounds, payload["tyres"])
+            if index is None:
+                reason = (f"Agent nie zna mieszanki {payload['tyres']} tego auta (brak data/tyres.ini – rozpakuj dane auta "
+                          "w Content Managerze); opony wybierze kursant w menu pit stopu")
+        if not hasattr(self.launcher, "relaunch"):
+            reason = reason or "Stanowisko nie obsługuje przeładowania gry"
+        request.update(auto=services and not reason, tyre_index=index, manual_reason=reason)
+        return request
+
+    def service_pit(self, live, coach, request):
+        """Obsługa w boksie bez udziału kursanta: przeładowanie gry z nową mieszanką i paliwem.
+
+        Wątek poboczny – pętla odczytu działa dalej; koniec procesu gry nie kończy próby (``restarting``).
+        Po wczytaniu auto stoi w boksie, a poziomy ABS/TC ustawione przez instruktora są przywracane.
+        """
+        self.restarting = True
+        try:
+            values = {}
+            if request.get("tyre_index") is not None:
+                values["TYRES"] = request["tyre_index"]
+            fuel = live.max_fuel if request.get("refuel") and live.max_fuel else live.fuel
+            if fuel:
+                values["FUEL"] = fuel
+            live.assists.release()
+            state = self.launcher.relaunch(self.active["scenario"], self.driver_name, values)
+            live.set_pid(self.launcher.process.pid)
+            CompoundCache(self.launcher.data_dir).learn(self.active["scenario"]["car"], request.get("tyre_index"),
+                                                        state.get("tyre_compound"))
+            live.assists.reapply()
+            live.pit.serviced(state.get("tyre_compound", ""))
+            coach.set_message("Gotowe – możesz wyjeżdżać z boksu")
+            self.speaker.say(voice.PIT_SERVICED_PHRASE, ttl=20, key="pit")
+        except Exception as exc:
+            log.exception("Zmiana w boksie nieudana")
+            live.pit.failed(str(exc))
+            coach.set_message("Zmiana w boksie nieudana – instruktor sprawdzi stanowisko")
+        finally:
+            self.restarting = False
 
     def require_live(self, payload):
         if not self.active or self.active["attempt_id"] != payload.get("attempt_id"):
@@ -402,6 +455,12 @@ class Agent:
         physics, graphics = reader.physics, reader.graphics
         compound = memory_text(graphics.tyre_compound)
         live.compound = compound
+        live.fuel = round(float(physics.fuel), 1) if getattr(physics, "fuel", None) is not None else None
+        if live.max_fuel is None and getattr(reader, "maps", None):
+            try:
+                live.max_fuel = float(reader.maps[2].read().max_fuel) or None
+            except (OSError, IndexError, AttributeError):
+                pass
         live.assists.tick(physics.abs, physics.tc, physics.acceleration[0], physics.brake, physics.speed)
         values = live.assists.values
         coach.update_car({"compound": compound, "abs": values["abs"], "tc": values["tc"]})
@@ -414,6 +473,12 @@ class Agent:
             elif notice == "stopped":
                 coach.mark_change()
                 self.speaker.say(voice.PIT_STOPPED_PHRASE, ttl=10, key="pit")
+            elif notice == "service":
+                coach.mark_change()
+                coach.set_message("Zostań w boksie – zmieniamy opony, gra przeładuje się na chwilę")
+                self.speaker.say(voice.PIT_SERVICE_PHRASE, ttl=10, key="pit")
+                threading.Thread(target=self.service_pit, args=(live, coach, dict(live.pit.request or {})),
+                                 daemon=True, name="pit-service").start()
             elif notice == "done":
                 result = live.pit.state()["result"]
                 coach.set_message("Pit stop: inna mieszanka niż polecenie instruktora" if (result or {}).get("tyres") == "mismatch"
@@ -485,7 +550,7 @@ class Agent:
                 if len(batch) >= 50:
                     self.upload_later(batch)
                     batch = []
-                if self.launcher.process and self.launcher.process.poll() is not None:
+                if self.launcher.process and self.launcher.process.poll() is not None and not self.restarting:
                     break
                 if self.store.size() > 256 * 1024 * 1024:
                     raise RuntimeError("Bufor offline osiągnął 256 MiB. Nagranie przerwane; jazda pozostaje lokalna")
