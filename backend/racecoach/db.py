@@ -105,6 +105,12 @@ CREATE TABLE IF NOT EXISTS incidents (
  created REAL NOT NULL
 );
 CREATE INDEX IF NOT EXISTS incidents_attempt ON incidents(attempt_id,t);
+CREATE TABLE IF NOT EXISTS car_events (
+ id TEXT PRIMARY KEY, attempt_id TEXT NOT NULL REFERENCES attempts(id), kind TEXT NOT NULL, assist TEXT,
+ stage TEXT NOT NULL DEFAULT '', lap_no INTEGER NOT NULL, stint INTEGER NOT NULL, t REAL NOT NULL,
+ detail TEXT NOT NULL DEFAULT '{}', created REAL NOT NULL
+);
+CREATE INDEX IF NOT EXISTS car_events_attempt ON car_events(attempt_id,created);
 CREATE TABLE IF NOT EXISTS exercise_references (
  exercise_id TEXT PRIMARY KEY REFERENCES exercises(id), attempt_id TEXT NOT NULL REFERENCES attempts(id),
  lap INTEGER NOT NULL, actor TEXT NOT NULL REFERENCES users(id), updated REAL NOT NULL
@@ -148,6 +154,14 @@ class Database:
             # race_lap: okrążenie rozpoczęte po sygnale startu wyścigu (NULL = wyścig bez sygnału).
             if "race_lap" not in lap_columns:
                 self.connection.execute("ALTER TABLE laps ADD COLUMN race_lap INTEGER")
+            # stint: odcinek jazdy (nowy po pit stopie lub zmianie opon/ABS/TC); mixed: zmiana w tym okrążeniu;
+            # car: mieszanka i poziomy ABS/TC odczytane z gry na końcu okrążenia.
+            if "stint" not in lap_columns:
+                self.connection.execute("ALTER TABLE laps ADD COLUMN stint INTEGER NOT NULL DEFAULT 1")
+            if "mixed" not in lap_columns:
+                self.connection.execute("ALTER TABLE laps ADD COLUMN mixed INTEGER NOT NULL DEFAULT 0")
+            if "car" not in lap_columns:
+                self.connection.execute("ALTER TABLE laps ADD COLUMN car TEXT")
             # note: uwaga instruktora przy ostatniej zmianie statusu pozycji planu (widoczna dla kursanta).
             item_columns = {row[1] for row in self.connection.execute("PRAGMA table_info(plan_items)")}
             if "note" not in item_columns:

@@ -25,9 +25,13 @@ def timed_laps(db, attempt_id):
     Różnica ponad 1 s oznacza złe dopasowanie numeru okrążenia – wtedy zostaje czas z telemetrii.
     """
     laps = split_laps(load_samples(db, attempt_id))
-    game = {row["lap"]: row["time_ms"] for row in
-            db.all("SELECT lap,time_ms FROM laps WHERE attempt_id=? AND time_ms>0 ORDER BY lap_no", (attempt_id,))}
+    rows = db.all("SELECT lap,time_ms,stint,mixed FROM laps WHERE attempt_id=? AND time_ms>0 ORDER BY lap_no", (attempt_id,))
+    game = {row["lap"]: row["time_ms"] for row in rows}
+    stints = {row["lap"]: (row["stint"], bool(row["mixed"])) for row in rows}
     for lap in laps:
+        # Odcinek jazdy (po pit stopie / zmianie opon, ABS, TC) do wyboru okrążeń w analizie.
+        if lap["lap"] in stints:
+            lap["stint"], lap["mixed"] = stints[lap["lap"]]
         lap["telemetry_duration"] = lap["duration"]
         official = game.get(lap["lap"])
         if official is not None and abs(official / 1000 - lap["duration"]) < 1.0:
@@ -172,7 +176,8 @@ def begin_run(db, run_id, actor_id, server_manager=None):
 
 
 COMMAND_NAMES = {"prepare_session": "przygotowanie", "start_session": "uruchomienie gry", "stop_session": "zatrzymanie",
-                 "set_weather": "zmiana pogody", "race_start": "sygnał startu"}
+                 "set_weather": "zmiana pogody", "race_start": "sygnał startu", "set_assist": "zmiana ABS/TC",
+                 "pit_call": "wezwanie do boksu", "pit_cancel": "odwołanie wezwania do boksu"}
 
 
 def run_issues(db, run_id):
@@ -689,6 +694,8 @@ def register_training_routes(app, db):
             warnings.append(changed or "Warunki zmieniały się podczas jazdy; sprawdź dziennik pogody")
         current = select_lap(timed_laps(db, attempt_id), lap)
         reference = select_lap(timed_laps(db, reference_id or attempt_id), reference_lap)
+        from .live_car import lap_warnings
+        warnings += lap_warnings(db, attempt_id, current["lap"], reference_id or attempt_id, reference["lap"])
         return {**analyze(current, reference, a["track"]["sections"], a["track"]["length"]), "track": a["track"],
                 "warnings": warnings, "attempt_id": attempt_id, "reference_id": reference_id or attempt_id,
                 "simulated": a["track"]["source"] == "demo"}

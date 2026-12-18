@@ -55,6 +55,12 @@ class LiveSession:
         self.state = "launching"
         self.finished = False
         self.race_count = 0  # okrążenia wyścigu: bez wyjazdu z boksu na starcie, z pit stopami
+        # Odcinki jazdy (stinty): nowy po pit stopie albo zmianie opon/ABS/TC w trakcie sesji. Okrążenie,
+        # w którym coś się zmieniło, jest „mieszane” – analiza nie porównuje go jak zwykłego.
+        self.stint = 1
+        self.lap_mixed = False
+        self.car = {}
+        self._car_key = None
 
     # ------------------------------------------------------------------ odczyty gry
     def process(self, snap: AcSnapshot):
@@ -102,6 +108,28 @@ class LiveSession:
         with self.lock:
             self.race_go = go_at
 
+    def update_car(self, car):
+        """Odczyt mieszanki i poziomów ABS/TC; zmiana w trakcie jazdy zaczyna nowy odcinek."""
+        key = (car.get("compound") or "", car.get("abs"), car.get("tc"))
+        with self.lock:
+            known = key[0] and None not in key[1:]
+            if known and self._car_key is not None and key != self._car_key:
+                self._new_stint()
+            if known:
+                self._car_key = key
+            self.car = dict(car)
+
+    def mark_change(self):
+        """Zmiana bez śladu w odczycie mieszanki/asyst (np. postój w boksie: paliwo, naprawa)."""
+        with self.lock:
+            self._new_stint()
+
+    def _new_stint(self):
+        # Kilka zmian w jednym okrążeniu (postój i nowe opony) to jeden nowy odcinek.
+        if not self.lap_mixed:
+            self.stint += 1
+        self.lap_mixed = True
+
     def take_incidents(self):
         with self.lock:
             out, self.incidents = self.incidents, []
@@ -135,6 +163,8 @@ class LiveSession:
                  "race_lap": self._race_lap(started) if self.grid_start else None,
                  "tips": analysis or {}, "trace": trace.to_dict() if trace is not None and lap.valid else None}
         with self.lock:
+            event.update(stint=self.stint, mixed=self.lap_mixed, car=dict(self.car) or None)
+            self.lap_mixed = False
             self.last_ms, self.last_valid = lap.time_ms, lap.valid
             if analysis:
                 # Flagi okrążenia dla komunikatu głosowego (voice.lap_phrase).
@@ -174,7 +204,7 @@ class LiveSession:
                     "delta_ms": self.live.get("delta_ms"), "last_ms": self.last_ms, "last_valid": self.last_valid,
                     "best_ms": self.session_best, "pb_ms": self.pb_ms, "offtracks": self.offtracks,
                     "ref_label": self.coach.label if self.coach.ref else None, "tips": self.tips,
-                    "race_laps": self.race_laps, "finished": self.finished}
+                    "race_laps": self.race_laps, "finished": self.finished, "stint": self.stint}
 
     def overlay_state(self):
         with self.lock:

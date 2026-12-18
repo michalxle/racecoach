@@ -102,6 +102,42 @@ export type Hardware = {
   live?: { position: number; torque: number; clipping: boolean };
   controllers?: { id: number; name: string; axes: number[]; buttons: number }[];
 };
+/** ABS/TC i wezwanie do boksu w trakcie jazdy (sygnał życia agenta). */
+export type AssistResult = {
+  state: string;
+  action: "off" | "down" | "up";
+  before?: number | null;
+  after?: number | null;
+  reason?: string;
+};
+export type PitState = {
+  status: "none" | "called" | "pitlane" | "stopped" | "done" | "cancelled";
+  request: null | {
+    tyres: string;
+    refuel: boolean;
+    repair: boolean;
+    note: string;
+  };
+  reminders: number;
+  result: null | { tyres: string; compound: string };
+};
+export type CarLive = {
+  simulated?: boolean;
+  compound: string;
+  assists: {
+    available: boolean;
+    reason: string;
+    locked: Partial<Record<"abs" | "tc", string>>;
+    values: Record<"abs" | "tc", number | null>;
+    expected: Record<"abs" | "tc", number | null>;
+    manual: Partial<Record<"abs" | "tc", { value: number; expected: number }>>;
+    results: Partial<Record<"abs" | "tc", AssistResult>>;
+    busy: "abs" | "tc" | null;
+    queued: ("abs" | "tc")[];
+    waiting: string;
+  };
+  pit: PitState;
+};
 export type Station = {
   id: string;
   name: string;
@@ -116,6 +152,7 @@ export type Station = {
     capabilities?: string[];
     catalog?: string[];
     coach?: import("./coaching").CoachState | null;
+    car_live?: CarLive | null;
   };
   queue?: QueueEntry[];
   attempt: null | {

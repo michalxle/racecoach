@@ -185,9 +185,49 @@ def message_phrase(text):
     return f"Wiadomość od instruktora: {text}" if text else ""
 
 
+# ------------------------------------------------------------------ ABS/TC i pit stop z panelu instruktora
+ASSIST_WORDS = {"abs": ("ABS", "wyłączony", "zwiększony", "zmniejszony"),
+                "tc": ("Kontrola trakcji", "wyłączona", "zwiększona", "zmniejszona")}
+PIT_REMIND_PHRASE = "Przypominam: zjedź do boksu na tym okrążeniu."
+PIT_DRIVE_THROUGH_PHRASE = "Nie było postoju w boksie. Przy następnym zjeździe zatrzymaj się na swoim stanowisku."
+PIT_STOPPED_PHRASE = "Jesteś w boksie. Wybierz w menu to, o co prosił instruktor."
+PIT_DONE_PHRASE = "Pit stop zrobiony. Spokojnie rozgrzej opony na wyjeździe."
+PIT_MISMATCH_PHRASE = "Uwaga: w aucie jest inna mieszanka opon, niż prosił instruktor."
+
+
+def assist_phrase(assist, action, state):
+    """Zapowiedź zmiany ABS/TC – kursant nie może być zaskoczony innym zachowaniem auta."""
+    if assist not in ASSIST_WORDS or state != "applied":
+        return ""
+    name, off, up, down = ASSIST_WORDS[assist]
+    return f"{name} {dict(off=off, up=up, down=down).get(action, '')}.".replace(" .", ".")
+
+
+def pit_phrase(request):
+    parts = ["Zjedź do boksu na tym okrążeniu."]
+    if request.get("tyres"):
+        parts.append(f"Zmień opony na mieszankę {request['tyres']}.")
+    if request.get("refuel"):
+        parts.append("Zatankuj.")
+    if request.get("repair"):
+        parts.append("Napraw auto.")
+    note = " ".join(str(request.get("note") or "").split())
+    if note:
+        note = note.rstrip(".!")
+        parts.append(note[0].upper() + note[1:] + ".")
+    return " ".join(parts)
+
+
+def pit_done_phrase(result):
+    return PIT_MISMATCH_PHRASE if (result or {}).get("tyres") == "mismatch" else PIT_DONE_PHRASE
+
+
 def session_phrases(corners=range(1, 9)):
     """Typowe frazy sesji – nagrywane z wyprzedzeniem, żeby w trakcie jazdy nie czekać na sieć."""
-    phrases = [FIRST_LAP, *INVALID_LAP, START_PHRASE, FINISH_PHRASE, GO_PHRASE]
+    phrases = [FIRST_LAP, *INVALID_LAP, START_PHRASE, FINISH_PHRASE, GO_PHRASE, PIT_REMIND_PHRASE,
+               PIT_DRIVE_THROUGH_PHRASE, PIT_STOPPED_PHRASE, PIT_DONE_PHRASE, PIT_MISMATCH_PHRASE,
+               "Zjedź do boksu na tym okrążeniu."]
+    phrases += [assist_phrase(a, action, "applied") for a in ASSIST_WORDS for action in ("off", "up", "down")]
     for n in corners:
         for _, templates in HINTS:
             phrases += [_fill(t, n) for t in templates]

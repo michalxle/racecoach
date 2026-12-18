@@ -202,6 +202,52 @@ setupu (`[TYRES] VALUE`, `[FUEL] VALUE`) i nie są jeszcze obsługiwane. Jednost
 `FUEL_RATE` i `TYRE_WEAR` w `assists.ini` przyjęto za Content Managerem; potwierdza je odczyt z gry
 przy pierwszym teście na stanowisku.
 
+## ABS, kontrola trakcji i wezwanie do boksu w trakcie jazdy
+
+Na karcie stanowiska z trwającą jazdą jest sekcja „Auto w trakcie jazdy”: bieżąca mieszanka, ABS i
+kontrola trakcji (wartość z gry, 0 = wyłączone) z przyciskami Wyłącz / − / + oraz „Wezwij do boksu”.
+Działa w jeździe indywidualnej, wyścigu wirtualnym i sesji grupowej – dla każdego kierowcy osobno, bez
+restartu gry. Agent zgłasza tę możliwość jako `car.live`; starszy agent dostaje komunikat o aktualizacji.
+
+**ABS/TC.** AC nie ma interfejsu do ustawiania poziomu z zewnątrz, więc agent naciska za kursanta te same
+akcje co kierowca: sekcje `[ABSUP]`, `[ABSDN]`, `[TCUP]`, `[TCDN]` w `Documents\Assetto Corsa\cfg\controls.ini`
+(`KEY` = kod klawisza Windows zapisany jak w Content Managerze, np. `0x7C`; `-1` = brak). Przed sesją
+istniejące przypisania klawiatury zostają, a brakujące dostają F13–F16 (nie ma ich na zwykłych
+klawiaturach); przyciski kierownicy (`JOY`/`BUTTON`) są nietknięte. Plik jest kopiowany do
+`controls.ini.backup` i przywracany po sesji (także przez `--restore-config`). Brak `controls.ini` nie
+blokuje jazdy – tylko sterowania asystami (panel podaje powód).
+
+- Naciśnięcie (SendInput, kod klawisza i skankod) idzie tylko do aktywnego okna gry i tylko na spokojnym
+  odcinku: przeciążenie boczne < 0,35 g bez hamowania przez 0,4 s albo postój. Po zmianie kursant słyszy
+  zapowiedź („ABS zmniejszony.”), żeby inne zachowanie auta go nie zaskoczyło.
+- Każde naciśnięcie jest sprawdzane odczytem `physics.abs`/`physics.tc`. „+”/„−” to jeden poziom (liczba
+  poziomów zależy od auta, `electronics.ini` w `data.acd`), „Wyłącz” schodzi w dół do zera. Brak zmiany po
+  dwóch naciśnięciach = „bez zmiany” (koniec skali, auto bez regulacji albo gra nie przyjęła klawisza);
+  brak spokojnego odcinka przez 2 minuty = „nie wykonano”.
+- Jeśli kursant sam zmieni poziom ustawiony przez instruktora, panel to pokazuje („Kursant zmienił na …”),
+  a zmiana trafia do dziennika próby. Agent jej nie cofa – decyduje instruktor.
+- Zmiana na żywo wymaga asysty **regulowanej**: przy ABS/TC „wył.” albo „wym.” w ustawieniach auta sesji
+  (zablokowane w `assists.ini` i na serwerze) centrala odrzuca polecenie. W sesji grupowej serwer musi
+  dopuszczać regulację (`ABS_ALLOWED`/`TC_ALLOWED` = 1, czyli „fabryczne” w ustawieniach auta).
+
+**Wezwanie do boksu.** Instruktor podaje, co zmienić (mieszanka, tankowanie, naprawa, krótka uwaga).
+Kursant dostaje komunikat w nakładce i w aplikacji RaceCoach w grze oraz głosem. Agent śledzi etapy z
+pamięci gry: wezwany → w alei (`isInPitLane`) → postój (`isInPit` / prędkość ≈ 0) → wyjazd. Minięcie
+linii mety bez zjazdu daje przypomnienie, przejazd aleją bez postoju – prośbę o ponowny zjazd. Opony,
+paliwo i naprawę kursant wybiera w menu pit stopu gry (AC nie pozwala ustawić ich z zewnątrz); po wyjeździe
+agent porównuje mieszankę z gry z poleceniem („opony zgodne” / „INNA mieszanka”). W sesji grupowej
+centrala przyjmuje tylko mieszankę dozwoloną na serwerze (`LEGAL_TYRES`). Wezwanie można odwołać.
+
+**Odcinki jazdy i analiza.** Zmiana mieszanki, ABS albo TC (przez instruktora albo kursanta) i postój w
+boksie zaczynają nowy odcinek (`stint`); okrążenie, w którym coś się zmieniło, jest oznaczone jako
+mieszane. W szczegółach próby lista okrążeń jest podzielona na odcinki z opisem auta, a nad nią jest
+dziennik zmian (`car_events`). Analiza ostrzega, gdy porównywane okrążenie jest mieszane albo gdy
+porównywane okrążenia jechano na innych ustawieniach.
+
+Do sprawdzenia na stanowisku z AC: czy gra przyjmuje klawisze F13–F16 i SendInput w pełnym ekranie,
+jakie wartości `physics.abs`/`physics.tc` odpowiadają poziomom ABS/TC oraz zachowanie flag
+`isInPit`/`isInPitLane` przy postoju w boksie.
+
 ## Pogoda i CSP
 
 Podstawowy adapter obsługuje lokalne pakiety pogody oraz godziny dzienne 08:00–18:00.

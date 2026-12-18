@@ -195,11 +195,12 @@ def register_coaching_routes(app, db):
         if record["station_id"] != source["id"]:
             raise HTTPException(403, "Próba należy do innego stanowiska")
         with db.transaction() as c:
-            c.execute("INSERT OR IGNORE INTO laps(attempt_id,lap_no,lap,time_ms,valid,offtracks,reason,tips,trace,created,outlap,race_lap) "
-                      "VALUES (?,?,?,?,?,?,?,?,?,?,?,?)",
+            c.execute("INSERT OR IGNORE INTO laps(attempt_id,lap_no,lap,time_ms,valid,offtracks,reason,tips,trace,created,outlap,race_lap,"
+                      "stint,mixed,car) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
                       (attempt_id, body.lap_no, body.lap, body.time_ms, int(body.valid), body.offtracks, body.reason,
                        dump(body.tips), dump(body.trace) if body.trace else None, time.time(), int(body.outlap),
-                       None if body.race_lap is None else int(body.race_lap)))
+                       None if body.race_lap is None else int(body.race_lap), body.stint, int(body.mixed),
+                       dump(body.car) if body.car else None))
             if body.race_lap:
                 # Wyścig ruszył bez sygnału z panelu (serwer sam przeszedł do wyścigu): zapisujemy start,
                 # żeby panel pokazał pozycje i nie proponował już sygnału.
@@ -214,10 +215,12 @@ def register_coaching_routes(app, db):
     def attempt_coach(attempt_id: str, current=Depends(user)):
         from .training import can_read_attempt
         can_read_attempt(db, attempt_id, current, whole=True)
-        rows = db.all("SELECT lap_no,lap,time_ms,valid,offtracks,reason,tips FROM laps WHERE attempt_id=? ORDER BY lap_no", (attempt_id,))
+        rows = db.all("SELECT lap_no,lap,time_ms,valid,offtracks,reason,tips,stint,mixed,car FROM laps WHERE attempt_id=? ORDER BY lap_no", (attempt_id,))
         for row in rows:
             row["tips"] = json.loads(row["tips"])
             row["valid"] = bool(row["valid"])
+            row["mixed"] = bool(row["mixed"])
+            row["car"] = json.loads(row["car"]) if row["car"] else None
         return rows
 
     app.state.attempt_handlers = {**getattr(app.state, "attempt_handlers", {}), "coach": attempt_coach}

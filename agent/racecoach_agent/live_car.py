@@ -1,0 +1,466 @@
+"""Sterowanie autem w trakcie jazdy: ABS i kontrola trakcji z panelu instruktora oraz wezwanie do boksu.
+
+ABS/TC: AC nie ma interfejsu do ustawiania poziomu z zewnątrz, więc agent naciska za kursanta te same
+akcje, których używa kierowca (ABS+/ABS−, TC+/TC− z ``cfg/controls.ini``, sekcje ABSUP/ABSDN/TCUP/TCDN
+jak w Content Managerze; ``KEY`` = kod klawisza Windows zapisany szesnastkowo, -1 = brak). Przed sesją
+agent zostawia istniejące przypisania klawiatury, a brakującym nadaje F13–F16 (nie ma ich na zwykłych
+klawiaturach, więc nie kolidują z ustawieniami kursanta). Plik jest kopiowany i przywracany po sesji.
+
+Każde naciśnięcie jest sprawdzane odczytem z gry (``physics.abs``/``physics.tc``, 0 = wyłączone).
+Agent naciska tylko na spokojnym odcinku (małe przeciążenie boczne, bez hamowania) albo na postoju i tylko
+wtedy, gdy okno gry jest aktywne – zmiana w zakręcie albo w hamowaniu mogłaby zaskoczyć kursanta.
+Liczba poziomów zależy od auta (``electronics.ini`` w zaszyfrowanym ``data.acd``), dlatego „+”/„−” to
+jeden krok, a „wyłącz” schodzi w dół do zera; brak zmiany po naciśnięciu = koniec skali albo auto bez
+regulacji.
+
+Wezwanie do boksu: komunikat dla kursanta i śledzenie etapów z pamięci gry (wezwany → w alei → postój
+→ wyjazd). Opony, paliwo i naprawy kursant wybiera w menu pit stopu gry; po wyjeździe agent porównuje
+mieszankę z poleceniem instruktora.
+"""
+from __future__ import annotations
+
+import os
+import re
+import shutil
+import threading
+import time
+from pathlib import Path
+
+from .car_settings import compound_matches
+from .csp_weather import set_ini_values
+
+ASSISTS = ("abs", "tc")
+SECTIONS = {"abs": ("ABSUP", "ABSDN"), "tc": ("TCUP", "TCDN")}
+# F13–F16 (VK_F13 = 0x7C … VK_F16 = 0x7F).
+DEFAULT_KEYS = {"ABSUP": 0x7C, "ABSDN": 0x7D, "TCUP": 0x7E, "TCDN": 0x7F}
+NAMES = {"abs": "ABS", "tc": "Kontrola trakcji"}
+ACTIONS = ("off", "down", "up")
+
+CALM_G = 0.35        # maks. przeciążenie boczne [g] na „prostej”
+CALM_BRAKE = 0.05    # bez hamowania
+CALM_HOLD_S = 0.4    # spokojny odcinek musi trwać chwilę
+STOPPED_KMH = 1.0
+HOLD_S = 0.06        # czas wciśnięcia klawisza (gra odczytuje klawiaturę co klatkę)
+SETTLE_S = 0.8       # czas na odczyt zmiany z gry po puszczeniu klawisza
+EPS = 1e-3
+MAX_PRESSES = 20
+MISSES = 2           # tyle naciśnięć bez zmiany = koniec skali / brak regulacji
+TIMEOUT_S = 120
+
+
+# ------------------------------------------------------------------ controls.ini
+def ini_value(text, section, key):
+    """Wartość klucza w sekcji INI (bez rozróżniania wielkości liter) albo None."""
+    inside = False
+    for line in text.splitlines():
+        stripped = line.strip()
+        if stripped.startswith("["):
+            inside = stripped.lower() == f"[{section.lower()}]"
+            continue
+        if inside:
+            match = re.match(r"\s*([A-Za-z0-9_]+)\s*=\s*(.*?)\s*$", line)
+            if match and match.group(1).upper() == key.upper():
+                return match.group(2)
+    return None
+
+
+def has_section(text, section):
+    return any(line.strip().lower() == f"[{section.lower()}]" for line in text.splitlines())
+
+
+def parse_key(value):
+    """Kod klawisza z ``KEY`` (0x7C albo 124); -1, pusty albo nieczytelny = brak przypisania."""
+    if value is None:
+        return None
+    value = value.split(";", 1)[0].strip()
+    try:
+        code = int(value, 16) if value.lower().startswith("0x") else int(value)
+    except ValueError:
+        return None
+    return code if 0 < code < 256 else None
+
+
+class ControlsFile:
+    """``Documents/Assetto Corsa/cfg/controls.ini``: klawisze ABS/TC dla agenta, z kopią i przywróceniem."""
+
+    def __init__(self, documents, data_dir):
+        self.path = Path(documents) / "cfg/controls.ini"
+        self.data_dir = Path(data_dir)
+        self.backup = self.data_dir / "controls.ini.backup"
+
+    def pending_restore(self):
+        return self.backup.exists()
+
+    def prepare(self):
+        """Zwraca {sekcja: kod klawisza}. Bez controls.ini (sterowanie gry nieskonfigurowane) – RuntimeError."""
+        if not self.path.exists():
+            raise RuntimeError("Brak cfg/controls.ini – skonfiguruj sterowanie w grze, żeby instruktor mógł zmieniać ABS/TC")
+        text = self.path.read_text(encoding="utf-8-sig", errors="replace")
+        keys, missing = {}, {}
+        for section, default in DEFAULT_KEYS.items():
+            code = parse_key(ini_value(text, section, "KEY"))
+            if code is None:
+                missing[section] = default
+                code = default
+            keys[section] = code
+        if missing:
+            self.data_dir.mkdir(parents=True, exist_ok=True)
+            if not self.backup.exists():
+                shutil.copy2(self.path, self.backup)
+            for section, code in missing.items():
+                values = {"KEY": f"0x{code:X}"}
+                if not has_section(text, section):
+                    values = {"JOY": "-1", "BUTTON": "-1", **values}
+                text = set_ini_values(text, section, values)
+            temporary = self.path.with_suffix(".racecoach.tmp")
+            temporary.write_text(text, encoding="utf-8")
+            temporary.replace(self.path)
+        return keys
+
+    def restore(self):
+        if self.backup.exists():
+            shutil.copy2(self.backup, self.path)
+            self.backup.unlink()
+
+
+# ------------------------------------------------------------------ klawiatura (Windows)
+class KeySender:
+    """Wciśnięcia klawiszy przez SendInput, tylko do aktywnego okna gry (proces ``pid``)."""
+
+    def __init__(self, pid):
+        if os.name != "nt":
+            raise RuntimeError("Sterowanie klawiaturą gry wymaga Windows")
+        import ctypes
+        from ctypes import wintypes
+        self.ctypes, self.pid = ctypes, pid
+        self.user32 = ctypes.WinDLL("user32", use_last_error=True)
+
+        class KEYBDINPUT(ctypes.Structure):
+            _fields_ = [("wVk", wintypes.WORD), ("wScan", wintypes.WORD), ("dwFlags", wintypes.DWORD),
+                        ("time", wintypes.DWORD), ("dwExtraInfo", ctypes.c_size_t)]
+
+        class MOUSEINPUT(ctypes.Structure):
+            _fields_ = [("dx", wintypes.LONG), ("dy", wintypes.LONG), ("mouseData", wintypes.DWORD),
+                        ("dwFlags", wintypes.DWORD), ("time", wintypes.DWORD), ("dwExtraInfo", ctypes.c_size_t)]
+
+        class UNION(ctypes.Union):
+            _fields_ = [("ki", KEYBDINPUT), ("mi", MOUSEINPUT)]
+
+        class INPUT(ctypes.Structure):
+            _fields_ = [("type", wintypes.DWORD), ("u", UNION)]
+
+        self.INPUT, self.KEYBDINPUT = INPUT, KEYBDINPUT
+        self.user32.SendInput.argtypes = [wintypes.UINT, ctypes.POINTER(INPUT), ctypes.c_int]
+        self.user32.SendInput.restype = wintypes.UINT
+        self.user32.MapVirtualKeyW.argtypes = [wintypes.UINT, wintypes.UINT]
+        self.user32.MapVirtualKeyW.restype = wintypes.UINT
+        self.user32.GetForegroundWindow.restype = wintypes.HWND
+        self.user32.GetWindowThreadProcessId.argtypes = [wintypes.HWND, ctypes.POINTER(wintypes.DWORD)]
+
+    def focused(self):
+        from ctypes import wintypes
+        window = self.user32.GetForegroundWindow()
+        if not window:
+            return False
+        pid = wintypes.DWORD()
+        self.user32.GetWindowThreadProcessId(window, self.ctypes.byref(pid))
+        return pid.value == self.pid
+
+    def key(self, code, down):
+        # Kod klawisza i skankod: gra czytająca klawiaturę przez DirectInput widzi skankod.
+        event = self.INPUT(type=1)
+        event.u.ki = self.KEYBDINPUT(wVk=code, wScan=self.user32.MapVirtualKeyW(code, 0),
+                                     dwFlags=0 if down else 2, time=0, dwExtraInfo=0)
+        if self.user32.SendInput(1, self.ctypes.byref(event), self.ctypes.sizeof(self.INPUT)) != 1:
+            raise OSError("SendInput odrzucił naciśnięcie klawisza")
+
+
+# ------------------------------------------------------------------ ABS i kontrola trakcji
+class AssistController:
+    """Zlecenia instruktora (wyłącz / − / +) wykonywane naciśnięciami klawiszy ze sprawdzeniem odczytem z gry.
+
+    ``tick`` wołany z pętli odczytu (100 Hz) – bez czekania i bez usypiania wątku.
+    """
+
+    def __init__(self, keys=None, press=None, focused=None, locked=None, unavailable="", clock=time.monotonic):
+        self.keys = keys or {}
+        self.press = press
+        self.focused = focused or (lambda: True)
+        self.locked = {k: v for k, v in (locked or {}).items() if v in ("off", "on")}
+        self.unavailable = unavailable if unavailable or (keys and press) else "Brak sterowania klawiaturą gry"
+        self.clock = clock
+        self.lock = threading.Lock()
+        self.values = {a: None for a in ASSISTS}
+        self.expected = {a: None for a in ASSISTS}   # poziom ustawiony przez instruktora (po potwierdzeniu)
+        self.manual = {}                              # kursant zmienił poziom ustawiony przez instruktora
+        self.results = {}                             # ostatni wynik zlecenia dla każdej asysty
+        self.queue = []
+        self.op = None
+        self.calm_since = None
+        self.waiting = ""
+        self.events = []
+
+    # ---------------------------------------------------------- zlecenia
+    def request(self, assist, action, request_id=None):
+        if assist not in ASSISTS or action not in ACTIONS:
+            raise RuntimeError("Nieznana asysta albo zmiana")
+        locked = self.locked.get(assist)
+        if locked:
+            state = "wyłączony" if locked == "off" else "wymuszony"
+            raise RuntimeError(f"{NAMES[assist]}: {state} w ustawieniach auta tej sesji. Zmiana na żywo wymaga "
+                               "ustawienia „fabryczne” (regulowane) w scenariuszu albo u kierowcy")
+        if self.unavailable:
+            raise RuntimeError(self.unavailable)
+        with self.lock:
+            # Nowsze zlecenie dla tej samej asysty zastępuje czekające.
+            self.queue = [q for q in self.queue if q["assist"] != assist]
+            item = {"assist": assist, "action": action, "id": request_id, "queued": self.clock()}
+            self.queue.append(item)
+            self.results[assist] = {"state": "queued", "action": action, "id": request_id}
+        return {"accepted": True, "assist": assist, "action": action}
+
+    def release(self):
+        """Puszcza wciśnięty klawisz (koniec sesji, wyłączenie agenta)."""
+        with self.lock:
+            op = self.op
+            if op and op["phase"] == "held":
+                try:
+                    self.press(op["key"], False)
+                except OSError:
+                    pass
+            self.op, self.queue = None, []
+
+    # ---------------------------------------------------------- pętla odczytu
+    def tick(self, abs_value, tc_value, lateral_g=0.0, brake=0.0, speed_kmh=0.0):
+        with self.lock:
+            now = self.clock()
+            self.values = {"abs": _number(abs_value), "tc": _number(tc_value)}
+            calm = speed_kmh < STOPPED_KMH or (abs(lateral_g) < CALM_G and brake < CALM_BRAKE)
+            self.calm_since = (self.calm_since or now) if calm else None
+            self._check_manual()
+            if self.op is None and self.queue:
+                item = self.queue.pop(0)
+                self.op = {**item, "phase": "wait", "start": now, "presses": 0, "misses": 0,
+                           "before": self.values[item["assist"]], "t": now}
+                self.results[item["assist"]] = {"state": "running", "action": item["action"], "id": item["id"]}
+            if self.op is not None:
+                self._step(now)
+
+    def _check_manual(self):
+        busy = {q["assist"] for q in self.queue} | ({self.op["assist"]} if self.op else set())
+        for assist in ASSISTS:
+            expected, value = self.expected[assist], self.values[assist]
+            if expected is None or value is None or assist in busy:
+                continue
+            if abs(value - expected) > EPS:
+                if assist not in self.manual or abs(self.manual[assist]["value"] - value) > EPS:
+                    self.manual[assist] = {"value": value, "expected": expected}
+                    self.events.append({"kind": "assist_manual", "assist": assist, "value": value, "expected": expected})
+            elif assist in self.manual:
+                self.manual.pop(assist)
+                self.events.append({"kind": "assist_manual_cleared", "assist": assist, "value": value})
+
+    def _step(self, now):
+        op = self.op
+        assist = op["assist"]
+        value = self.values[assist]
+        if op["phase"] == "wait":
+            if now - op["start"] > TIMEOUT_S:
+                return self._finish("timeout", "Przez 2 minuty nie było spokojnego odcinka albo okno gry było nieaktywne")
+            if value is None:
+                self.waiting = "brak odczytu z gry"
+                return
+            if op["action"] == "off" and value <= EPS:
+                return self._finish("applied")
+            if not self.focused():
+                self.waiting = "okno gry nieaktywne"
+                return
+            if self.calm_since is None or now - self.calm_since < CALM_HOLD_S:
+                self.waiting = "czekam na prostą albo postój"
+                return
+            self.waiting = ""
+            up, down = SECTIONS[assist]
+            op["key"] = self.keys[up if op["action"] == "up" else down]
+            op["ref"] = value
+            try:
+                self.press(op["key"], True)
+            except OSError as exc:
+                return self._finish("failed", str(exc))
+            op["phase"], op["t"] = "held", now
+        elif op["phase"] == "held":
+            if now - op["t"] >= HOLD_S:
+                try:
+                    self.press(op["key"], False)
+                except OSError as exc:
+                    return self._finish("failed", str(exc))
+                op["phase"], op["t"] = "settle", now
+        elif op["phase"] == "settle":
+            if value is not None and abs(value - op["ref"]) > EPS:
+                op["presses"] += 1
+                if op["action"] == "off" and value > EPS and op["presses"] < MAX_PRESSES:
+                    op["phase"] = "wait"
+                    return
+                return self._finish("applied")
+            if now - op["t"] >= SETTLE_S:
+                op["misses"] += 1
+                if op["action"] == "off" and op["presses"]:
+                    # Zeszło, ile się dało, ale nie do zera: najniższy poziom auta nie jest „wyłączony”.
+                    return self._finish("limit", "Najniższy poziom w tym aucie nie wyłącza asysty")
+                if op["misses"] >= MISSES:
+                    return self._finish("limit", "Bez zmiany: koniec skali, auto bez regulacji albo gra nie przyjęła klawisza")
+                op["phase"] = "wait"
+
+    def _finish(self, state, reason=""):
+        op, self.op = self.op, None
+        assist = op["assist"]
+        value = self.values[assist]
+        self.waiting = ""
+        if state in ("applied", "limit") and value is not None:
+            self.expected[assist] = value
+            self.manual.pop(assist, None)
+        result = {"state": state, "action": op["action"], "id": op["id"], "before": op["before"], "after": value,
+                  "presses": op["presses"], "reason": reason}
+        self.results[assist] = result
+        self.events.append({"kind": "assist", "assist": assist, **result})
+
+    # ---------------------------------------------------------- dla agenta
+    def take_events(self):
+        with self.lock:
+            events, self.events = self.events, []
+        return events
+
+    def state(self):
+        with self.lock:
+            busy = self.op["assist"] if self.op else None
+            return {"available": not self.unavailable, "reason": self.unavailable, "locked": dict(self.locked),
+                    "values": dict(self.values), "expected": dict(self.expected), "manual": dict(self.manual),
+                    "results": {k: dict(v) for k, v in self.results.items()}, "busy": busy,
+                    "queued": [q["assist"] for q in self.queue], "waiting": self.waiting if busy else ""}
+
+
+def _number(value):
+    try:
+        value = float(value)
+    except (TypeError, ValueError):
+        return None
+    return round(value, 4) if value == value and value >= 0 else None
+
+
+# ------------------------------------------------------------------ wezwanie do boksu
+class PitCall:
+    """Etapy wezwania do boksu z pamięci gry: called → pitlane → stopped → done.
+
+    ``drive_through`` (przejazd aleją bez postoju) i ``remind`` (minięte okrążenie) wracają do ``called``.
+    """
+
+    def __init__(self, clock=time.time):
+        self.clock = clock
+        self.lock = threading.Lock()
+        self.request = None
+        self.status = "none"
+        self.laps_at_call = None
+        self.reminders = 0
+        self.result = None
+        self.events = []
+        self.updated = None
+
+    def call(self, request):
+        with self.lock:
+            self.request = {"id": request.get("id"), "tyres": (request.get("tyres") or "").strip(),
+                            "refuel": bool(request.get("refuel")), "repair": bool(request.get("repair")),
+                            "note": " ".join(str(request.get("note") or "").split())[:120]}
+            self.status, self.laps_at_call, self.reminders, self.result = "called", None, 0, None
+            self._event("called")
+
+    def cancel(self):
+        with self.lock:
+            if self.status in ("none", "done", "cancelled"):
+                return False
+            self.status = "cancelled"
+            self._event("cancelled")
+            return True
+
+    def update(self, in_pit_lane, in_pit, speed_kmh, laps, compound=""):
+        """Zwraca listę zdarzeń dla kursanta: remind, drive_through, stopped, done."""
+        notices = []
+        with self.lock:
+            if self.status == "called":
+                if self.laps_at_call is None:
+                    self.laps_at_call = laps
+                if in_pit_lane or in_pit:
+                    self.status = "pitlane"
+                    self._event("pitlane")
+                elif laps > self.laps_at_call:
+                    self.laps_at_call = laps
+                    self.reminders += 1
+                    self._event("remind")
+                    notices.append("remind")
+            # Wjazd i postój mogą przyjść w tym samym odczycie (np. po przerwie w odczytach).
+            if self.status == "pitlane":
+                if speed_kmh < STOPPED_KMH:
+                    self.status = "stopped"
+                    self._event("stopped")
+                    notices.append("stopped")
+                elif not in_pit_lane and not in_pit:
+                    self.status, self.laps_at_call = "called", laps
+                    self._event("drive_through")
+                    notices.append("drive_through")
+            elif self.status == "stopped":
+                if not in_pit_lane and not in_pit:
+                    tyres = self.request["tyres"]
+                    match = compound_matches(compound, tyres) if tyres else None
+                    check = "none" if not tyres else {True: "verified", False: "mismatch", None: "unverified"}[match]
+                    self.result = {"tyres": check, "compound": compound}
+                    self.status = "done"
+                    self._event("done", **self.result)
+                    notices.append("done")
+        return notices
+
+    def _event(self, stage, **extra):
+        self.updated = self.clock()
+        self.events.append({"kind": "pit", "stage": stage, "request": dict(self.request or {}),
+                            "reminders": self.reminders, **extra})
+
+    def take_events(self):
+        with self.lock:
+            events, self.events = self.events, []
+        return events
+
+    def state(self):
+        with self.lock:
+            return {"status": self.status, "request": dict(self.request) if self.request else None,
+                    "reminders": self.reminders, "result": self.result, "updated": self.updated}
+
+
+def pit_message(request):
+    """Tekst w nakładce i w aplikacji RaceCoach w grze."""
+    parts = []
+    if request.get("tyres"):
+        parts.append(f"opony {request['tyres']}")
+    if request.get("refuel"):
+        parts.append("tankowanie")
+    if request.get("repair"):
+        parts.append("naprawa")
+    text = "ZJEDŹ DO BOKSU" + (": " + ", ".join(parts) if parts else "")
+    note = " ".join(str(request.get("note") or "").split())
+    return f"{text} · {note}" if note else text
+
+
+class LiveCar:
+    """Stan auta w trakcie jazdy dla jednej próby: asysty, wezwanie do boksu i ostatni odczyt."""
+
+    def __init__(self, assists, pit=None):
+        self.assists, self.pit = assists, pit or PitCall()
+        self.compound = ""
+
+    def take_events(self):
+        return self.assists.take_events() + self.pit.take_events()
+
+    def state(self):
+        return {"assists": self.assists.state(), "pit": self.pit.state(), "compound": self.compound}
+
+
+def locked_assists(settings):
+    """Asysty zablokowane ustawieniami auta sesji: „wył.” albo „wymuszone” nie da się zmieniać na żywo."""
+    settings = settings or {}
+    return {a: settings.get(a) for a in ASSISTS if settings.get(a) in ("off", "on")}

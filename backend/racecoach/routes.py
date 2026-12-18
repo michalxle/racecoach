@@ -72,6 +72,8 @@ def register_routes(app, db):
     register_extras(app, db)
     from .station_screen import register_station_screen
     register_station_screen(app, db)
+    from .live_car import register_live_car
+    register_live_car(app, db)
 
 
 def rivals(db, station_id):

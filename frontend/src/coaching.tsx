@@ -1,8 +1,9 @@
-import { useEffect, useMemo, useState } from "react";
+import { Fragment, useEffect, useMemo, useState } from "react";
 import { Award, Medal, Timer, Trophy } from "lucide-react";
 import { api, date } from "./api";
 import { SearchSelect } from "./content";
 import type { Data } from "./types";
+import { assistValue } from "./livecar";
 
 export type CoachTips = {
   lap_no?: number;
@@ -148,18 +149,92 @@ type LapRow = {
   offtracks: number;
   reason: string;
   tips: Partial<CoachTips>;
+  stint?: number;
+  mixed?: boolean;
+  car?: { compound?: string; abs?: number | null; tc?: number | null } | null;
 };
+
+type CarEventRow = {
+  kind: "assist" | "assist_manual" | "assist_manual_cleared" | "pit";
+  assist: "abs" | "tc" | null;
+  stage: string;
+  lap_no: number;
+  detail: {
+    state?: string;
+    action?: string;
+    before?: number | null;
+    after?: number | null;
+    value?: number;
+    expected?: number;
+    tyres?: string;
+    compound?: string;
+    reason?: string;
+    request?: { tyres?: string; refuel?: boolean; repair?: boolean };
+  };
+};
+
+const stageNames: Record<string, string> = {
+  called: "wezwany do boksu",
+  remind: "przypomnienie o zjeździe",
+  pitlane: "wjazd do alei",
+  drive_through: "przejazd aleją bez postoju",
+  stopped: "postój w boksie",
+  done: "wyjazd z boksu",
+  cancelled: "wezwanie odwołane",
+};
+
+function carEventText(e: CarEventRow) {
+  const name = e.assist === "tc" ? "Kontrola trakcji" : "ABS";
+  const d = e.detail;
+  if (e.kind === "assist")
+    return d.state === "applied"
+      ? `${name}: ${assistValue(d.before)} → ${assistValue(d.after)} (instruktor)`
+      : `${name}: bez zmiany${d.reason ? ` – ${d.reason}` : ""}`;
+  if (e.kind === "assist_manual")
+    return `${name}: kursant zmienił na ${assistValue(d.value)} (ustawione ${assistValue(d.expected)})`;
+  if (e.kind === "assist_manual_cleared")
+    return `${name}: wrócił do poziomu instruktora`;
+  let text = stageNames[e.stage] ?? e.stage;
+  if (e.stage === "called" && d.request?.tyres)
+    text += ` (opony ${d.request.tyres})`;
+  if (e.stage === "done" && d.tyres && d.tyres !== "none")
+    text +=
+      d.tyres === "verified"
+        ? ` – opony zgodne (${d.compound})`
+        : d.tyres === "mismatch"
+          ? ` – INNA mieszanka (${d.compound || "?"})`
+          : " – mieszanka niepotwierdzona";
+  return "Pit stop: " + text;
+}
+
+function stintText(lap: LapRow) {
+  const car = lap.car;
+  const parts = [`Odcinek ${lap.stint ?? 1}`];
+  if (car?.compound) parts.push(`opony ${car.compound}`);
+  if (car?.abs != null) parts.push(`ABS ${assistValue(car.abs)}`);
+  if (car?.tc != null) parts.push(`TC ${assistValue(car.tc)}`);
+  return parts.join(" · ");
+}
 
 /** Okrążenia zmierzone przez grę i wskazówki trenera dla jednej próby. */
 export function AttemptCoach({ attemptId }: { attemptId: string }) {
   const [laps, setLaps] = useState<LapRow[] | null>(null);
+  const [events, setEvents] = useState<CarEventRow[]>([]);
   useEffect(() => {
     setLaps(null);
+    setEvents([]);
     api<LapRow[]>(`/attempts/${attemptId}/coach`)
       .then(setLaps)
       .catch(() => setLaps([]));
+    api<CarEventRow[]>(`/attempts/${attemptId}/car-events`)
+      .then(setEvents)
+      .catch(() => setEvents([]));
   }, [attemptId]);
   if (!laps || !laps.length) return null;
+  const stints = laps.some((l) => (l.stint ?? 1) > 1);
+  const shown = events.filter(
+    (e) => e.kind !== "pit" || !["pitlane", "remind"].includes(e.stage),
+  );
   const best = Math.min(...laps.filter((l) => l.valid).map((l) => l.time_ms));
   return (
     <section className="panel coach-laps">
@@ -169,33 +244,54 @@ export function AttemptCoach({ attemptId }: { attemptId: string }) {
           <h2>Okrążenia z gry i wskazówki</h2>
         </div>
       </div>
+      {!!shown.length && (
+        <ul className="car-events" aria-label="Zmiany auta w trakcie jazdy">
+          {shown.map((e, i) => (
+            <li key={i}>
+              Okr. {e.lap_no}: {carEventText(e)}
+            </li>
+          ))}
+        </ul>
+      )}
       <ol>
-        {laps.map((l) => (
-          <li key={l.lap_no} className={l.valid ? "" : "invalid"}>
-            <div className="lap-head">
-              <b>Okrążenie {l.lap_no}</b>
-              <span
-                className={`mono ${l.time_ms === best ? "best" : ""}`}
-                title={l.valid ? undefined : `Nieważne: ${l.reason}`}
-              >
-                {ms(l.time_ms)}
-              </span>
-              <span className="muted">
-                {l.valid
-                  ? l.offtracks
-                    ? `${l.offtracks} wyjazdów`
-                    : "czyste"
-                  : `nieważne (${l.reason || "poza torem"})`}
-              </span>
-            </div>
-            {l.tips?.summary && <p>{l.tips.summary}</p>}
-            {l.tips?.lines?.map((t) => (
-              <p key={t.corner} className="tip">
-                <span className="corner">{t.corner}</span>
-                {t.text.replace(/^Zakręt \d+, /, "")}
-              </p>
-            ))}
-          </li>
+        {laps.map((l, i) => (
+          <Fragment key={l.lap_no}>
+            {stints &&
+              (i === 0 || (laps[i - 1].stint ?? 1) !== (l.stint ?? 1)) && (
+                <li className="stint-head">{stintText(l)}</li>
+              )}
+            <li className={l.valid ? "" : "invalid"}>
+              <div className="lap-head">
+                <b>Okrążenie {l.lap_no}</b>
+                <span
+                  className={`mono ${l.time_ms === best ? "best" : ""}`}
+                  title={l.valid ? undefined : `Nieważne: ${l.reason}`}
+                >
+                  {ms(l.time_ms)}
+                </span>
+                <span className="muted">
+                  {l.valid
+                    ? l.offtracks
+                      ? `${l.offtracks} wyjazdów`
+                      : "czyste"
+                    : `nieważne (${l.reason || "poza torem"})`}
+                </span>
+              </div>
+              {l.mixed && (
+                <p className="mixed-note">
+                  W tym okrążeniu zmieniły się ustawienia auta – nie porównuj go
+                  jak zwykłego.
+                </p>
+              )}
+              {l.tips?.summary && <p>{l.tips.summary}</p>}
+              {l.tips?.lines?.map((t) => (
+                <p key={t.corner} className="tip">
+                  <span className="corner">{t.corner}</span>
+                  {t.text.replace(/^Zakręt \d+, /, "")}
+                </p>
+              ))}
+            </li>
+          </Fragment>
         ))}
       </ol>
     </section>

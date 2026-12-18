@@ -10,6 +10,7 @@ from pathlib import Path
 
 from . import car_settings as car
 from .csp_weather import CspWeather
+from .live_car import ControlsFile
 from .shared_memory import ACReader
 
 
@@ -32,6 +33,9 @@ class Launcher:
         self.weather = CspWeather(self.game_dir, self.documents, self.data_dir)
         self.weather_active = False
         self.assists = car.AssistsFile(self.documents, self.data_dir)
+        # Klawisze ABS/TC dla sterowania z panelu instruktora (None = niedostępne, powód w controls_error).
+        self.controls = ControlsFile(self.documents, self.data_dir)
+        self.assist_keys, self.controls_error = None, ""
 
     def weather_presets(self):
         folder = self.game_dir / "content/weather"
@@ -83,7 +87,7 @@ class Launcher:
                 raise RuntimeError("Deszcz w sesji grupowej wymaga AssettoServer z CSP WeatherFX na komputerze centrali; nie zostanie uruchomiony jako suchy")
             if not self.weather.available():
                 raise RuntimeError("Deszcz wymaga Custom Shaders Patch z włączonym WeatherFX (folder extension w grze); nie zostanie uruchomiony jako suchy")
-        if self.backup.exists() or self.existed.exists() or self.weather.pending_restore() or self.assists.pending_restore():
+        if self.backup.exists() or self.existed.exists() or self.weather.pending_restore() or self.assists.pending_restore() or self.controls.pending_restore():
             raise RuntimeError("Pozostała kopia konfiguracji po poprzednim uruchomieniu. Uruchom agenta z --restore-config po zamknięciu gry")
         if scenario["mode"] == "multiplayer" and not scenario.get("connection"):
             raise RuntimeError("Brak konfiguracji serwera sesji grupowej")
@@ -145,6 +149,11 @@ class Launcher:
                 self.weather_active = True
             # Asysty i tempo zużycia także w sesji grupowej: serwer tylko pozwala/zabrania, włącza je klient.
             self.assists.apply(scenario.get("car_settings"))
+            # Brak klawiszy ABS/TC nie blokuje jazdy – tylko sterowania asystami z panelu.
+            try:
+                self.assist_keys, self.controls_error = self.controls.prepare(), ""
+            except (OSError, RuntimeError) as exc:
+                self.assist_keys, self.controls_error = None, str(exc)
             temporary = race_file.with_suffix(".racecoach.tmp")
             with temporary.open("w", encoding="utf-8") as f:
                 # AC czyta "KLUCZ=wartość"; spacje wokół "=" trafiają do wartości (TRACK NOT FOUND).
@@ -231,6 +240,8 @@ class Launcher:
         self.weather.restore()
         self.weather_active = False
         self.assists.restore()
+        self.controls.restore()
+        self.assist_keys = None
         race_file = self.documents / "cfg/race.ini"
         if self.backup.exists():
             shutil.copy2(self.backup, race_file)

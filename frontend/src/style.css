@@ -3798,3 +3798,118 @@ label.toggle-archived input {
   width: auto;
   max-width: 280px;
 }
+
+/* Auto w trakcie jazdy: ABS/TC z panelu i wezwanie do boksu (karta stanowiska). */
+.car-live {
+  margin: 0 24px 16px;
+  padding: 12px 14px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: #fbfcfd;
+  font-size: 12px;
+}
+.car-live-head {
+  display: flex;
+  justify-content: space-between;
+  gap: 10px;
+  margin-bottom: 8px;
+}
+.car-live .small {
+  font-size: 11px;
+  margin: 4px 0 8px;
+}
+.assist-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 52px auto;
+  align-items: center;
+  gap: 8px;
+  padding: 3px 0;
+}
+.assist-buttons {
+  display: inline-flex;
+  gap: 2px;
+}
+.assist-buttons .icon-button {
+  width: 27px;
+  height: 27px;
+  border: 1px solid #dfe5e9;
+  background: #fff;
+}
+.assist-buttons .icon-button:disabled {
+  opacity: 0.4;
+  cursor: default;
+}
+.assist-state {
+  grid-column: 1 / -1;
+  margin-top: -2px;
+  font-size: 11px;
+}
+.assist-state:empty {
+  display: none;
+}
+.assist-manual {
+  grid-column: 1 / -1;
+  color: #b35c2e;
+  font-size: 11px;
+}
+.pit-row {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 10px;
+  margin-top: 8px;
+  padding-top: 8px;
+  border-top: 1px solid var(--border);
+}
+.pit-row.pit-called span,
+.pit-row.pit-pitlane span,
+.pit-row.pit-stopped span {
+  color: #b35c2e;
+  font-weight: 600;
+}
+.pit-form {
+  display: grid;
+  grid-template-columns: 1fr auto auto;
+  gap: 4px 12px;
+  align-items: end;
+  margin-top: 8px;
+}
+.pit-form label {
+  margin-bottom: 6px;
+}
+.pit-form label.check-row {
+  align-items: center;
+  margin-bottom: 14px;
+}
+.pit-form .wide {
+  grid-column: 1 / -1;
+}
+.pit-form .button.small {
+  justify-self: start;
+}
+.coach-laps li.stint-head {
+  border: 0;
+  padding: 6px 0 0;
+  font-size: 11px;
+  font-weight: 600;
+  color: #536b7b;
+}
+.coach-laps .mixed-note {
+  font-size: 11px;
+  color: #b35c2e;
+}
+.coach-laps .car-events {
+  margin: 0 24px 12px;
+  padding: 10px 14px;
+  list-style: none;
+  border-radius: 8px;
+  background: #fbfcfd;
+  border: 1px solid var(--border);
+  display: grid;
+  gap: 2px;
+}
+.coach-laps .car-events li {
+  border: 0;
+  border-radius: 0;
+  padding: 1px 0;
+}

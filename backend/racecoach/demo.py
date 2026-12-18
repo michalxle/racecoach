@@ -6,7 +6,7 @@ import json
 import math
 import time
 
-from .db import dump
+from .db import dump, uid
 from .routes import apply_command_result
 from .security import digest, password_hash
 from .telemetry import load_samples, split_laps, store_chunk
@@ -68,6 +68,79 @@ def demo_lap(factor=1.0, variant=0, lap=0, seq_start=0, start_time=0, n=1600):
                        "steer": math.sin(p * 2 * math.pi) * .2 + slow * .25,
                        "gear": max(2, min(6, int(speed / 32))), "rpm": 4000 + speed * 18, "valid": True})
     return points
+
+
+# Demo bez gry: ABS/TC i pit stop symulowane (jawnie oznaczone), żeby pokazać panel instruktora.
+DEMO_PIT_STAGES = [(2, "pitlane"), (4, "stopped"), (7, "done")]
+
+
+def demo_car_state():
+    return {"simulated": True, "compound": "SM",
+            "assists": {"available": True, "reason": "", "locked": {}, "values": {"abs": 2.0, "tc": 3.0},
+                        "expected": {"abs": None, "tc": None}, "manual": {}, "results": {}, "busy": None,
+                        "queued": [], "waiting": ""},
+            "pit": {"status": "none", "request": None, "reminders": 0, "result": None, "updated": None}}
+
+
+def demo_car_event(db, attempt_id, kind, detail, assist=None, stage=""):
+    with db.transaction() as c:
+        c.execute("INSERT INTO car_events VALUES (?,?,?,?,?,?,?,?,?,?)",
+                  (uid(), attempt_id, kind, assist, stage, 1, 1, 0, dump({**detail, "simulated": True}), time.time()))
+
+
+def demo_command(db, state, job, cmd, payload):
+    """set_assist / pit_call / pit_cancel na stanowisku demonstracyjnym."""
+    live = state.get("car_live") or demo_car_state()
+    state["car_live"] = live
+    attempt_id = payload.get("attempt_id")
+    if cmd["kind"] == "set_assist":
+        assists, assist = live["assists"], payload["assist"]
+        before = assists["values"][assist]
+        after = 0.0 if payload["action"] == "off" else max(0.0, min(5.0, before + (1 if payload["action"] == "up" else -1)))
+        state_name = "applied" if after != before or payload["action"] == "off" else "limit"
+        result = {"state": state_name, "action": payload["action"], "id": payload.get("request_id"), "before": before,
+                  "after": after, "presses": int(abs(after - before)), "reason": "" if state_name == "applied" else "Koniec skali (demo)"}
+        assists["values"][assist] = after
+        assists["expected"][assist] = after
+        assists["results"][assist] = result
+        demo_car_event(db, attempt_id, "assist", result, assist=assist)
+        return {"accepted": True, "simulated": True}
+    if cmd["kind"] == "pit_call":
+        request = {k: payload.get(k) for k in ("id", "tyres", "refuel", "repair", "note")}
+        live["pit"] = {"status": "called", "request": request, "reminders": 0, "result": None, "updated": time.time()}
+        if job is not None:
+            job["pit_at"] = time.time()
+        demo_car_event(db, attempt_id, "pit", {"request": request}, stage="called")
+        return {"called": True, "simulated": True}
+    cancelled = live["pit"]["status"] not in ("none", "done", "cancelled")
+    if cancelled:
+        live["pit"].update(status="cancelled", updated=time.time())
+        demo_car_event(db, attempt_id, "pit", {"request": live["pit"]["request"]}, stage="cancelled")
+    if job is not None:
+        job.pop("pit_at", None)
+    return {"cancelled": cancelled, "simulated": True}
+
+
+def demo_pit_progress(db, state, job):
+    """Symulowane etapy pit stopu: kilka sekund na każdy (demo nie ma alei serwisowej)."""
+    live, started = state.get("car_live"), job.get("pit_at")
+    if not live or started is None:
+        return
+    pit = live["pit"]
+    order = ["called"] + [stage for _, stage in DEMO_PIT_STAGES]
+    for delay, stage in DEMO_PIT_STAGES:
+        if time.time() - started < delay or order.index(stage) <= order.index(pit["status"]):
+            continue
+        pit.update(status=stage, updated=time.time())
+        detail = {"request": pit["request"]}
+        if stage == "done":
+            tyres = (pit["request"] or {}).get("tyres") or ""
+            if tyres:
+                live["compound"] = tyres
+            pit["result"] = {"tyres": "verified" if tyres else "none", "compound": live["compound"]}
+            detail.update(pit["result"])
+            job.pop("pit_at", None)
+        demo_car_event(db, job["attempt_id"], "pit", detail, stage=stage)
 
 
 def station_state():
@@ -165,13 +238,19 @@ async def demo_loop(db, app=None):
                     first = demo_lap(1.02 if source["id"] == "demo-01" else 1.045, .5)
                     second = demo_lap(1.015, .3, lap=1, seq_start=len(first), start_time=first[-1]["t"] + .01)
                     jobs[source["id"]] = {"samples": first + second, "index": 0, "attempt_id": payload["attempt_id"], "config": actual}
-                    state.update({"game": "live", "active_attempt": payload["attempt_id"]})
+                    state.update({"game": "live", "active_attempt": payload["attempt_id"], "car_live": demo_car_state()})
                 elif cmd["kind"] == "stop_session":
                     jobs.pop(source["id"], None)
                     record = db.one("SELECT config FROM attempts WHERE id=?", (payload["attempt_id"],))
                     finish_attempt(db, payload["attempt_id"], "interrupted", json.loads(record["config"]), "Zatrzymano demo przez instruktora")
                     apply_command_result(db, source["id"], cmd["id"], "succeeded", {"stopped": True, "simulated": True})
-                    state.update({"game": "idle", "active_attempt": None})
+                    state.update({"game": "idle", "active_attempt": None, "car_live": None})
+                elif cmd["kind"] in ("set_assist", "pit_call", "pit_cancel"):
+                    job = jobs.get(source["id"])
+                    if not job or job["attempt_id"] != payload.get("attempt_id"):
+                        apply_command_result(db, source["id"], cmd["id"], "failed", {"error": "Polecenie dotyczy nieaktywnej próby"})
+                    else:
+                        apply_command_result(db, source["id"], cmd["id"], "succeeded", demo_command(db, state, job, cmd, payload))
                 elif cmd["kind"] in ("race_start", "message"):
                     # Demo nie ma gry: sygnał startu i wiadomość są tylko potwierdzane.
                     apply_command_result(db, source["id"], cmd["id"], "succeeded", {"simulated": True})
@@ -180,6 +259,7 @@ async def demo_loop(db, app=None):
                     apply_command_result(db, source["id"], cmd["id"], "succeeded", {"actual": payload, "simulated": True})
             job = jobs.get(source["id"])
             if job:
+                demo_pit_progress(db, state, job)
                 chunk = job["samples"][job["index"]:job["index"] + 35]
                 if chunk:
                     store_chunk(db, job["attempt_id"], "demo-" + str(job["index"]), chunk)
@@ -192,7 +272,7 @@ async def demo_loop(db, app=None):
                     record_demo_laps(db, job["attempt_id"])
                     finish_attempt(db, job["attempt_id"], "completed", job["config"], "Przyspieszona sesja demonstracyjna · dane syntetyczne")
                     jobs.pop(source["id"], None)
-                    state.update({"game": "idle", "active_attempt": None})
+                    state.update({"game": "idle", "active_attempt": None, "car_live": None})
             with db.transaction() as c:
                 c.execute("UPDATE stations SET last_seen=?,state=? WHERE id=?", (time.time(), dump(state), source["id"]))
         await asyncio.sleep(.25)

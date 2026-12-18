@@ -189,6 +189,8 @@ class Heartbeat(Model):
     telemetry: dict | None = None
     coach: dict | None = None
     weather: dict | None = None
+    # ABS/TC i wezwanie do boksu w trakcie jazdy (agent z funkcją car.live).
+    car_live: dict | None = None
     error: str | None = Field(default=None, max_length=2000)
 
 
@@ -262,6 +264,36 @@ class LapEvent(Model):
     race_lap: bool | None = None
     tips: dict = Field(default_factory=dict)
     trace: dict | None = None
+    # Odcinek jazdy (nowy po pit stopie albo zmianie opon/ABS/TC); mixed = zmiana w trakcie tego okrążenia.
+    stint: int = Field(default=1, ge=1, le=1000)
+    mixed: bool = False
+    car: dict | None = None
+
+
+class AssistChange(Model):
+    assist: Literal["abs", "tc"]
+    action: Literal["off", "down", "up"]
+
+
+class PitCallIn(Model):
+    tyres: str = Field(default="", max_length=10, pattern=r"^[A-Za-z0-9_+-]*$")
+    refuel: bool = False
+    repair: bool = False
+    note: str = Field(default="", max_length=120)
+
+
+class CarEvent(Model):
+    kind: Literal["assist", "assist_manual", "assist_manual_cleared", "pit"]
+    t: float = Field(default=0, ge=0, le=7 * 24 * 3600)
+    lap_no: int = Field(default=0, ge=0, le=100000)
+    stint: int = Field(default=1, ge=1, le=1000)
+    assist: Literal["abs", "tc"] | None = None
+    stage: str = Field(default="", max_length=20)
+    detail: dict = Field(default_factory=dict)
+
+
+class CarEvents(Model):
+    events: list[dict] = Field(min_length=1, max_length=200)
 
 
 class MessageIn(Model):

@@ -22,6 +22,7 @@ import {
 import { api, date, lapTime, post } from "./api";
 import { CarSettingsSection, ExerciseForm } from "./content";
 import { CoachLive } from "./coaching";
+import { CarLiveControls } from "./livecar";
 import { RecentRuns, RunCard } from "./runs";
 import type { Action } from "./runs";
 import type { CarSettings, Data, Run, SessionTemplate, Station } from "./types";
@@ -196,6 +197,13 @@ export function Stations({
                 </div>
               </div>
               {s.online && s.state.coach && <CoachLive coach={s.state.coach} />}
+              {s.online && (
+                <CarLiveControls
+                  station={s}
+                  action={action}
+                  pending={pending}
+                />
+              )}
               <div className="station-inputs">
                 <Meter
                   label="Gaz"

@@ -19,10 +19,12 @@ from . import content as game_content
 from .coach.session import LiveSession
 from .coach.snapshot import from_memory
 from .launcher import game_running
+from .live_car import AssistController, KeySender, LiveCar, locked_assists, pit_message
 from .overlay import files as overlay_files
 from .overlay import window as overlay_window
 from .overlay.server import OverlayServer
 from .shared_memory import ACReader
+from .shared_memory import text as memory_text
 from . import voice
 from .voice import Speaker, lap_phrase
 
@@ -70,6 +72,7 @@ class Agent:
         self.launcher.cancel = self.shutdown
         # Trener i nakładki
         self.coach = None
+        self.live_car = None   # ABS/TC i wezwanie do boksu z panelu instruktora (tylko w trakcie próby)
         self.idle_message = None
         self.overlay_layout = {}
         self.rivals = []
@@ -266,6 +269,8 @@ class Agent:
                     self.speaker.prepare(voice.session_phrases(corners))
                 actual = self.launcher.start(payload["scenario"], info.get("trainee") or "Kursant RaceCoach")
                 actual["hardware"] = self.hardware.snapshot()
+                self.live_car = self.make_live_car(payload["scenario"])
+                actual["live_assists"] = self.live_car.assists.state()["available"]
                 with self.lock:
                     self.active = {"attempt_id": payload["attempt_id"], "config": actual, "scenario": payload["scenario"]}
                     self.store.set("active", self.active)
@@ -326,6 +331,24 @@ class Agent:
                 values = [max(0.0, min(1.0, float(payload[k]))) for k in ("rain", "wetness", "water")]
                 result = self.launcher.weather.change(*values, transition=float(payload.get("transition", 30)),
                                                       change_id=payload.get("change_id"))
+            elif kind == "set_assist":
+                live = self.require_live(payload)
+                result = live.assists.request(payload["assist"], payload["action"], payload.get("request_id"))
+            elif kind == "pit_call":
+                live = self.require_live(payload)
+                live.pit.call(payload)
+                if self.coach:
+                    self.coach.set_message(pit_message(payload))
+                self.sync_app_files()
+                self.speaker.say(voice.pit_phrase(payload), ttl=20, key="pit")
+                result = {"called": True}
+            elif kind == "pit_cancel":
+                live = self.require_live(payload)
+                cancelled = live.pit.cancel()
+                if cancelled and self.coach:
+                    self.coach.set_message("Wezwanie do boksu odwołane – jedź dalej")
+                    self.speaker.say("Wezwanie do boksu odwołane. Jedź dalej.", ttl=10, key="pit")
+                result = {"cancelled": cancelled}
             elif kind == "hardware_profile":
                 if self.active or self.game != "idle" or game_running():
                     raise RuntimeError("Zmiana profilu jest dozwolona tylko przed jazdą")
@@ -339,6 +362,7 @@ class Agent:
             self.error = str(exc)
             if kind == "start_session":
                 self.coach = None
+                self.live_car = None
                 try:
                     self.launcher.stop()
                 except Exception:
@@ -346,11 +370,75 @@ class Agent:
                 self.game = "idle"
             self.store.result(command_id, "failed", {"error": str(exc)})
 
+    # ------------------------------------------------------------------ auto w trakcie jazdy
+    def make_live_car(self, scenario):
+        """Sterowanie ABS/TC: klawisze przygotowane przez launcher i wysyłanie do okna gry."""
+        keys = getattr(self.launcher, "assist_keys", None)
+        reason = getattr(self.launcher, "controls_error", "") or ("" if keys else "Brak klawiszy ABS/TC w grze")
+        press = focused = None
+        if keys and not reason:
+            try:
+                sender = KeySender(self.launcher.process.pid)
+                press, focused = sender.key, sender.focused
+            except (OSError, RuntimeError, AttributeError) as exc:
+                reason = f"Brak sterowania klawiaturą gry: {exc}"
+        controller = AssistController(keys, press, focused, locked=locked_assists(scenario.get("car_settings")),
+                                      unavailable=reason)
+        return LiveCar(controller)
+
+    def require_live(self, payload):
+        if not self.active or self.active["attempt_id"] != payload.get("attempt_id"):
+            raise RuntimeError("Polecenie dotyczy nieaktywnej próby")
+        if self.live_car is None:
+            raise RuntimeError("Sterowanie autem w trakcie jazdy jest niedostępne w tej próbie")
+        return self.live_car
+
+    def tick_car(self, reader, coach):
+        """Z pętli odczytu (100 Hz): asysty, etapy zjazdu do boksu i odcinki jazdy trenera."""
+        live = self.live_car
+        # Pauza: gra nie zmienia asyst ani nie jedzie – zlecenia czekają na powrót do jazdy.
+        if live is None or self.game != "live" or reader.physics is None or reader.graphics is None:
+            return
+        physics, graphics = reader.physics, reader.graphics
+        compound = memory_text(graphics.tyre_compound)
+        live.compound = compound
+        live.assists.tick(physics.abs, physics.tc, physics.acceleration[0], physics.brake, physics.speed)
+        values = live.assists.values
+        coach.update_car({"compound": compound, "abs": values["abs"], "tc": values["tc"]})
+        for notice in live.pit.update(bool(graphics.in_pitlane), bool(graphics.in_pits), physics.speed, graphics.laps, compound):
+            if notice == "remind":
+                coach.set_message(pit_message(live.pit.request or {}))
+                self.speaker.say(voice.PIT_REMIND_PHRASE, ttl=15, key="pit")
+            elif notice == "drive_through":
+                self.speaker.say(voice.PIT_DRIVE_THROUGH_PHRASE, ttl=15, key="pit")
+            elif notice == "stopped":
+                coach.mark_change()
+                self.speaker.say(voice.PIT_STOPPED_PHRASE, ttl=10, key="pit")
+            elif notice == "done":
+                result = live.pit.state()["result"]
+                coach.set_message("Pit stop: inna mieszanka niż polecenie instruktora" if (result or {}).get("tyres") == "mismatch"
+                                  else "Pit stop zrobiony")
+                self.speaker.say(voice.pit_done_phrase(result), ttl=15, key="pit")
+        self.queue_car_events(coach, live)
+
+    def queue_car_events(self, coach, live):
+        events = live.take_events()
+        if not events:
+            return
+        t = round(float((self.latest or {}).get("t") or 0), 2)
+        for event in events:
+            if event["kind"] == "assist":
+                self.speaker.say(voice.assist_phrase(event["assist"], event["action"], event["state"]), ttl=10,
+                                 key="assist-" + event["assist"])
+            event.update(t=t, lap_no=coach.tracker.lap_no + 1, stint=coach.stint)
+        self.store.queue(f"/api/agent/attempts/{coach.attempt_id}/car-events", {"events": events})
+
     def record(self):
         reader = ACReader()
         batch = []
         race_done_at = None
         race_done = False
+        car_error_logged = False
         events = None
         if os.name == "nt":
             try:
@@ -366,6 +454,13 @@ class Agent:
                 coach = self.coach
                 if coach and reader.graphics is not None and (sample or self.game == "paused"):
                     coach.process(from_memory(reader.physics, reader.graphics, reader.segment, reader.lap_offset))
+                    try:
+                        self.tick_car(reader, coach)
+                    except Exception:
+                        # Sterowanie autem nie może przerwać nagrania jazdy (log raz, nie 100 razy na sekundę).
+                        if not car_error_logged:
+                            log.exception("Sterowanie autem w trakcie jazdy: błąd")
+                            car_error_logged = True
                     self.queue_laps()
                     incidents = coach.take_incidents()
                     if events is not None:
@@ -432,6 +527,11 @@ class Agent:
     def finish(self, status, note):
         with self.lock:
             self.queue_laps()  # okrążenia przed zakończeniem próby, w tej samej kolejce
+            live, self.live_car = self.live_car, None
+            if live is not None:
+                live.assists.release()
+                if self.coach:
+                    self.queue_car_events(self.coach, live)
             self.coach = None
             self.track_map = None
             self.stop_overlay()
@@ -479,15 +579,20 @@ class Agent:
                     capabilities.append("weather.csp")
                 if hardware.get("connected"):
                     capabilities.append("hardware.profile")
+                capabilities.append("car.live")   # ABS/TC i wezwanie do boksu w trakcie jazdy
                 coach = self.overlay_state() if self.coach else None
                 if coach:
                     coach.pop("layout", None)
                     coach.pop("map", None)
                     coach.pop("rivals", None)
-                response = self.client.post("/api/agent/heartbeat", json={"version": AGENT_VERSION, "game": self.game,
+                beat = {"version": AGENT_VERSION, "game": self.game,
                     "hardware": hardware, "capabilities": capabilities, "catalog": catalog,
                     "active_attempt": self.active["attempt_id"] if self.active else None,
-                    "telemetry": self.latest, "coach": coach, "error": self.error, "weather": self.weather_report()})
+                    "telemetry": self.latest, "coach": coach, "error": self.error, "weather": self.weather_report()}
+                if self.live_car and self.active:
+                    # Tylko w trakcie jazdy: poza nią sygnał życia jest zgodny ze starszą centralą.
+                    beat["car_live"] = self.live_car.state()
+                response = self.client.post("/api/agent/heartbeat", json=beat)
                 received = time.time()
                 response.raise_for_status()
                 reply = response.json()
