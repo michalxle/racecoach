@@ -226,6 +226,35 @@ class Layout:
         self.widget_id = widget_id
         self.applied = None
         self.desktop = None
+        self.timer = 0.0
+        self.last_pos = None
+        self.layout_id = None
+
+    # Położenie przesunięte myszą w grze przeżywa ponowne uruchomienie gry (np. zmianę opon w boksie):
+    # co 2 s zapisujemy je w positions.json, a przy starcie ma pierwszeństwo przed układem z panelu,
+    # dopóki w panelu nie zmieni się układ.
+    def track(self, window, dt):
+        self.timer += dt
+        if self.timer < 2.0 or self.desktop:
+            return
+        self.timer = 0.0
+        try:
+            pos = __import__("ac").getPosition(window)
+        except Exception:
+            return
+        pos = [int(pos[0]), int(pos[1])]
+        if pos == self.last_pos:
+            return
+        self.last_pos = pos
+        data = _read_positions()
+        data[self.widget_id] = {"x": pos[0], "y": pos[1], "layout": self.layout_id}
+        _write_positions(data)
+
+    def saved_position(self, lid):
+        entry = _read_positions().get(self.widget_id)
+        if entry and entry.get("layout") == lid:
+            return entry
+        return None
 
     def apply(self, window, data):
         # Gdy działają nakładki RaceCoach nad grą (osobne okno), te aplikacje się chowają,
@@ -246,20 +275,49 @@ class Layout:
         if not lid or lid == self.applied:
             return
         self.applied = lid
+        self.layout_id = lid
         ac_mod = __import__("ac")
         screen = (data or {}).get("screen") or {}
         sw, sh = float(screen.get("w") or 1920), float(screen.get("h") or 1080)
+        saved = self.saved_position(lid)
         pos = (layout.get("pos") or {}).get(self.widget_id)
-        if pos:
-            try:
+        try:
+            if saved:
+                ac_mod.setPosition(window, int(saved["x"]), int(saved["y"]))
+                self.last_pos = [int(saved["x"]), int(saved["y"])]
+            elif pos:
                 ac_mod.setPosition(window, int(pos["x"] * sw), int(pos["y"] * sh))
-            except Exception:
-                pass
+        except Exception:
+            pass
         off = (layout.get("off") or {}).get(self.widget_id)
         try:
             ac_mod.setVisible(window, 0 if off else 1)
         except Exception:
             pass
+
+
+POSITIONS = os.path.join(BASE, "positions.json")
+
+
+def _read_positions():
+    try:
+        with open(POSITIONS, "r", encoding="utf-8") as f:
+            data = json.load(f)
+        return data if isinstance(data, dict) else {}
+    except Exception:
+        return {}
+
+
+def _write_positions(data):
+    try:
+        temporary = POSITIONS + ".tmp"
+        with open(temporary, "w", encoding="utf-8") as f:
+            json.dump(data, f)
+        if os.path.exists(POSITIONS):
+            os.remove(POSITIONS)
+        os.rename(temporary, POSITIONS)
+    except Exception:
+        pass
 
 
 # ---------------------------------------------------------------- linia AI toru (geometria)

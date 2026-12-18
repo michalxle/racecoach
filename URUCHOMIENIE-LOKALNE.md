@@ -182,6 +182,7 @@ Parametry dopisuje się po nazwie pliku w PowerShell/cmd, np. `.\START-Admin.bat
 | `-NoOverlayWindow` | Bez okna nakładek nad grą (i bez instalacji PySide6); zostają aplikacje RaceCoach w grze. |
 | `-Kiosk` | Przy starcie sesji otwiera ekran kierowcy w Edge na pełnym ekranie. |
 | `-Duck 25` | Głośność gry w % na czas komunikatu głosowego (domyślnie 25; `100` = bez ściszania). |
+| `-OverlaySafe` | Okno nakładek rysowane bez GPU – gdy nakładki migają na danej karcie graficznej. |
 | `-KeepVideo` | Nie zmieniaj trybu wyświetlania gry (domyślnie agent uruchamia AC w oknie bez ramki na cały ekran). |
 | `-Reinstall` | Ponowna instalacja zależności agenta. |
 | `-NoBrowser` | Bez otwierania ekranu stanowiska. |

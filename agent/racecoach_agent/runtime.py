@@ -91,6 +91,7 @@ class Agent:
         self.track_map = None
         self.content = None
         self.overlay_port, self.overlay_window, self.kiosk = overlay_port, overlay_window, kiosk
+        self.overlay_safe = False   # okno nakładek bez GPU (--overlay-safe)
         self.overlay_proc = None
         self.clock_offset = 0.0  # czas centrali − czas stanowiska (z sygnału życia)
         self.speaker = Speaker(data_dir, voice, duck=duck)
@@ -213,7 +214,8 @@ class Agent:
             return
         self.stop_overlay()
         url = f"http://127.0.0.1:{self.overlay_port}/?gra=1"
-        self.overlay_proc = subprocess.Popen([sys.executable, "-m", "racecoach_agent.overlay.window", url],
+        env = {**os.environ, "RACECOACH_OVERLAY_SAFE": "1"} if self.overlay_safe else None
+        self.overlay_proc = subprocess.Popen([sys.executable, "-m", "racecoach_agent.overlay.window", url], env=env,
                                              creationflags=0x08000000 if os.name == "nt" else 0)
         log.info("Nakładki nad grą: %s", url)
 

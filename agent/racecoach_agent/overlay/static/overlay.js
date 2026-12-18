@@ -256,26 +256,36 @@ function renderStatic() {
     $('#tips-body').innerHTML = '<span class="muted">Pojawią się po okrążeniu.</span>';
   }
 }
-function renderLive() {
+// Okno nad grą (przezroczyste) odświeżamy ok. 20 razy na sekundę i zmieniamy tylko to, co się zmieniło:
+// przerysowywanie w każdej klatce (po pierwszym okrążeniu delta zmienia się stale) powodowało miganie
+// przezroczystego okna na części kart graficznych.
+const FRAME_MS = GAME ? 50 : 0;
+let lastFrame = 0;
+function setText(el, value) { if (el.textContent !== value) el.textContent = value; }
+function setClass(el, value) { if (el.className !== value) el.className = value; }
+function setStyle(el, key, value) { if (el.style[key] !== value) el.style[key] = value; }
+function renderLive(now) {
   requestAnimationFrame(renderLive);
   if (!st) return;
+  if (FRAME_MS && now - lastFrame < FRAME_MS) return;
+  lastFrame = now || 0;
   const p = predicted();
-  $('#t-cur').textContent = p.onTrack || st.state === 'in_pit' ? fmtRunning(p.cur) : '—';
+  setText($('#t-cur'), p.onTrack || st.state === 'in_pit' ? fmtRunning(p.cur) : '—');
   const raw = (st.live || {}).delta_ms;
   shownDelta = raw == null ? null : (shownDelta == null ? raw : shownDelta + (raw - shownDelta) * 0.25);
   const delta = shownDelta == null ? null : Math.round(shownDelta);
   const num = $('#delta-num'), fill = $('#delta-fill');
   if (delta == null || !p.onTrack) {
-    num.textContent = '—';
-    num.className = 'delta-num';
-    fill.style.width = '0';
+    setText(num, '—');
+    setClass(num, 'delta-num');
+    setStyle(fill, 'width', '0px');
   } else {
-    num.textContent = `${delta >= 0 ? '+' : '−'}${(Math.abs(delta) / 1000).toFixed(2)}`;
-    num.className = `delta-num ${delta < 0 ? 'neg' : 'pos'}`;
-    const w = Math.min(Math.abs(delta) / 1000, 1) * 50;
-    fill.style.width = `${w}%`;
-    fill.style.left = delta < 0 ? `${50 - w}%` : '50%';
-    fill.style.background = delta < 0 ? 'var(--green)' : 'var(--red)';
+    setText(num, `${delta >= 0 ? '+' : '−'}${(Math.abs(delta) / 1000).toFixed(2)}`);
+    setClass(num, `delta-num ${delta < 0 ? 'neg' : 'pos'}`);
+    const w = Math.round(Math.min(Math.abs(delta) / 1000, 1) * 500) / 10;
+    setStyle(fill, 'width', `${w}%`);
+    setStyle(fill, 'left', delta < 0 ? `${Math.round((50 - w) * 10) / 10}%` : '50%');
+    setStyle(fill, 'background', delta < 0 ? 'var(--green)' : 'var(--red)');
   }
   drawMap(p.s);
 }

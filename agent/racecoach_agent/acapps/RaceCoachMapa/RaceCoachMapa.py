@@ -185,6 +185,7 @@ def draw_full(cx, cz):
 
 def acUpdate(deltaT):
     try:
+        layout.track(window, deltaT)
         _acUpdate(deltaT)
     except Exception:
         st.log_error(APP, "acUpdate")

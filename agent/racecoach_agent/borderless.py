@@ -115,10 +115,9 @@ def make_borderless(pid):
     if not user32.GetMonitorInfoW(monitor, ctypes.byref(info)):
         return False
     r = info.rcMonitor
-    window = wintypes.RECT()
-    user32.GetWindowRect(hwnd, ctypes.byref(window))
-    covers = (window.left, window.top, window.right, window.bottom) == (r.left, r.top, r.right, r.bottom)
-    if not (style & FRAME) and covers:
+    # Okno bez ramki zostawiamy w spokoju: ponowne ustawianie (SWP_FRAMECHANGED) co sekundę zmuszało
+    # Windows do przerysowania okna gry i nakładek.
+    if not (style & FRAME):
         return True
     new_style = (style & ~FRAME) | WS_POPUP | WS_VISIBLE
     if new_style >= 2 ** 31:            # SetWindowLongW przyjmuje LONG ze znakiem

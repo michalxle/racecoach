@@ -68,6 +68,11 @@ def _make_click_through(hwnd: int) -> None:
 
 
 def run_overlay_window(url: str, follow_game: bool = True) -> int:
+    import os
+    if os.environ.get("RACECOACH_OVERLAY_SAFE") == "1":
+        # Tryb zgodności: rysowanie bez GPU (wolniejsze, ale bez migania na problematycznych sterownikach).
+        os.environ["QTWEBENGINE_CHROMIUM_FLAGS"] = (os.environ.get("QTWEBENGINE_CHROMIUM_FLAGS", "") +
+                                                    " --disable-gpu --disable-gpu-compositing").strip()
     from PySide6.QtCore import QRect, Qt, QTimer, QUrl
     from PySide6.QtGui import QColor
     from PySide6.QtWebEngineWidgets import QWebEngineView
@@ -99,6 +104,7 @@ def run_overlay_window(url: str, follow_game: bool = True) -> int:
             if last["missing"] >= 3 and view.isVisible():
                 view.hide()
                 last["rect"] = None
+                log.info("Nakładki schowane: brak okna gry")
             return
         last["missing"] = 0
         key = rect if rect is not None else "screen"
@@ -114,10 +120,8 @@ def run_overlay_window(url: str, follow_game: bool = True) -> int:
         if not view.isVisible():
             view.show()
             _make_click_through(int(view.winId()))
-            _keep_on_top(int(view.winId()))
-        last["ticks"] += 1
-        if last["ticks"] % 5 == 0:
-            _keep_on_top(int(view.winId()))     # zamiast raise_() co sekundę
+            _keep_on_top(int(view.winId()))     # raz – okno „zawsze na wierzchu” nie wymaga ponawiania
+            log.info("Nakładki widoczne nad oknem gry %s", key)
 
     timer = QTimer()
     timer.timeout.connect(place)
@@ -142,4 +146,11 @@ if __name__ == "__main__":
     parser.add_argument("url")
     parser.add_argument("--na-pulpicie", action="store_true", help="cały ekran zamiast okna gry (test bez gry)")
     args = parser.parse_args()
+    import os
+    from pathlib import Path
+    folder = Path(os.getenv("LOCALAPPDATA", Path.home())) / "RaceCoachAgent"
+    folder.mkdir(parents=True, exist_ok=True)
+    # Dziennik okna nakładek (pokazanie/schowanie, zmiana okna gry) – do diagnozy migania.
+    logging.basicConfig(filename=folder / "overlay-window.log", level=logging.INFO,
+                        format="%(asctime)s %(levelname)s %(message)s")
     sys.exit(run_overlay_window(args.url, follow_game=not args.na_pulpicie))
