@@ -78,6 +78,28 @@ class HardwareProfile(Model):
     strength: int = Field(ge=0, le=100)
 
 
+class CarSettings(Model):
+    """Parametry auta wpływające na jazdę, wymuszane na czas sesji.
+
+    Jazda indywidualna: agent zapisuje ``cfg/assists.ini`` gry (z kopią i przywróceniem po sesji).
+    Sesja grupowa: centrala zapisuje odpowiedniki w ``server_cfg.ini`` serwera, a agent ten sam
+    ``assists.ini`` na stanowisku. Mieszankę opon wymusza tylko serwer (``LEGAL_TYRES``); w jeździe
+    indywidualnej agent ją sprawdza po starcie (lista mieszanek auta jest w zaszyfrowanym ``data.acd``).
+    """
+    # Skrót mieszanki z tyres.ini auta (SHORT_NAME, np. "SM", "S", "M", "H"); pusty = bez wymuszenia.
+    tyres: str = Field(default="", max_length=10, pattern=r"^[A-Za-z0-9_+-]*$")
+    # Procent normalnego tempa (100 = jak w grze, 0 = brak zużycia / uszkodzeń).
+    tyre_wear: int = Field(default=100, ge=0, le=500)
+    fuel_rate: int = Field(default=100, ge=0, le=500)
+    damage: int = Field(default=100, ge=0, le=100)
+    # off = wyłączone, factory = jak w aucie (fabrycznie), on = wymuszone.
+    abs: Literal["off", "factory", "on"] = "factory"
+    tc: Literal["off", "factory", "on"] = "factory"
+    stability: int = Field(default=0, ge=0, le=100)
+    auto_clutch: bool = False
+    tyre_blankets: bool = False
+
+
 class ExerciseReference(Model):
     attempt_id: str
     lap: int = Field(ge=0)
@@ -91,6 +113,8 @@ class ExerciseCreate(Model):
     duration: int = Field(default=15, ge=1, le=180)
     mode: Literal["individual", "multiplayer", "either"] = "either"
     hardware_profile: HardwareProfile | None = None
+    # Brak = auto zostaje z ustawieniami gry na stanowisku (jak przed wprowadzeniem tej opcji).
+    car_settings: CarSettings | None = None
 
 
 class ExerciseUpdate(ExerciseCreate):
@@ -111,6 +135,8 @@ class Participant(Model):
     trainee_id: str
     station_id: str
     plan_item_id: str | None = None
+    # Własne ustawienia auta tego kierowcy (zastępują ustawienia scenariusza); brak = jak w scenariuszu.
+    car_settings: CarSettings | None = None
 
 
 class SessionOptions(Model):
@@ -150,6 +176,7 @@ class QuickRunCreate(SessionOptions):
     conditions: Conditions = Field(default_factory=Conditions)
     duration: int = Field(default=15, ge=1, le=180)
     title: str | None = Field(default=None, max_length=150)
+    car_settings: CarSettings | None = None
 
 
 class Heartbeat(Model):
@@ -292,6 +319,7 @@ class WeatherChange(Model):
 class TemplateParticipant(Model):
     trainee_id: str
     station_id: str
+    car_settings: CarSettings | None = None
 
 
 class SessionTemplate(Model):

@@ -2,7 +2,7 @@ import { useEffect, useId, useMemo, useRef, useState } from "react";
 import type { FormEvent, KeyboardEvent, ReactNode } from "react";
 import { Check, ChevronDown, Search } from "lucide-react";
 import { api, post } from "./api";
-import type { Data, Exercise } from "./types";
+import type { CarSettings, Data, Exercise } from "./types";
 
 export type ContentCar = {
   id: string;
@@ -212,6 +212,7 @@ export type ScenarioBody = {
   mode: string;
   duration: number;
   hardware_profile: { degrees: number; strength: number } | null;
+  car_settings: CarSettings | null;
   conditions: {
     weather: string;
     air_temp: number;
@@ -221,6 +222,175 @@ export type ScenarioBody = {
     time: string;
   };
 };
+
+const assistNames = { off: "wył.", factory: "fabr.", on: "wł." } as const;
+
+/** Krótki opis ustawień auta do listy scenariuszy, np. „opony SM · zużycie opon 300% · ABS wył.”. */
+export function carSettingsSummary(s?: CarSettings | null): string {
+  if (!s) return "";
+  const parts = [
+    s.tyres ? `opony ${s.tyres}` : "",
+    s.tyre_wear !== 100 ? `zużycie opon ${s.tyre_wear}%` : "",
+    s.fuel_rate !== 100 ? `paliwo ${s.fuel_rate}%` : "",
+    s.damage !== 100 ? `uszkodzenia ${s.damage}%` : "",
+    s.abs !== "factory" ? `ABS ${assistNames[s.abs]}` : "",
+    s.tc !== "factory" ? `TC ${assistNames[s.tc]}` : "",
+    s.stability ? `stabilizacja ${s.stability}%` : "",
+    s.auto_clutch ? "autosprzęgło" : "",
+    s.tyre_blankets ? "koce grzewcze" : "",
+  ].filter(Boolean);
+  return parts.length ? parts.join(" · ") : "jak w grze (wymuszone)";
+}
+
+export const defaultCarSettings: CarSettings = {
+  tyres: "",
+  tyre_wear: 100,
+  fuel_rate: 100,
+  damage: 100,
+  abs: "factory",
+  tc: "factory",
+  stability: 0,
+  auto_clutch: false,
+  tyre_blankets: false,
+};
+
+const assistOptions: [string, string][] = [
+  ["factory", "Fabrycznie (jak w aucie)"],
+  ["off", "Wyłączone"],
+  ["on", "Włączone"],
+];
+
+/** Pola ustawień auta – w scenariuszu i jako własne ustawienia kierowcy w sesji. */
+export function CarSettingsFields({
+  value,
+  onChange,
+}: {
+  value: CarSettings;
+  onChange: (value: CarSettings) => void;
+}) {
+  const set = <K extends keyof CarSettings>(key: K, v: CarSettings[K]) =>
+    onChange({ ...value, [key]: v });
+  const number = (
+    key: "tyre_wear" | "fuel_rate" | "damage" | "stability",
+    label: string,
+    max: number,
+  ) => (
+    <label>
+      {label}
+      <input
+        type="number"
+        required
+        min={0}
+        max={max}
+        value={value[key]}
+        onChange={(e) => set(key, Number(e.target.value))}
+      />
+    </label>
+  );
+  const assist = (key: "abs" | "tc", label: string) => (
+    <label>
+      {label}
+      <select
+        value={value[key]}
+        onChange={(e) => set(key, e.target.value as CarSettings["abs"])}
+      >
+        {assistOptions.map(([v, text]) => (
+          <option key={v} value={v}>
+            {text}
+          </option>
+        ))}
+      </select>
+    </label>
+  );
+  const toggle = (
+    key: "auto_clutch" | "tyre_blankets",
+    label: string,
+    off: string,
+  ) => (
+    <label>
+      {label}
+      <select
+        value={value[key] ? "on" : "off"}
+        onChange={(e) => set(key, e.target.value === "on")}
+      >
+        <option value="off">{off}</option>
+        <option value="on">Włączone</option>
+      </select>
+    </label>
+  );
+  return (
+    <div className="form-grid">
+      <label>
+        Mieszanka opon (skrót, np. SM, S, M, H)
+        <input
+          maxLength={10}
+          pattern="[A-Za-z0-9_+\-]*"
+          title="Skrót mieszanki z danych auta (SHORT_NAME), bez spacji i średników"
+          placeholder="Dowolna"
+          value={value.tyres}
+          onChange={(e) => set("tyres", e.target.value.trim())}
+        />
+      </label>
+      {number("tyre_wear", "Tempo zużycia opon (%)", 500)}
+      {number("fuel_rate", "Zużycie paliwa (%)", 500)}
+      {number("damage", "Uszkodzenia (%)", 100)}
+      {assist("abs", "ABS")}
+      {assist("tc", "Kontrola trakcji")}
+      {number("stability", "Kontrola stabilności (%)", 100)}
+      {toggle("auto_clutch", "Automatyczne sprzęgło", "Wyłączone")}
+      {toggle("tyre_blankets", "Koce grzewcze opon", "Wyłączone (zimne opony)")}
+    </div>
+  );
+}
+
+/** Wybór „bez zmian / wymuś” i pola ustawień auta. */
+export function CarSettingsSection({
+  value,
+  onChange,
+  base,
+  label = "Ustawienia auta",
+  offLabel = "Zostaw ustawienia gry na stanowisku",
+  onLabel = "Wymuś opony, zużycie, paliwo, uszkodzenia i asysty",
+  hint,
+}: {
+  value: CarSettings | null;
+  onChange: (value: CarSettings | null) => void;
+  base?: CarSettings | null;
+  label?: string;
+  offLabel?: string;
+  onLabel?: string;
+  hint?: ReactNode;
+}) {
+  return (
+    <>
+      <label>
+        {label}
+        <select
+          value={value ? "on" : "off"}
+          onChange={(e) =>
+            onChange(
+              e.target.value === "on"
+                ? { ...(base ?? defaultCarSettings) }
+                : null,
+            )
+          }
+        >
+          <option value="off">{offLabel}</option>
+          <option value="on">{onLabel}</option>
+        </select>
+      </label>
+      {value && (
+        <>
+          <CarSettingsFields value={value} onChange={onChange} />
+          <p className="muted">
+            {hint ??
+              "100% = jak w grze. Opony zużywają się w trakcie jazdy – wyższe tempo zużycia szybciej doprowadza je do stanu „zużyte”; gra nie pozwala wyjechać na już zużytych oponach. Mieszankę wymusza serwer w sesji grupowej; w jeździe indywidualnej agent sprawdza ją po starcie, a kursant zmienia ją w garażu. Każdy kierowca może mieć własne ustawienia – ustawia się je przy uczestniku sesji."}
+          </p>
+        </>
+      )}
+    </>
+  );
+}
 
 export function useContent(enabled = true) {
   const [content, setContent] = useState<Content | null>(null);
@@ -297,6 +467,9 @@ export function ExerciseForm({
     degrees: String(initial?.hardware_profile?.degrees ?? 900),
     strength: String(initial?.hardware_profile?.strength ?? 15),
   });
+  const [car, setCar] = useState<CarSettings | null>(
+    initial?.car_settings ?? null,
+  );
   // Przy edycji tor jest znany po identyfikatorze; po wczytaniu katalogu gry wybieramy jego wpis z listy.
   useEffect(() => {
     if (!initial || !content) return;
@@ -391,6 +564,7 @@ export function ExerciseForm({
           v.profile === "on"
             ? { degrees: Number(v.degrees), strength: Number(v.strength) }
             : null,
+        car_settings: car,
         conditions: {
           weather: v.weather,
           air_temp: Number(v.air_temp),
@@ -530,6 +704,7 @@ export function ExerciseForm({
           {num("strength", "Siła (%)", 0, 100)}
         </div>
       )}
+      <CarSettingsSection value={car} onChange={setCar} />
       {note}
       {extra}
       {error && (

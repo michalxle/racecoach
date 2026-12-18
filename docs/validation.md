@@ -33,6 +33,7 @@ w przeglądarce na danych demo.
 | B5 uwaga instruktora przy zmianie statusu pozycji planu jest zapisana i widoczna dla kursanta | `test_analysis_fixes.py::test_plan_item_note_*` |
 | B6 pora dnia scenariusza ograniczona do 08:00–18:00 już w panelu | `test_analysis_fixes.py::test_time_of_day_*` |
 | B10 drugie „Zakończ jazdę” nie kolejkuje drugiego polecenia zatrzymania | `test_analysis_fixes.py::test_second_stop_*` |
+| Ustawienia auta w scenariuszu (opony, zużycie, paliwo, uszkodzenia, asysty): zapis w `server_cfg.ini` serwera i `assists.ini` stanowiska z przywróceniem, potwierdzenie odczytem z gry, nowa rewizja po zmianie, ostrzeżenia w Analizie | `test_car_settings.py` (31 testów, w tym własne ustawienia kierowców w sesji grupowej, łączenie ich w jedną konfigurację serwera, powtórka i szablon sesji); **do sprawdzenia na AC**: jednostki DAMAGE/FUEL_RATE/TYRE_WEAR w `assists.ini` i odczyt `tyreCompound` |
 | Asystent głosowy: przyjazne frazy, polskie liczebniki, okrążenie z boksu bez komentarza, nieaktualne wskazówki pomijane, brak polskiego głosu, polski głos Windows | `test_agent_extras.py::test_voice_*`, `test_polish_numbers_*`, `test_outlap_*`, `test_stale_*`, `test_instructor_message_*`, `test_without_polish_*`, `test_windows_polish_voice_*` |
 
 ## Wcześniejsze sprawdzenia (28.10.2026, macOS, Python 3.12, Node 26.12)

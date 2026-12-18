@@ -70,6 +70,56 @@ def start_rain(conditions):
             "water": rain if water is None else float(water)}
 
 
+# ABS_ALLOWED / TC_ALLOWED w server_cfg.ini: 0 = zabronione, 1 = fabrycznie (jak w aucie), 2 = wymuszone.
+ASSIST_ALLOWED = {"off": "0", "factory": "1", "on": "2"}
+
+
+def server_car_settings(settings):
+    """Klucze [SERVER] dla ustawień auta ze scenariusza (zapis jak w presetach serwera Content Managera).
+
+    Tempo zużycia opon, paliwa i uszkodzeń w procentach (100 = normalnie). Asysty na serwerze są tylko
+    dozwolone albo zabronione; to, czy kursant je włączy, ustawia agent w ``assists.ini`` stanowiska.
+    Brak ``LEGAL_TYRES`` = wszystkie mieszanki dozwolone.
+    """
+    values = {"TYRE_WEAR_RATE": str(settings["tyre_wear"]), "FUEL_RATE": str(settings["fuel_rate"]),
+              "DAMAGE_MULTIPLIER": str(settings["damage"]),
+              "ABS_ALLOWED": ASSIST_ALLOWED[settings["abs"]], "TC_ALLOWED": ASSIST_ALLOWED[settings["tc"]],
+              "STABILITY_ALLOWED": "1" if settings["stability"] else "0",
+              "AUTOCLUTCH_ALLOWED": "1" if settings["auto_clutch"] else "0",
+              "TYRE_BLANKETS_ALLOWED": "1" if settings["tyre_blankets"] else "0"}
+    if settings.get("tyres"):
+        values["LEGAL_TYRES"] = settings["tyres"]
+    return values
+
+
+# Kierowca bez ustawień auta nie może być ograniczany przez ustawienia innych (serwer tylko dopuszcza).
+PERMISSIVE = {"tyres": "", "abs": "factory", "tc": "factory", "stability": 100, "auto_clutch": True, "tyre_blankets": True}
+
+
+def merge_car_settings(per_driver):
+    """Jedna konfiguracja serwera dla kierowców z własnymi ustawieniami auta.
+
+    Serwer zabrania albo wymusza asystę tylko wtedy, gdy wszyscy mają ją tak samo; przy różnych
+    ustawieniach dopuszcza ją (1 = fabrycznie), a każde stanowisko włącza/wyłącza ją w ``assists.ini``.
+    ``LEGAL_TYRES`` to suma mieszanek kierowców (brak wymogu u kogokolwiek = wszystkie dozwolone).
+    Tempo zużycia i uszkodzenia są wspólne – centrala odrzuca sesję z różnymi wartościami wcześniej.
+    """
+    chosen = [s for s in per_driver if s]
+    if not chosen:
+        return None
+    entries = [s if s else {**chosen[0], **PERMISSIVE} for s in per_driver]
+
+    def level(key):
+        states = {e[key] for e in entries}
+        return states.pop() if len(states) == 1 else "factory"
+    tyres = {e["tyres"] for e in entries}
+    return {"tyres": "" if "" in tyres else ";".join(sorted(tyres)),
+            "tyre_wear": chosen[0]["tyre_wear"], "fuel_rate": chosen[0]["fuel_rate"], "damage": chosen[0]["damage"],
+            "abs": level("abs"), "tc": level("tc"), "stability": max(e["stability"] for e in entries),
+            "auto_clutch": any(e["auto_clutch"] for e in entries),
+            "tyre_blankets": any(e["tyre_blankets"] for e in entries)}
+
+
 def set_yaml_keys(text, values):
     """Ustawia klucze najwyższego poziomu w extra_cfg.yml, zachowując resztę pliku i komentarze."""
     lines = text.splitlines()
@@ -243,6 +293,14 @@ class ServerManager:
                                    "BASE_TEMPERATURE_ROAD": str(conditions["road_temp"] - conditions["air_temp"]), "VARIATION_AMBIENT": "0", "VARIATION_ROAD": "0",
                                    "WIND_BASE_SPEED_MIN": "0", "WIND_BASE_SPEED_MAX": "0", "WIND_BASE_DIRECTION": "0", "WIND_VARIATION_DIRECTION": "0"}
             config["DYNAMIC_TRACK"] = {"SESSION_START": str(conditions["grip"] * 100), "RANDOMNESS": "0", "LAP_GAIN": "0", "SESSION_TRANSFER": "100"}
+            by_station = scenario.get("car_settings_by_station") or {}
+            stations = [getattr(p, "station_id", None) for p in participants]
+            settings = merge_car_settings([by_station.get(station, scenario.get("car_settings")) for station in stations]
+                                          or [scenario.get("car_settings")])
+            if settings:
+                server.update(server_car_settings(settings))
+                if not settings.get("tyres"):
+                    server.pop("LEGAL_TYRES", None)
             entries = configparser.ConfigParser(interpolation=None)
             entries.optionxform = str
             for index, _ in enumerate(participants):

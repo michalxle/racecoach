@@ -130,6 +130,9 @@ class Database:
             exercise_columns = {row[1] for row in self.connection.execute("PRAGMA table_info(exercises)")}
             if "hardware_profile" not in exercise_columns:
                 self.connection.execute("ALTER TABLE exercises ADD COLUMN hardware_profile TEXT")
+            # car_settings: opony, zużycie, paliwo, uszkodzenia i asysty wymuszane na czas sesji (NULL = bez zmian).
+            if "car_settings" not in exercise_columns:
+                self.connection.execute("ALTER TABLE exercises ADD COLUMN car_settings TEXT")
             # archived: scenariusz ukryty po usunięciu (ma historię); kind: 'scenario' albo 'quick' (szybki przejazd).
             if "archived" not in exercise_columns:
                 self.connection.execute("ALTER TABLE exercises ADD COLUMN archived INTEGER NOT NULL DEFAULT 0")

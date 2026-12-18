@@ -9,7 +9,7 @@ from fastapi import Depends, HTTPException
 
 from .app import instructor, require_row, station, user
 from .db import dump, uid
-from .models import (AttemptFinish, AttemptReview, Conditions, ExerciseCreate, ExerciseReference, ExerciseUpdate,
+from .models import (AttemptFinish, AttemptReview, CarSettings, Conditions, ExerciseCreate, ExerciseReference, ExerciseUpdate,
                      HardwareProfile, PlanItemMigration, QuickRunCreate, RunCreate, RunRepeat, TelemetryBatch, TrackCreate,
                      WeatherChange)
 from .telemetry import analyze, load_samples, select_lap, split_laps, store_chunk
@@ -108,6 +108,34 @@ def finish_attempt(db, attempt_id, status, config, note):
             c.execute("UPDATE runs SET status=?,ended=? WHERE id=?", ("interrupted" if failed else "completed", time.time(), row["run_id"]))
 
 
+def station_car_settings(scenario, station_id):
+    """Ustawienia auta kierowcy na danym stanowisku: własne uczestnika albo ze scenariusza."""
+    by_station = scenario.get("car_settings_by_station") or {}
+    if station_id in by_station:
+        return by_station[station_id]
+    return scenario.get("car_settings")
+
+
+def station_scenario(scenario, station_id):
+    """Scenariusz wysyłany do agenta: ``car_settings`` już z ustawieniami tego kierowcy."""
+    if not scenario.get("car_settings_by_station"):
+        return scenario
+    return {**scenario, "car_settings": station_car_settings(scenario, station_id)}
+
+
+SHARED_RATES = ("tyre_wear", "fuel_rate", "damage")
+
+
+def check_shared_server_rates(scenario, station_ids):
+    """Wspólny serwer ma jedno tempo zużycia opon i paliwa oraz jeden poziom uszkodzeń dla wszystkich aut."""
+    effective = [station_car_settings(scenario, station_id) for station_id in station_ids]
+    rates = {tuple(s[k] for k in SHARED_RATES) for s in effective if s}
+    if len(rates) > 1:
+        raise HTTPException(422, "W sesji grupowej na wspólnym serwerze zużycie opon, zużycie paliwa i uszkodzenia są "
+                                 "wspólne dla wszystkich kierowców – ustaw je jednakowo. Mieszankę opon i asysty można "
+                                 "ustawić każdemu osobno; różne tempo zużycia daje wyścig wirtualny (bez serwera)")
+
+
 def begin_run(db, run_id, actor_id, server_manager=None):
     """Start przygotowanej sesji: polecenia start_session dla wszystkich uczestników.
 
@@ -136,7 +164,8 @@ def begin_run(db, run_id, actor_id, server_manager=None):
         exercise = require_row(db, "exercises", run["exercise_id"])
         from .coaching import coach_payload
         for p in participants:
-            enqueue(c, p["station_id"], "start_session", {"run_id": run_id, "attempt_id": p["id"], "scenario": scenario,
+            enqueue(c, p["station_id"], "start_session", {"run_id": run_id, "attempt_id": p["id"],
+                                                          "scenario": station_scenario(scenario, p["station_id"]),
                                                           "coach": coach_payload(db, p, run, exercise)}, ttl=120)
         c.execute("UPDATE runs SET status='starting' WHERE id=?", (run_id,))
         db.audit(actor_id, "run.start", run_id, conn=c)
@@ -186,6 +215,7 @@ def register_training_routes(app, db):
             row["runs"] = db.one("SELECT COUNT(*) AS n FROM runs WHERE exercise_id=?", (row["id"],))["n"]
             row["conditions"] = json.loads(row["conditions"])
             row["hardware_profile"] = json.loads(row["hardware_profile"]) if row["hardware_profile"] else None
+            row["car_settings"] = json.loads(row["car_settings"]) if row["car_settings"] else None
             row["reference"] = db.one("SELECT attempt_id,lap FROM exercise_references WHERE exercise_id=?", (row["id"],))
         return rows
 
@@ -194,21 +224,27 @@ def register_training_routes(app, db):
         require_row(db, "tracks", body.track_id)
         row_id = uid()
         with db.transaction() as c:
-            c.execute("INSERT INTO exercises(id,title,track_id,car,conditions,duration,mode,revision,hardware_profile) VALUES (?,?,?,?,?,?,?,?,?)", (row_id, body.title, body.track_id, body.car, dump(body.conditions.model_dump()), body.duration, body.mode, 1, dump(body.hardware_profile.model_dump()) if body.hardware_profile else None))
+            c.execute("INSERT INTO exercises(id,title,track_id,car,conditions,duration,mode,revision,hardware_profile,car_settings) VALUES (?,?,?,?,?,?,?,?,?,?)",
+                      (row_id, body.title, body.track_id, body.car, dump(body.conditions.model_dump()), body.duration, body.mode, 1,
+                       dump(body.hardware_profile.model_dump()) if body.hardware_profile else None,
+                       dump(body.car_settings.model_dump()) if body.car_settings else None))
             db.audit(actor["id"], "exercise.create", row_id, body.model_dump(), c)
         return {"id": row_id}
 
     def exercise_values(body):
         return (body.title, body.track_id, body.car, dump(body.conditions.model_dump()), body.duration, body.mode,
-                dump(body.hardware_profile.model_dump()) if body.hardware_profile else None)
+                dump(body.hardware_profile.model_dump()) if body.hardware_profile else None,
+                dump(body.car_settings.model_dump()) if body.car_settings else None)
 
     def same_setup(old, body):
-        """Czy tor, auto, warunki, czas, tryb i profil są takie same (porównanie modeli, nie tekstu JSON)."""
+        """Czy tor, auto, warunki, czas, tryb, profil i ustawienia auta są takie same (porównanie modeli, nie tekstu JSON)."""
         conditions = Conditions.model_validate(json.loads(old["conditions"])).model_dump()
         profile = json.loads(old["hardware_profile"]) if old["hardware_profile"] else None
         new_profile = body.hardware_profile.model_dump() if body.hardware_profile else None
-        return (old["track_id"], old["car"], conditions, old["duration"], old["mode"], profile) == \
-            (body.track_id, body.car, body.conditions.model_dump(), body.duration, body.mode, new_profile)
+        settings = CarSettings.model_validate(json.loads(old["car_settings"])).model_dump() if old["car_settings"] else None
+        new_settings = body.car_settings.model_dump() if body.car_settings else None
+        return (old["track_id"], old["car"], conditions, old["duration"], old["mode"], profile, settings) == \
+            (body.track_id, body.car, body.conditions.model_dump(), body.duration, body.mode, new_profile, new_settings)
 
     def open_plan_items(c, exercise_id):
         """Pozycje planów, które można świadomie przenieść na inną rewizję: niezaczęte, bez aktywnej próby."""
@@ -247,15 +283,15 @@ def register_training_routes(app, db):
             used = c.execute("SELECT id FROM runs WHERE exercise_id=? LIMIT 1", (exercise_id,)).fetchone()
             only_title = same_setup(old, body)
             if not used or only_title:
-                c.execute("UPDATE exercises SET title=?,track_id=?,car=?,conditions=?,duration=?,mode=?,hardware_profile=?,"
+                c.execute("UPDATE exercises SET title=?,track_id=?,car=?,conditions=?,duration=?,mode=?,hardware_profile=?,car_settings=?,"
                           "revision=revision+? WHERE id=?", (*values, 0 if only_title else 1, exercise_id))
                 if not only_title:
                     c.execute("DELETE FROM exercise_references WHERE exercise_id=?", (exercise_id,))
                 db.audit(actor["id"], "exercise.update", exercise_id, body.model_dump(), c)
                 return {"id": exercise_id, "new_revision": False, "open_items": []}
             row_id = uid()
-            c.execute("INSERT INTO exercises(id,title,track_id,car,conditions,duration,mode,revision,hardware_profile) VALUES (?,?,?,?,?,?,?,?,?)",
-                      (row_id, *values[:6], old["revision"] + 1, values[6]))
+            c.execute("INSERT INTO exercises(id,title,track_id,car,conditions,duration,mode,revision,hardware_profile,car_settings) VALUES (?,?,?,?,?,?,?,?,?,?)",
+                      (row_id, *values[:6], old["revision"] + 1, values[6], values[7]))
             c.execute("UPDATE exercises SET archived=1,successor_id=? WHERE id=?", (row_id, exercise_id))
             db.audit(actor["id"], "exercise.revision", row_id, {"previous": exercise_id, **body.model_dump()}, c)
             items = open_plan_items(c, exercise_id)
@@ -372,7 +408,10 @@ def register_training_routes(app, db):
         from .extras import current_version
         old = json.loads(run["scenario"])
         exercise = current_version(db, run["exercise_id"])
-        participants = [{"trainee_id": a["trainee_id"], "station_id": a["station_id"]}
+        # Powtórka zachowuje własne ustawienia auta kierowców z poprzedniej sesji.
+        own_settings = old.get("car_settings_by_station") or {}
+        participants = [{"trainee_id": a["trainee_id"], "station_id": a["station_id"],
+                         **({"car_settings": own_settings[a["station_id"]]} if own_settings.get(a["station_id"]) else {})}
                         for a in db.all("SELECT trainee_id,station_id FROM attempts WHERE run_id=? ORDER BY created", (run_id,))]
         options = {k: old[k] for k in ("race_laps", "collisions", "show_rivals", "ghost", "voice", "grid_start") if k in old}
         request = RunCreate(exercise_id=exercise["id"], mode=run["mode"], participants=participants, auto_start=body.auto_start, **options)
@@ -385,8 +424,9 @@ def register_training_routes(app, db):
         exercise_id = uid()
         title = (body.title or "").strip() or f"Szybki przejazd · {track['name']} · {body.car}"
         with db.transaction() as c:
-            c.execute("INSERT INTO exercises(id,title,track_id,car,conditions,duration,mode,revision,hardware_profile,kind) VALUES (?,?,?,?,?,?,?,?,?,?)",
-                      (exercise_id, title[:150], body.track_id, body.car, dump(body.conditions.model_dump()), body.duration, "either", 1, None, "quick"))
+            c.execute("INSERT INTO exercises(id,title,track_id,car,conditions,duration,mode,revision,hardware_profile,kind,car_settings) VALUES (?,?,?,?,?,?,?,?,?,?,?)",
+                      (exercise_id, title[:150], body.track_id, body.car, dump(body.conditions.model_dump()), body.duration, "either", 1, None, "quick",
+                       dump(body.car_settings.model_dump()) if body.car_settings else None))
         try:
             options = RunCreate(exercise_id=exercise_id, **body.model_dump(include=set(RunCreate.model_fields) - {"exercise_id"}))
             return prepare_run(options, require_row(db, "exercises", exercise_id), actor, auto_start=body.auto_start)
@@ -404,10 +444,15 @@ def register_training_routes(app, db):
                     "track_id": track["game_id"], "layout": track["layout"], "track": track, "car": exercise["car"],
                     "conditions": json.loads(exercise["conditions"]), "duration": exercise["duration"], "mode": body.mode,
                     "hardware_profile": json.loads(exercise["hardware_profile"]) if exercise["hardware_profile"] else None,
+                    "car_settings": json.loads(exercise["car_settings"]) if exercise["car_settings"] else None,
                     "race_laps": body.race_laps, "collisions": body.collisions, "show_rivals": body.show_rivals,
                     "title": exercise["title"], "ghost": body.ghost, "voice": body.voice, "grid_start": body.grid_start,
                     "auto_start": auto_start,
                     "quick": exercise["kind"] == "quick"}
+        if any(p.car_settings for p in body.participants):
+            # Tylko własne ustawienia kierowców; pozostali jadą z ustawieniami scenariusza.
+            scenario["car_settings_by_station"] = {p.station_id: p.car_settings.model_dump()
+                                                   for p in body.participants if p.car_settings}
         sources = []
         for p in body.participants:
             source = require_row(db, "stations", p.station_id)
@@ -453,6 +498,7 @@ def register_training_routes(app, db):
                     other = c.execute("SELECT r.id FROM runs r JOIN attempts a ON a.run_id=r.id JOIN stations s ON s.id=a.station_id WHERE r.mode='multiplayer' AND s.simulated=0 AND r.status NOT IN ('completed','interrupted') LIMIT 1").fetchone()
                     if other:
                         raise HTTPException(409, "Zarządzany serwer ma już aktywną lub nieuzgodnioną sesję grupową")
+                    check_shared_server_rates(scenario, [p.station_id for p in body.participants])
                     try:
                         scenario["connection"] = app.state.server_manager.start(run_id, scenario, body.participants)
                     except (RuntimeError, OSError) as exc:
@@ -462,7 +508,8 @@ def register_training_routes(app, db):
                 for p in body.participants:
                     attempt_id = uid()
                     c.execute("INSERT INTO attempts(id,run_id,trainee_id,station_id,plan_item_id,status,created) VALUES (?,?,?,?,?,?,?)", (attempt_id, run_id, p.trainee_id, p.station_id, p.plan_item_id, "preparing", time.time()))
-                    enqueue(c, p.station_id, "prepare_session", {"run_id": run_id, "attempt_id": attempt_id, "scenario": scenario}, ttl=120)
+                    enqueue(c, p.station_id, "prepare_session", {"run_id": run_id, "attempt_id": attempt_id,
+                                                                 "scenario": station_scenario(scenario, p.station_id)}, ttl=120)
                     attempts.append(attempt_id)
                 db.audit(actor["id"], "run.prepare", run_id, {"attempts": attempts}, c)
         except Exception:
@@ -615,9 +662,11 @@ def register_training_routes(app, db):
         for key, label in (("car", "Różne samochody"), ("conditions", "Różne warunki początkowe")):
             if a[key] != b[key]:
                 warnings.append(label)
+        if station_car_settings(a, own["station_id"]) != station_car_settings(b, target["station_id"]):
+            warnings.append("Różne ustawienia auta (opony, zużycie, paliwo, uszkodzenia lub asysty)")
         def comparable_config(raw):
             config = json.loads(raw)
-            result = {k: config.get(k) for k in ("track_id", "layout", "car", "game_version", "shared_version", "assists", "assists_file_sha256", "conditions_requested")}
+            result = {k: config.get(k) for k in ("track_id", "layout", "car", "game_version", "shared_version", "assists", "assists_file_sha256", "conditions_requested", "car_applied")}
             hardware = config.get("hardware", {})
             result["hardware"] = {k: hardware.get(k) for k in ("firmware", "degrees", "strength", "max_strength")}
             return result
@@ -630,6 +679,9 @@ def register_training_routes(app, db):
                 warnings.append("Warunki startowe niepewne: " + (config.get("weather_note") or "gra nie potwierdziła efektu"))
             elif confirmation != "verified":
                 warnings.append("Warunki startowe pochodzą z konfiguracji; gra ich nie potwierdziła odczytem")
+            car_check = config.get("car_confirmation")
+            if car_check and car_check.get("state") == "mismatch":
+                warnings.append("Ustawienia auta niezgodne ze scenariuszem: " + "; ".join(car_check.get("issues", [])))
         changed = analysis_warning(db, list({own["run_id"], target["run_id"]}))
         legacy = db.one("SELECT id FROM audit WHERE action IN ('weather.changed','weather.requested') AND target IN (?,?) LIMIT 1",
                         (own["run_id"], target["run_id"]))

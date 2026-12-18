@@ -23,7 +23,7 @@ class Physics(C.LittleEndianStructure):
                 ("wheel_slip", V4), ("wheel_load", V4), ("wheel_pressure", V4), ("wheel_angular", V4),
                 ("tyre_wear", V4), ("tyre_dirt", V4), ("tyre_temp", V4), ("camber", V4), ("suspension", V4),
                 ("drs", F), ("tc", F), ("heading", F), ("pitch", F), ("roll", F), ("cg_height", F),
-                ("damage", F * 5), ("tyres_out", I)]
+                ("damage", F * 5), ("tyres_out", I), ("pit_limiter", I), ("abs", F)]
 
 
 class Graphics(C.LittleEndianStructure):
@@ -129,6 +129,19 @@ class ACReader:
                 "game_version": text(static.game_version), "shared_version": text(static.shared_version),
                 "simulated": False, "assists": {"stability": static.stability, "auto_clutch": static.auto_clutch},
                 "spline_length": static.spline_length}
+
+    def car_state(self):
+        """Ustawienia auta, które gra faktycznie stosuje (do porównania ze scenariuszem).
+
+        Strona static: tempo zużycia paliwa/opon, uszkodzenia, koce, stabilność, sprzęgło (dla sesji
+        sieciowej to wartości serwera). Graphics: mieszanka opon. Physics: poziom ABS/TC (0 = wyłączone).
+        """
+        self.connect()
+        physics, graphics, static = (m.read() for m in self.maps)
+        return {"fuel_rate": round(static.fuel_rate, 3), "tyre_rate": round(static.tyre_rate, 3),
+                "damage_rate": round(static.damage_rate, 3), "tyre_blankets": static.tyre_blankets,
+                "stability": round(static.stability, 3), "auto_clutch": static.auto_clutch,
+                "tyre_compound": text(graphics.tyre_compound), "abs": round(physics.abs, 3), "tc": round(physics.tc, 3)}
 
     def _new_session(self, graphics):
         """Czy gra zaczęła nową sesję (inny typ sesji, licznik okrążeń w dół, zegar sesji w górę)."""

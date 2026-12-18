@@ -157,6 +157,10 @@ async def demo_loop(db, app=None):
                     actual = {k: scenario[k] for k in ("track_id", "layout", "car")}
                     actual["simulated"] = True
                     actual["hardware"] = dict(state["hardware"])
+                    if scenario.get("car_settings"):
+                        # Demo nie ma gry: ustawienia auta są jawnie oznaczone jako symulowane.
+                        actual["car_settings_requested"] = scenario["car_settings"]
+                        actual["car_confirmation"] = {"state": "simulated", "issues": [], "unchecked": []}
                     apply_command_result(db, source["id"], cmd["id"], "succeeded", {"actual": actual})
                     first = demo_lap(1.02 if source["id"] == "demo-01" else 1.045, .5)
                     second = demo_lap(1.015, .3, lap=1, seq_start=len(first), start_time=first[-1]["t"] + .01)

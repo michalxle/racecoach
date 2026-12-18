@@ -161,6 +161,47 @@ dopiero wtedy, gdy skrypt odczytu na stanowisku raportuje wartości z serwera; b
 odczytu daje „niepewne”. Wszystkie cztery pliki konfiguracji serwera są przywracane po sesji. Agent
 w sesji grupowej nie instaluje własnego kontrolera pogody.
 
+## Ustawienia auta w scenariuszu
+
+Scenariusz może wymusić na czas sesji parametry auta wpływające na jazdę. Brak ustawień
+(„Zostaw ustawienia gry na stanowisku”) oznacza zachowanie jak dotąd: gra jedzie z tym, co ustawiono
+na stanowisku, a serwer z wartościami z bazowego `server_cfg.ini`.
+
+| Parametr | Jazda indywidualna (agent, `Documents\Assetto Corsa\cfg\assists.ini`) | Sesja grupowa (centrala, `server_cfg.ini`) |
+| --- | --- | --- |
+| Mieszanka opon (skrót z danych auta, np. `SM`) | **tylko sprawdzana** po starcie (lista mieszanek jest w zaszyfrowanym `data.acd`); kursant zmienia ją w garażu | wymuszana: `LEGAL_TYRES=<skrót>` |
+| Tempo zużycia opon / paliwa (%) | `TYRE_WEAR`, `FUEL_RATE` jako mnożnik (300% → 3) | `TYRE_WEAR_RATE`, `FUEL_RATE` (procent) |
+| Uszkodzenia (%) | `DAMAGE` (procent) | `DAMAGE_MULTIPLIER` (procent) |
+| ABS, kontrola trakcji | `ABS`, `TRACTION_CONTROL`: 0 wył., 1 fabrycznie, 2 wł. | `ABS_ALLOWED`, `TC_ALLOWED`: 0 zabronione, 1 fabrycznie, 2 wymuszone |
+| Kontrola stabilności (%), automatyczne sprzęgło, koce grzewcze | `STABILITY_CONTROL`, `AUTO_CLUTCH`, `TYRE_BLANKETS` | `STABILITY_ALLOWED`, `AUTOCLUTCH_ALLOWED`, `TYRE_BLANKETS_ALLOWED` |
+
+Klucze i wartości jak w Content Managerze (AcTools `AssistsProperties`, preset serwera). Agent zapisuje
+`assists.ini` także w sesji grupowej (serwer tylko dopuszcza lub zabrania asyst, włącza je klient),
+zmienia wyłącznie powyższe klucze, robi kopię i przywraca plik po sesji (`--restore-config` też go obejmuje).
+Po starcie agent odczytuje z pamięci gry (strona static: tempo zużycia, uszkodzenia, koce, stabilność,
+sprzęgło; graphics: mieszanka; physics: poziom ABS/TC) i zapisuje w próbie `car_confirmation`:
+`verified`, `mismatch` (lista rozbieżności, ostrzeżenie w Analizie) albo `unverified` (brak odczytu).
+
+### Własne ustawienia auta kierowcy
+
+Przy każdym uczestniku sesji (także w szablonie sesji i przy „Powtórz sesję”) można zastąpić ustawienia
+scenariusza własnymi. Stanowisko dostaje scenariusz z ustawieniami swojego kierowcy
+(`car_settings_by_station` w kopii scenariusza sesji), a Analiza porównuje ustawienia kierowcy, nie scenariusza.
+
+| Tryb | Co może się różnić między kierowcami |
+| --- | --- |
+| Jazda indywidualna, wyścig wirtualny (bez serwera) | wszystko – każde stanowisko ma własny `assists.ini` |
+| Wspólny serwer (sesja grupowa) | mieszanka opon i asysty: serwer dopuszcza sumę potrzeb (`LEGAL_TYRES` = suma mieszanek, `ABS_ALLOWED`/`TC_ALLOWED`=1 przy różnych ustawieniach, stabilność/sprzęgło/koce dozwolone, gdy ktoś ich potrzebuje), a stanowisko ustawia je kierowcy w `assists.ini`; **zużycie opon, paliwa i uszkodzenia są wspólne** dla serwera – sesja z różnymi wartościami jest odrzucana z podpowiedzią wyścigu wirtualnego |
+
+Mieszanki nie da się wymusić pojedynczemu kierowcy na wspólnym serwerze (lista jest wspólna); agent
+sprawdza po starcie, czy kierowca jedzie na swojej mieszance, i zgłasza rozbieżność (`mismatch`).
+
+Ograniczenia: gra nie pozwala wyjechać na **już zużytych** oponach – wyższe tempo zużycia szybciej
+doprowadza je do tego stanu w trakcie ćwiczenia. Paliwo na starcie i pełny setup wymagałyby pliku
+setupu (`[TYRES] VALUE`, `[FUEL] VALUE`) i nie są jeszcze obsługiwane. Jednostki `DAMAGE`,
+`FUEL_RATE` i `TYRE_WEAR` w `assists.ini` przyjęto za Content Managerem; potwierdza je odczyt z gry
+przy pierwszym teście na stanowisku.
+
 ## Pogoda i CSP
 
 Podstawowy adapter obsługuje lokalne pakiety pogody oraz godziny dzienne 08:00–18:00.

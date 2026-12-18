@@ -8,6 +8,7 @@ import subprocess
 import time
 from pathlib import Path
 
+from . import car_settings as car
 from .csp_weather import CspWeather
 from .shared_memory import ACReader
 
@@ -30,6 +31,7 @@ class Launcher:
         self.cancel = None
         self.weather = CspWeather(self.game_dir, self.documents, self.data_dir)
         self.weather_active = False
+        self.assists = car.AssistsFile(self.documents, self.data_dir)
 
     def weather_presets(self):
         folder = self.game_dir / "content/weather"
@@ -81,7 +83,7 @@ class Launcher:
                 raise RuntimeError("Deszcz w sesji grupowej wymaga AssettoServer z CSP WeatherFX na komputerze centrali; nie zostanie uruchomiony jako suchy")
             if not self.weather.available():
                 raise RuntimeError("Deszcz wymaga Custom Shaders Patch z włączonym WeatherFX (folder extension w grze); nie zostanie uruchomiony jako suchy")
-        if self.backup.exists() or self.existed.exists() or self.weather.pending_restore():
+        if self.backup.exists() or self.existed.exists() or self.weather.pending_restore() or self.assists.pending_restore():
             raise RuntimeError("Pozostała kopia konfiguracji po poprzednim uruchomieniu. Uruchom agenta z --restore-config po zamknięciu gry")
         if scenario["mode"] == "multiplayer" and not scenario.get("connection"):
             raise RuntimeError("Brak konfiguracji serwera sesji grupowej")
@@ -141,6 +143,8 @@ class Launcher:
             if scenario["mode"] != "multiplayer" and self.weather.available():
                 self.weather.enable(scenario["conditions"])
                 self.weather_active = True
+            # Asysty i tempo zużycia także w sesji grupowej: serwer tylko pozwala/zabrania, włącza je klient.
+            self.assists.apply(scenario.get("car_settings"))
             temporary = race_file.with_suffix(".racecoach.tmp")
             with temporary.open("w", encoding="utf-8") as f:
                 # AC czyta "KLUCZ=wartość"; spacje wokół "=" trafiają do wartości (TRACK NOT FOUND).
@@ -185,6 +189,8 @@ class Launcher:
                                     actual["weather_note"] = report["reason"]
                                 if rain and report["state"] == "failed":
                                     raise RuntimeError("Gra nie przyjęła deszczu startowego: " + report["reason"])
+                        if scenario.get("car_settings"):
+                            actual.update(self.confirm_car(reader, scenario["car_settings"]))
                         return actual
                 except OSError:
                     pass
@@ -192,6 +198,21 @@ class Launcher:
             raise RuntimeError("Gra nie potwierdziła żądanej sesji w ciągu 90 sekund")
         finally:
             reader.close()
+
+    def confirm_car(self, reader, settings, attempts=10, pause=.5):
+        """Odczyt ustawień auta z gry; mieszanka opon pojawia się w pamięci chwilę po wczytaniu auta."""
+        applied, result = {}, {"state": "unverified", "issues": [], "unchecked": []}
+        for attempt in range(attempts):
+            try:
+                applied = reader.car_state()
+            except OSError:
+                applied = {}
+            result = car.check(settings, applied)
+            if result["state"] != "unverified":
+                break
+            if attempt < attempts - 1:
+                time.sleep(pause)
+        return {"car_settings_requested": settings, "car_applied": applied, "car_confirmation": result}
 
     def stop(self):
         if self.process and self.process.poll() is None:
@@ -209,6 +230,7 @@ class Launcher:
             raise RuntimeError("Zamknij grę przed przywróceniem konfiguracji")
         self.weather.restore()
         self.weather_active = False
+        self.assists.restore()
         race_file = self.documents / "cfg/race.ini"
         if self.backup.exists():
             shutil.copy2(self.backup, race_file)

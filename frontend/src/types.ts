@@ -25,6 +25,18 @@ export type Conditions = {
   rain: number;
   time: string;
 };
+/** Ustawienia auta wymuszane na czas sesji (opony, tempo zużycia, uszkodzenia, asysty). */
+export type CarSettings = {
+  tyres: string;
+  tyre_wear: number;
+  fuel_rate: number;
+  damage: number;
+  abs: "off" | "factory" | "on";
+  tc: "off" | "factory" | "on";
+  stability: number;
+  auto_clutch: boolean;
+  tyre_blankets: boolean;
+};
 export type Exercise = {
   id: string;
   title: string;
@@ -36,6 +48,7 @@ export type Exercise = {
   mode: string;
   revision: number;
   hardware_profile?: { degrees: number; strength: number } | null;
+  car_settings?: CarSettings | null;
   reference?: { attempt_id: string; lap: number } | null;
   archived?: boolean;
   runs?: number;
@@ -177,7 +190,11 @@ export type SessionTemplate = {
   id: string;
   name: string;
   mode: string;
-  participants: { trainee_id: string; station_id: string }[];
+  participants: {
+    trainee_id: string;
+    station_id: string;
+    car_settings?: CarSettings | null;
+  }[];
   options: Record<string, unknown>;
 };
 export type Attempt = {

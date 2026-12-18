@@ -11,6 +11,7 @@ import {
 import { api, post, statusNames } from "./api";
 import type { Data } from "./types";
 import { TrackMap } from "./visuals";
+import { carSettingsSummary } from "./content";
 import { modeName, weatherName, Empty, Button, PageIntro, Dialog } from "./ui";
 import type { Modal, OpenItem, Migration } from "./ui";
 
@@ -129,6 +130,12 @@ export function Exercises({
                       {e.duration} min · {e.conditions.time}
                     </strong>
                   </div>
+                  {e.car_settings && (
+                    <div>
+                      <span>Auto</span>
+                      <strong>{carSettingsSummary(e.car_settings)}</strong>
+                    </div>
+                  )}
                 </div>
                 <div className="exercise-actions">
                   {e.archived && e.successor_id && (

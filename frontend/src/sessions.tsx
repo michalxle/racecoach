@@ -20,11 +20,11 @@ import {
   Trash2,
 } from "lucide-react";
 import { api, date, lapTime, post } from "./api";
-import { ExerciseForm } from "./content";
+import { CarSettingsSection, ExerciseForm } from "./content";
 import { CoachLive } from "./coaching";
 import { RecentRuns, RunCard } from "./runs";
 import type { Action } from "./runs";
-import type { Data, Run, SessionTemplate, Station } from "./types";
+import type { CarSettings, Data, Run, SessionTemplate, Station } from "./types";
 import { carColors, Meter, TrackMap } from "./visuals";
 import type { MapCar } from "./visuals";
 import {
@@ -590,6 +590,8 @@ export type ParticipantRow = {
   trainee_id: string;
   station_id: string;
   plan_item_id: string;
+  // Własne ustawienia auta kierowcy; brak = jak w scenariuszu.
+  car_settings?: CarSettings | null;
 };
 
 export function freeStation(data: Data, rows: ParticipantRow[] = []) {
@@ -698,6 +700,25 @@ export function Participants({
                 </select>
               </label>
             </div>
+            <CarSettingsSection
+              label="Ustawienia auta tego kierowcy"
+              offLabel="Jak w scenariuszu"
+              onLabel="Własne (opony, zużycie, paliwo, uszkodzenia, asysty)"
+              value={row.car_settings ?? null}
+              base={data.exercises.find((e) => e.id === exercise)?.car_settings}
+              onChange={(car_settings) =>
+                setRows(
+                  rows.map((r, i) =>
+                    i === index ? { ...r, car_settings } : r,
+                  ),
+                )
+              }
+              hint={
+                mode === "multiplayer"
+                  ? "Na wspólnym serwerze mieszankę opon i asysty każdy kierowca może mieć własne; zużycie opon, paliwa i uszkodzenia są wspólne dla wszystkich (różne wartości wymagają wyścigu wirtualnego, bez serwera)."
+                  : "Te ustawienia zastępują ustawienia auta ze scenariusza tylko dla tego kierowcy."
+              }
+            />
             {exercise && (
               <label>
                 Sesja z planu kursanta
@@ -938,6 +959,7 @@ export const sessionBody = (o: SessionSettings, rows: ParticipantRow[]) => ({
   participants: rows.map((r) => ({
     ...r,
     plan_item_id: r.plan_item_id || null,
+    car_settings: r.car_settings ?? null,
   })),
 });
 
@@ -1065,6 +1087,7 @@ export function RunForm({
         trainee_id: p.trainee_id,
         station_id: p.station_id,
         plan_item_id: "",
+        car_settings: p.car_settings ?? null,
       })),
     );
     setTemplateName(t.name);
@@ -1077,10 +1100,13 @@ export function RunForm({
         {
           name: templateName.trim(),
           mode: options.mode,
-          participants: rows.map(({ trainee_id, station_id }) => ({
-            trainee_id,
-            station_id,
-          })),
+          participants: rows.map(
+            ({ trainee_id, station_id, car_settings }) => ({
+              trainee_id,
+              station_id,
+              car_settings: car_settings ?? null,
+            }),
+          ),
           options: { ...options, exercise_id: exercise },
         },
       );
@@ -1265,6 +1291,7 @@ export function QuickRunForm({
           car: body.car,
           duration: body.duration,
           conditions: body.conditions,
+          car_settings: body.car_settings,
           title: `Szybki przejazd · ${body.title}`.slice(0, 150),
           ...sessionBody(options, rows),
         })
