@@ -29,6 +29,7 @@ log = logging.getLogger("racecoach.agent")
 # Odpowiedzi, po których ponowienie tej samej wiadomości nic nie zmieni (401 to zły token stanowiska –
 # wtedy nic nie przejdzie, więc wiadomości czekają na poprawny token). 409 = konflikt z zapisanym stanem
 # (np. porcja telemetrii z cofniętym okrążeniem); ponawianie dałoby ten sam wynik i zablokowało kolejkę.
+SAMPLE_HZ = 100   # docelowa częstotliwość odczytu telemetrii (WN-R1)
 PERMANENT = {400, 403, 404, 409, 410, 413, 422}
 
 
@@ -344,6 +345,8 @@ class Agent:
                 events = EventsChannel()
             except (OSError, RuntimeError) as exc:
                 log.debug("Kanał kontaktów niedostępny: %s", exc)
+        period = 1 / SAMPLE_HZ
+        deadline = time.perf_counter()
         try:
             while not self.record_stop.is_set():
                 sample, self.game = reader.read()
@@ -377,7 +380,14 @@ class Agent:
                     break
                 if self.store.size() > 256 * 1024 * 1024:
                     raise RuntimeError("Bufor offline osiągnął 256 MiB. Nagranie przerwane; jazda pozostaje lokalna")
-                time.sleep(.01)
+                # Stały krok 10 ms liczony od terminu, nie od końca pracy – czas odczytu i trenera
+                # nie wydłuża odstępu (wcześniej sleep(.01) po pracy dawał ok. 93 Hz zamiast 100 Hz).
+                deadline += period
+                delay = deadline - time.perf_counter()
+                if delay > 0:
+                    time.sleep(delay)
+                elif delay < -5 * period:
+                    deadline = time.perf_counter()   # długa przerwa (np. zapis na dysk) – bez nadrabiania serią
         except Exception as exc:
             self.error = str(exc)
             log.exception("Nagranie przerwane")
