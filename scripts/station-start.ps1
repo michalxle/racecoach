@@ -24,7 +24,7 @@ param(
     [switch]$KeepVideo,
     [switch]$OverlaySafe,
     [ValidateRange(0, 100)][int]$Duck = 25,
-    [ValidateSet("", "zofia", "marek", "ava", "andrew", "system")][string]$Voice = "",
+    [ValidateSet("", "william", "zofia", "marek", "ava", "andrew", "system")][string]$Voice = "",
     [switch]$Kiosk,
     [switch]$NoBrowser,
     [switch]$Reinstall

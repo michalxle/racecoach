@@ -37,7 +37,9 @@ log = logging.getLogger("racecoach.voice")
 # Głosy neuronowe Microsoft (edge-tts): nazwa, tempo, ton. Wolniej i odrobinę niżej brzmi łagodniej
 # i jest wyraźniejsze przy hałasie silnika. Ava i Andrew to nowsze głosy wielojęzyczne (płynniejsza
 # intonacja, mówią po polsku z lekkim akcentem); Zofia i Marek – polskie.
-PRESETS = {"zofia": ("pl-PL-ZofiaNeural", "-12%", "-4Hz"),
+DEFAULT_VOICE = "william"
+PRESETS = {"william": ("en-AU-WilliamMultilingualNeural", "-5%", "-4Hz"),   # domyślny: męski, lekko głębszy
+           "zofia": ("pl-PL-ZofiaNeural", "-12%", "-4Hz"),
            "marek": ("pl-PL-MarekNeural", "-10%", "-3Hz"),
            "ava": ("en-US-AvaMultilingualNeural", "-6%", "+0Hz"),
            "andrew": ("en-US-AndrewMultilingualNeural", "-6%", "+0Hz")}
@@ -269,7 +271,7 @@ def cache_name(voice, text):
 
 
 class Speaker:
-    def __init__(self, data_dir=None, voice="zofia", runner=None, duck=0.25):
+    def __init__(self, data_dir=None, voice=DEFAULT_VOICE, runner=None, duck=0.25):
         self.queue = queue.Queue(maxsize=5)
         # Ściszanie gry na czas komunikatu (duck = poziom głośności gry, 1 = bez ściszania).
         self.ducker = None
@@ -277,7 +279,7 @@ class Speaker:
             from .ducking import Ducker
             self.ducker = Ducker(data_dir, duck)
         self.enabled = False
-        self.voice = voice if voice in VOICES or voice == "system" else "zofia"
+        self.voice = voice if voice in VOICES or voice == "system" else DEFAULT_VOICE
         self.cache = Path(data_dir) / "voice-cache" if data_dir else None
         self.neural_failed_at = None
         self.no_polish_voice = False
