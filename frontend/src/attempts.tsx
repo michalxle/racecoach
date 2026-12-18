@@ -485,9 +485,13 @@ export function Report({
               >
                 <option value="">Najlepsze z ciągłymi danymi</option>
                 {(laps[attempt.id] || []).map((l) => (
-                  <option disabled={!l.usable} key={l.lap} value={l.lap}>
+                  <option key={l.lap} value={l.lap}>
                     Okrążenie {l.lap + 1} · {lapTime(l.duration)}
-                    {!l.usable ? " · niepełne" : ""}
+                    {!l.usable
+                      ? l.complete
+                        ? " · nieważne – analiza bez porównania"
+                        : " · niepełne – analiza bez porównania"
+                      : ""}
                   </option>
                 ))}
               </select>
@@ -566,24 +570,41 @@ export function Report({
                       : ""}
                   </small>
                 </div>
-                <div>
-                  <span>
-                    {refLabel === "Wzorzec"
-                      ? "PRZEJAZD WZORCOWY"
-                      : "PORÓWNANIE Z"}
-                  </span>
-                  <strong>{lapTime(analysis.reference_duration)}</strong>
-                  <small>
-                    {ref?.trainee_name} · okrążenie {analysis.reference_lap + 1}
-                  </small>
-                </div>
-                <div>
-                  <span>RÓŻNICA CAŁEGO OKRĄŻENIA</span>
-                  <strong>
-                    <DeltaValue value={analysis.delta} />
-                  </strong>
-                  <small>Dodatnia wartość oznacza stratę</small>
-                </div>
+                {analysis.single ? (
+                  <div>
+                    <span>ANALIZA JEDNEGO OKRĄŻENIA</span>
+                    <strong>
+                      {analysis.partial
+                        ? `${Math.round(((analysis.coverage?.[1] ?? 1) - (analysis.coverage?.[0] ?? 0)) * 100)}% toru`
+                        : "pełne"}
+                    </strong>
+                    <small>
+                      Bez wzorca – wykresy, sekcje i incydenty tego okrążenia
+                    </small>
+                  </div>
+                ) : (
+                  <>
+                    <div>
+                      <span>
+                        {refLabel === "Wzorzec"
+                          ? "PRZEJAZD WZORCOWY"
+                          : "PORÓWNANIE Z"}
+                      </span>
+                      <strong>{lapTime(analysis.reference_duration)}</strong>
+                      <small>
+                        {ref?.trainee_name} · okrążenie{" "}
+                        {analysis.reference_lap + 1}
+                      </small>
+                    </div>
+                    <div>
+                      <span>RÓŻNICA CAŁEGO OKRĄŻENIA</span>
+                      <strong>
+                        <DeltaValue value={analysis.delta} />
+                      </strong>
+                      <small>Dodatnia wartość oznacza stratę</small>
+                    </div>
+                  </>
+                )}
                 <div>
                   <span>JAKOŚĆ ZAPISU</span>
                   <strong>
@@ -609,7 +630,7 @@ export function Report({
                     selected={section}
                     onSelect={chooseSection}
                     current={analysis.current}
-                    reference={analysis.reference}
+                    reference={analysis.single ? [] : analysis.reference}
                     progress={progress}
                     markers={incidents.map((i) => ({
                       x: i.x,
@@ -620,18 +641,27 @@ export function Report({
                     }))}
                   />
                   <div className="map-legend">
-                    <span>
-                      <i className="legend-dot green" />
-                      Zysk sekcji
-                    </span>
-                    <span>
-                      <i className="legend-dot coral" />
-                      Strata sekcji
-                    </span>
-                    <span>
-                      <i className="legend-dot gray" />
-                      Różnica do 0,03 s
-                    </span>
+                    {analysis.single ? (
+                      <span>
+                        <i className="legend-dot gray" />
+                        Sekcje przejechane w tym okrążeniu
+                      </span>
+                    ) : (
+                      <>
+                        <span>
+                          <i className="legend-dot green" />
+                          Zysk sekcji
+                        </span>
+                        <span>
+                          <i className="legend-dot coral" />
+                          Strata sekcji
+                        </span>
+                        <span>
+                          <i className="legend-dot gray" />
+                          Różnica do 0,03 s
+                        </span>
+                      </>
+                    )}
                     {incidents.length > 0 && (
                       <span>
                         <i className="legend-dot red" />
@@ -648,7 +678,39 @@ export function Report({
                         ? selected.name
                         : "Wybierz sekcję na mapie lub w tabeli"}
                     </h2>
-                    {selected && (
+                    {selected && analysis.single && (
+                      <div className="section-facts">
+                        <div>
+                          <span>Czas sekcji</span>
+                          <strong>
+                            {selected.current.duration.toFixed(3)} s
+                          </strong>
+                        </div>
+                        <div>
+                          <span>Prędkość wejście / min / wyjście</span>
+                          <strong>
+                            {selected.current.entry_speed.toFixed(0)} /{" "}
+                            {selected.current.min_speed.toFixed(0)} /{" "}
+                            {selected.current.exit_speed.toFixed(0)}
+                            <small> km/h</small>
+                          </strong>
+                        </div>
+                        <div>
+                          <span>Hamowanie</span>
+                          <strong>
+                            {selected.current.brake_start == null
+                              ? "Bez hamowania"
+                              : `od ${Math.round(selected.current.brake_start * analysis.track.length)} m`}
+                            <small>
+                              {" "}
+                              maks.{" "}
+                              {Math.round(selected.current.peak_brake * 100)}%
+                            </small>
+                          </strong>
+                        </div>
+                      </div>
+                    )}
+                    {selected && !analysis.single && (
                       <div className="section-facts">
                         <div>
                           <span>Wynik sekcji</span>
@@ -697,12 +759,21 @@ export function Report({
                   <div className="table-wrap">
                     <table>
                       <thead>
-                        <tr>
-                          <th>Sekcja</th>
-                          <th>Kursant</th>
-                          <th>Wzorzec</th>
-                          <th>Różnica sekcji</th>
-                        </tr>
+                        {analysis.single ? (
+                          <tr>
+                            <th>Sekcja</th>
+                            <th>Czas</th>
+                            <th>Min. prędkość</th>
+                            <th>Wyjście</th>
+                          </tr>
+                        ) : (
+                          <tr>
+                            <th>Sekcja</th>
+                            <th>Kursant</th>
+                            <th>Wzorzec</th>
+                            <th>Różnica sekcji</th>
+                          </tr>
+                        )}
                       </thead>
                       <tbody>
                         {analysis.sections.map((s) => (
@@ -724,12 +795,25 @@ export function Report({
                             <td className="time-value">
                               {s.current.duration.toFixed(3)}
                             </td>
-                            <td className="time-value muted">
-                              {s.reference.duration.toFixed(3)}
-                            </td>
-                            <td>
-                              <DeltaValue value={s.delta} />
-                            </td>
+                            {analysis.single ? (
+                              <>
+                                <td className="time-value muted">
+                                  {s.current.min_speed.toFixed(0)} km/h
+                                </td>
+                                <td className="time-value muted">
+                                  {s.current.exit_speed.toFixed(0)} km/h
+                                </td>
+                              </>
+                            ) : (
+                              <>
+                                <td className="time-value muted">
+                                  {s.reference.duration.toFixed(3)}
+                                </td>
+                                <td>
+                                  <DeltaValue value={s.delta} />
+                                </td>
+                              </>
+                            )}
                           </tr>
                         ))}
                       </tbody>
@@ -754,10 +838,12 @@ export function Report({
                       <i className="legend-dot orange" />
                       {attempt.trainee_name}
                     </span>
-                    <span>
-                      <i className="legend-dot blue" />
-                      {refLabel}
-                    </span>
+                    {!analysis.single && (
+                      <span>
+                        <i className="legend-dot blue" />
+                        {refLabel}
+                      </span>
+                    )}
                   </div>
                 </div>
                 <label className="position-control">
@@ -785,6 +871,7 @@ export function Report({
                         label: "Skręt",
                         unit: "sygnał gry",
                       },
+                      { field: "gear", label: "Bieg", unit: "" },
                     ] as const
                   ).map((c) => (
                     <TelemetryChart
@@ -890,11 +977,13 @@ export function Report({
                   ))}
                 </tbody>
               </table>
-              <h2>
-                Do poprawy (względem: {ref?.trainee_name},{" "}
-                {lapTime(analysis.reference_duration)})
-              </h2>
-              {worst.length ? (
+              {!analysis.single && (
+                <h2>
+                  Do poprawy (względem: {ref?.trainee_name},{" "}
+                  {lapTime(analysis.reference_duration)})
+                </h2>
+              )}
+              {analysis.single ? null : worst.length ? (
                 <ol>
                   {worst.map((s) => (
                     <li key={s.id}>

@@ -133,11 +133,13 @@ export default function App() {
     path: string,
     body: unknown = {},
     message = "Operacja została zlecona",
-    method: "POST" | "DELETE" = "POST",
+    method: "POST" | "DELETE" | "PATCH" = "POST",
   ) {
     setPending(true);
     try {
       if (method === "DELETE") await api(path, { method });
+      else if (method === "PATCH")
+        await api(path, { method, body: JSON.stringify(body) });
       else await post(path, body);
       setToast({ text: message });
       await refresh();
@@ -471,12 +473,14 @@ export default function App() {
       {secret && (
         <Dialog
           title="Stanowisko zarejestrowane"
-          subtitle="Token jest pokazywany tylko teraz."
+          subtitle="Token możesz później pokazać w Stanowiska → Zarządzaj."
           onClose={() => setSecret(null)}
         >
           <p>
-            Ustaw tę wartość jako <code>RACECOACH_AGENT_TOKEN</code> na
-            komputerze {secret.name}.
+            Na komputerze {secret.name} uruchom{" "}
+            <code>START-Stanowisko.bat</code> i wpisz ten token oraz adres IP
+            centrali na stronie, która się otworzy
+            (http://127.0.0.1:31399/stanowisko).
           </p>
           <textarea
             aria-label="Token stanowiska"
@@ -485,8 +489,8 @@ export default function App() {
             value={secret.token}
           />
           <p className="muted">
-            Instrukcja uruchomienia agenta znajduje się w dokumentacji
-            repozytorium. Token daje dostęp wyłącznie do tego stanowiska.
+            Token daje dostęp wyłącznie do tego stanowiska. W centrali jest
+            zapisany zaszyfrowany; nowy wygenerujesz w Stanowiska → Zarządzaj.
           </p>
           <button className="button" onClick={() => setSecret(null)}>
             Zapisano token

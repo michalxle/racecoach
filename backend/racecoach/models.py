@@ -129,6 +129,12 @@ class PlanItemMigration(Model):
 
 class StationCreate(Model):
     name: str = Field(min_length=2, max_length=100)
+    description: str = Field(default="", max_length=300)
+
+
+class StationUpdate(Model):
+    name: str = Field(min_length=2, max_length=100)
+    description: str = Field(default="", max_length=300)
 
 
 class Participant(Model):

@@ -1,0 +1,103 @@
+﻿<#
+.SYNOPSIS
+  Stanowisko kursanta RaceCoach – uruchamiane dwuklikiem przez START-Stanowisko.bat.
+
+.DESCRIPTION
+  Za pierwszym razem: znajduje Pythona 3.11+ (w razie braku instaluje 3.12 przez winget dla bieżącego
+  użytkownika), tworzy .venv i instaluje agenta z obsługą bazy DD, głosu neuronowego (edge-tts) i okna
+  nakładek, wykrywa folder gry w bibliotekach Steam i folder Dokumenty\Assetto Corsa (także w OneDrive).
+  Potem uruchamia agenta w tym oknie i otwiera http://127.0.0.1:31399/stanowisko – tam za pierwszym
+  razem wpisuje się adres IP centrali i token stanowiska (agent zapisuje je lokalnie, token szyfrowany
+  dla konta Windows). Kolejne uruchomienia niczego nie pytają.
+
+.EXAMPLE
+  .\START-Stanowisko.bat
+  .\START-Stanowisko.bat -GameDir "D:\SteamLibrary\steamapps\common\assettocorsa"
+#>
+param(
+    [string]$GameDir = "",
+    [string]$Documents = "",
+    [ValidateSet("", "off", "openffboard", "ffbeast")][string]$Hardware = "",
+    [string]$DDControl = "",
+    [ValidateRange(-1, 100)][int]$MaxStrength = -1,
+    [switch]$NoOverlayWindow,
+    [switch]$Kiosk,
+    [switch]$NoBrowser,
+    [switch]$Reinstall
+)
+. (Join-Path $PSScriptRoot "local-common.ps1")
+$Host.UI.RawUI.WindowTitle = "RaceCoach - STANOWISKO (Ctrl+C zatrzymuje i przywraca konfigurację AC)"
+Set-Location $Root
+
+function Install-Python {
+    if (-not (Get-Command winget -ErrorAction SilentlyContinue)) {
+        Stop-WithError "Nie znaleziono Pythona 3.11+. Zainstaluj Python 3.12 ze strony python.org (zaznacz 'Add to PATH') i uruchom ponownie."
+    }
+    Write-Info "Instaluję Python 3.12 (winget, dla bieżącego użytkownika)..."
+    & winget install -e --id Python.Python.3.12 --scope user --silent --accept-package-agreements --accept-source-agreements
+    # Nowy PATH bez ponownego otwierania okna.
+    $env:Path = [Environment]::GetEnvironmentVariable("Path", "User") + ";" + [Environment]::GetEnvironmentVariable("Path", "Machine")
+}
+
+function Initialize-Agent([switch]$Force) {
+    $extras = if ($NoOverlayWindow) { "hardware,voice" } else { "hardware,voice,overlay" }
+    $stampFile = Join-Path $Root ".venv\racecoach-agent.stamp"
+    $stamp = (Get-FileHash (Join-Path $Root "agent\pyproject.toml")).Hash + "|" + $extras
+    if (-not $Force -and (Test-Path $Python) -and (Test-Path $stampFile) -and ((Get-Content $stampFile -Raw).Trim() -eq $stamp)) { return }
+    Write-Step "Instalacja agenta stanowiska (jednorazowo, kilka minut)"
+    if (-not (Test-Path $Python)) {
+        $sys = Find-SystemPython
+        if (-not $sys) { Install-Python; $sys = Find-SystemPython }
+        if (-not $sys) { Stop-WithError "Python 3.11+ nadal niewidoczny - otwórz nowe okno i uruchom START-Stanowisko.bat ponownie." }
+        Write-Info "Tworzę środowisko .venv ($($sys -join ' '))"
+        $pyArgs = @($sys | Select-Object -Skip 1) + @("-m", "venv", (Join-Path $Root ".venv"))
+        & $sys[0] @pyArgs
+        if ($LASTEXITCODE -ne 0) { Stop-WithError "Nie udało się utworzyć .venv" }
+    }
+    if (-not $NoOverlayWindow) { Write-Info "Pobieram agenta, głos neuronowy (edge-tts) i okno nakładek (PySide6, ok. 300 MB)..." }
+    else { Write-Info "Pobieram agenta i głos neuronowy (edge-tts)..." }
+    & $Python -m pip install --disable-pip-version-check -q -e "./agent[$extras]"
+    if ($LASTEXITCODE -ne 0) { Stop-WithError "Błąd instalacji agenta (sprawdź połączenie z internetem)." }
+    & $Python -c "import edge_tts" 2>$null
+    if ($LASTEXITCODE -eq 0) { Write-Ok "Głos neuronowy gotowy (bez internetu komunikaty czyta syntezator Windows)" }
+    else { Write-Warn "Głos neuronowy niedostępny - komunikaty przeczyta syntezator Windows." }
+    Set-Content -Path $stampFile -Value $stamp -Encoding ASCII
+    Write-Ok "Agent zainstalowany"
+}
+
+Initialize-Agent -Force:$Reinstall
+
+Write-Step "Assetto Corsa na tym komputerze"
+$config = Read-LocalConfig
+$GameDir = Resolve-GameDir $GameDir $config
+$Documents = Resolve-Documents $Documents $config
+Set-ConfigValue $config "gameDir" $GameDir
+Set-ConfigValue $config "documents" $Documents
+if ($Hardware) { Set-ConfigValue $config "hardware" $Hardware }
+if ($DDControl) { Set-ConfigValue $config "ddcontrol" $DDControl }
+if ($MaxStrength -ge 0) { Set-ConfigValue $config "maxStrength" $MaxStrength }
+Save-LocalConfig $config
+Write-Ok "Gra:       $GameDir"
+Write-Ok "Dokumenty: $Documents"
+if (-not (Get-Process steam -ErrorAction SilentlyContinue)) { Write-Warn "Steam nie jest uruchomiony - włącz go przed startem sesji (AC wymaga Steam)." }
+if (Get-Process acs -ErrorAction SilentlyContinue) { Write-Warn "Assetto Corsa jest włączone - zamknij grę; sesję uruchamia agent." }
+
+$agentArgs = @("-m", "racecoach_agent", "--game-dir", $GameDir, "--documents", $Documents)
+if (-not $NoBrowser) { $agentArgs += "--screen" }
+if ($NoOverlayWindow) { $agentArgs += "--no-overlay-window" }
+if ($Kiosk) { $agentArgs += "--kiosk" }
+if ($config.PSObject.Properties["hardware"] -and $config.hardware -and $config.hardware -ne "off") {
+    if (-not ($config.PSObject.Properties["ddcontrol"] -and $config.ddcontrol)) { Stop-WithError "Baza DD wymaga -DDControl ze ścieżką do wheel-control." }
+    $strength = 25
+    if ($config.PSObject.Properties["maxStrength"]) { $strength = [int]$config.maxStrength }
+    $agentArgs += @("--hardware", $config.hardware, "--ddcontrol", $config.ddcontrol, "--max-strength", "$strength")
+}
+
+Write-Host ""
+Write-Host "==================== Stanowisko RaceCoach ====================" -ForegroundColor Green
+Write-Host "  Ekran stanowiska: http://127.0.0.1:31399/stanowisko"
+Write-Host "  Pierwsze uruchomienie: wpisz tam adres IP centrali i token stanowiska."
+Write-Host "  Zatrzymanie: Ctrl+C w tym oknie (nie krzyżykiem - agent przywraca konfigurację AC)."
+Write-Host "==============================================================" -ForegroundColor Green
+& $Python @agentArgs
+Write-Host "Agent zatrzymany. Możesz zamknąć to okno." -ForegroundColor Yellow

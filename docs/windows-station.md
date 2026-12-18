@@ -42,6 +42,35 @@ Agent raportuje katalog aut i layoutów. Uruchomienie wymaga potwierdzenia zawar
 tożsamości gry z pamięci współdzielonej: auto, tor i layout muszą odpowiadać scenariuszowi.
 Nie przejmuje już działającego `acs.exe`. Równoległy launcher należy zamknąć.
 
+### Uruchamianie bez parametrów: `START-Stanowisko.bat`
+
+Zwykle wystarczy dwuklik `START-Stanowisko.bat`: instaluje agenta, wykrywa grę i dokumenty i uruchamia
+`python -m racecoach_agent` bez `--server`. Agent bez zapisanego połączenia pokazuje na
+`http://127.0.0.1:31399/stanowisko` formularz adresu IP centrali i tokenu, sprawdza je w centrali
+(`/api/health` i uwierzytelnione `/api/agent/commands`) i zapisuje w `connection.json` w folderze danych
+agenta (token zaszyfrowany Windows DPAPI dla bieżącego użytkownika). Zmiana: `/ustawienia`. Odrzucony
+token (nowy token albo usunięte stanowisko) agent zgłasza w oknie i na tej stronie. Polecenie z `--server`
+i `RACECOACH_AGENT_TOKEN` (powyżej) nadal działa i ma pierwszeństwo – nie jest wtedy niczego zapisywane.
+
+### Tokeny stanowisk w centrali
+
+Agent loguje się przez skrót tokenu (`token_hash`), jak dotąd. Żeby instruktor mógł pokazać i skopiować
+token w panelu (Stanowiska → Zarządzaj), centrala trzyma też kopię zaszyfrowaną AES-256-GCM kluczem
+z pliku `station-tokens.key` w folderze danych (poza bazą; identyfikator stanowiska jest danymi
+uwierzytelnionymi). **Kompromis:** sama kopia bazy nie ujawnia tokenów, ale kto ma bazę i plik klucza
+(pełna kopia folderu danych, dostęp do konta, na którym działa centrala) albo konto instruktora, może je
+odczytać. Każdy podgląd i każda zmiana tokenu trafia do dziennika zdarzeń. Tokeny sprzed tej wersji nie
+mają kopii – do podglądu trzeba wygenerować nowy. Nowy token unieważnia poprzedni od razu; usunięcie
+stanowiska również (stanowisko z historią przejazdów trafia do archiwum, przejazdy zostają).
+
+### Kontakty z barierą
+
+Aplikacja Lua RaceCoach Ghost zgłasza każdą kolizję (`ac.onCarCollision`), także z tarką, trawą i żwirem.
+Agent (`contacts.py`) uznaje kontakt z barierą dopiero przy wyraźnym uderzeniu w ciągu 0,5 s od
+zgłoszenia: przyrost uszkodzeń auta, szczyt przeciążenia poziomego ≥ 3,5 g albo spadek prędkości
+o ≥ 15 km/h w 0,3 s bez hamowania. Zgłoszenia tego samego rodzaju w ciągu 2 s i 30 m są łączone.
+Progi są stałymi w `contacts.py` – do strojenia na stanowisku.
+
 ## Baza DD i kontrolery
 
 Przy obecnym układzie katalogów wskaż sąsiedni projekt `wheel-control`:
@@ -136,7 +165,7 @@ z pogodą CSP WeatherFX). Centrala rozpoznaje go po nazwie pliku `AssettoServer.
 2. Przygotuj `cfg\server_cfg.ini` i folder `content` z autami i torami ćwiczeń: w Content Managerze
    Serwer → preset → **Pack** (Windows, bez „Include executable”), rozpakuj paczkę do tego samego folderu.
    Uruchom raz `AssettoServer.exe`, żeby utworzył `cfg\extra_cfg.yml`, i zamknij go.
-3. Uruchom centralę z tym folderem — `START-RaceCoach.bat -Lan -AcServer "C:\RaceCoachServer"` (zapamiętywane)
+3. Uruchom centralę z tym folderem — `START-Admin.bat -AcServer "C:\RaceCoachServer"` (zapamiętywane)
    albo ręcznie przez zmienne `RACECOACH_SERVER_*` jak wyżej, z `RACECOACH_SERVER_EXECUTABLE=...\AssettoServer.exe`.
 4. Zapora na komputerze centrali: TCP+UDP `RACECOACH_SERVER_PORT` (9600) i TCP `HTTP_PORT` (8081).
 5. Na każdym stanowisku: CSP z włączonym WeatherFX (deszcz online wymaga wersji CSP z RainFX).
@@ -151,7 +180,7 @@ Na czas sesji centrala:
   w treningu indywidualnym: tor jest mokry od startu;
 - dopisuje do `csp_extra_options.ini` skrypt CSP `weather-probe.lua` (tylko odczyt: deszcz, mokrość
   i woda, których używa gra, oraz stan RainFX) i – przy sesji bez kolizji – `no-collisions.lua`; oba
-  stanowiska pobierają z centrali, więc centrala musi działać z `-Lan`;
+  stanowiska pobierają z centrali, więc centrala musi działać w sieci (`START-Admin.bat`);
 - **Stanowiska → Zmień warunki** wysyła `setrain` do serwera; przejście jest rozkładane na kroki co 1 s.
   Dalej mokrość i kałuże zmieniają się według modelu AssettoServer (tor schnie lub nasiąka).
 

@@ -5,6 +5,7 @@ import socket
 from pathlib import Path
 from urllib.parse import urlsplit
 
+from .connection import ConnectionStore
 from .hardware import Hardware
 from .launcher import Launcher
 from .runtime import Agent
@@ -13,7 +14,7 @@ from .storage import AgentStore
 
 def main():
     parser = argparse.ArgumentParser(description="Agent stanowiska RaceCoach — oryginalne Assetto Corsa")
-    parser.add_argument("--server", required=True)
+    parser.add_argument("--server", help="adres centrali; bez niego agent bierze zapisany albo pyta na /stanowisko")
     parser.add_argument("--game-dir", required=True)
     parser.add_argument("--documents", default=str(Path.home() / "Documents/Assetto Corsa"))
     parser.add_argument("--data", default=str(Path(os.getenv("LOCALAPPDATA", Path.home())) / "RaceCoachAgent"))
@@ -30,9 +31,10 @@ def main():
     args = parser.parse_args()
     if not 0 <= args.max_strength <= 100:
         parser.error("--max-strength musi należeć do zakresu 0–100")
-    parsed = urlsplit(args.server)
-    if parsed.scheme not in ("http", "https") or not parsed.hostname or parsed.username or parsed.password:
-        parser.error("Podaj adres http(s) centrali bez danych logowania")
+    if args.server:
+        parsed = urlsplit(args.server)
+        if parsed.scheme not in ("http", "https") or not parsed.hostname or parsed.username or parsed.password:
+            parser.error("Podaj adres http(s) centrali bez danych logowania")
     logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(message)s")
     # Każde zapytanie do centrali (kilka na sekundę) zasłaniałoby ważne komunikaty agenta.
     logging.getLogger("httpx").setLevel(logging.WARNING)
@@ -45,14 +47,22 @@ def main():
     if args.restore_config:
         launcher.restore()
         return
-    token = os.getenv("RACECOACH_AGENT_TOKEN")
-    if not token:
-        parser.error("Ustaw RACECOACH_AGENT_TOKEN tokenem uzyskanym przy rejestracji stanowiska")
+    connection = ConnectionStore(args.data)
+    server, token = args.server, os.getenv("RACECOACH_AGENT_TOKEN")
+    if bool(server) != bool(token):
+        parser.error("Podaj razem --server i RACECOACH_AGENT_TOKEN albo żadne z nich (wtedy dane z /stanowisko)")
+    if not server:
+        saved = connection.load()
+        if saved:
+            server, token = saved
+        else:
+            logging.info("Stanowisko nie jest połączone – wpisz adres centrali i token na http://127.0.0.1:%s/stanowisko",
+                         args.overlay_port)
     hardware = Hardware(args.hardware, args.ddcontrol, args.max_strength)
     store = AgentStore(Path(args.data) / "agent.sqlite3")
-    agent = Agent(args.server, token, store, launcher, hardware, overlay_port=args.overlay_port,
+    agent = Agent(server, token, store, launcher, hardware, overlay_port=args.overlay_port,
                   overlay_window=not args.no_overlay_window, kiosk=args.kiosk, voice=args.voice, data_dir=args.data,
-                  open_screen=args.screen)
+                  open_screen=args.screen, connection_store=None if args.server else connection)
     try:
         agent.run()
     except KeyboardInterrupt:

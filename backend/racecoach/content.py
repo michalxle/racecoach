@@ -29,7 +29,7 @@ def wait_command(db, command_id, timeout):
 
 def merged_content(db):
     cars, tracks, weather = {}, {}, {}
-    rows = db.all("SELECT id,name,content,last_seen FROM stations WHERE simulated=0")
+    rows = db.all("SELECT id,name,content,last_seen FROM stations WHERE simulated=0 AND archived=0")
     for row in rows:
         content = json.loads(row["content"] or "{}")
         online = row["last_seen"] is not None and time.time() - row["last_seen"] < 12
@@ -73,7 +73,7 @@ def register_content_routes(app, db):
             raise HTTPException(404, "Żadne stanowisko nie zgłosiło tego toru")
         if not entry.get("has_ai"):
             raise HTTPException(422, "Tor nie ma linii AI (ai/fast_lane.ai); przygotuj mapę i zaimportuj ją ręcznie")
-        online = [s for s in db.all("SELECT id,last_seen FROM stations WHERE simulated=0") if s["id"] in entry["stations"]
+        online = [s for s in db.all("SELECT id,last_seen FROM stations WHERE simulated=0 AND archived=0") if s["id"] in entry["stations"]
                   and s["last_seen"] and time.time() - s["last_seen"] < 12]
         if not online:
             raise HTTPException(409, "Stanowisko z tym torem jest offline; uruchom agenta i spróbuj ponownie")

@@ -1,30 +1,63 @@
-# RaceCoach na jednym komputerze — szybki start
+# RaceCoach — szybki start (centrala i stanowiska)
 
-Ten wariant uruchamia **centralę (panel instruktora)** i **agenta stanowiska** na tym samym
-komputerze z Windows i zainstalowanym Assetto Corsa. Wystarczą dwuklikowe pliki `.bat`
-w głównym folderze projektu. Pełna dokumentacja systemu jest w [README](README.md).
+RaceCoach to **centrala** (panel instruktora, baza, nagrania) na komputerze instruktora i **agent
+stanowiska** na każdym komputerze z Assetto Corsa. Każda część ma swój plik uruchamiany dwuklikiem
+w głównym folderze projektu. Na komputerze instruktora, na którym też się jeździ, uruchom oba.
+Pełna dokumentacja systemu jest w [README](README.md).
+
+| Plik | Gdzie | Co robi |
+| --- | --- | --- |
+| `START-Admin.bat` | komputer instruktora | centrala w sieci lokalnej (`0.0.0.0:8000`), port w zaporze na czas pracy |
+| `START-Stanowisko.bat` | każdy komputer z AC | agent stanowiska; za pierwszym razem pyta tylko o token i adres IP centrali |
 
 ## Wymagania (jednorazowo)
 
-| Co | Jak zainstalować (PowerShell lub ze strony producenta) |
-| --- | --- |
-| Python 3.12 (działa też 3.11/3.13) | `winget install Python.Python.3.12` |
-| Node.js 22.12+ (LTS) | `winget install OpenJS.NodeJS.LTS` |
-| Steam + oryginalne Assetto Corsa (64-bit) | już masz — uruchom grę raz normalnie i skonfiguruj kierownicę/pedały |
+| Co | Gdzie | Jak zainstalować |
+| --- | --- | --- |
+| Python 3.11+ (zalecany 3.12) | wszędzie | `winget install Python.Python.3.12` — `START-Stanowisko.bat` zainstaluje go sam, jeśli brakuje |
+| Node.js 22.12+ (LTS) | tylko centrala | `winget install OpenJS.NodeJS.LTS` |
+| Steam + oryginalne Assetto Corsa (64-bit) | stanowiska | uruchom grę raz normalnie i skonfiguruj kierownicę/pedały |
 
-Po instalacji Pythona/Node otwórz nowe okno (lub uruchom ponownie Eksplorator), żeby odświeżyć PATH.
-Git nie jest potrzebny do uruchomienia.
+Po instalacji Pythona/Node otwórz nowe okno, żeby odświeżyć PATH. Git nie jest potrzebny do uruchomienia
+(wystarczy skopiować folder projektu). Wszystkie komputery muszą być w tej samej sieci, a sieć w Windows
+oznaczona jako **prywatna**.
 
-## Uruchomienie
+## Centrala: `START-Admin.bat`
+
+1. Dwuklik **`START-Admin.bat`** na komputerze instruktora. Za pierwszym razem skrypt instaluje
+   zależności (`.venv`, `node_modules`) i buduje panel — kilka minut, tylko raz.
+2. **Potwierdź okno UAC.** Skrypt otwiera w zaporze Windows port **TCP 8000** (profil prywatny) tylko na
+   czas działania centrali. Regułę zamyka sam przy Ctrl+C, zamknięciu okna krzyżykiem i zwykłym
+   wyjściu (pilnuje tego ukryty proces z uprawnieniami administratora). Reguła pozostawiona po awaryjnym
+   zabiciu procesu jest usuwana przy następnym starcie. Bez zgody UAC centrala działa, ale inne komputery
+   się z nią nie połączą.
+3. Skrypt otwiera panel w przeglądarce i wypisuje: login `instruktor@local`, hasło oraz **adres IP
+   dla stanowisk** (np. `192.168.50.26`).
+4. W panelu: **Stanowiska → Zarejestruj agenta** dla każdego komputera kursanta. Token można później
+   pokazać, skopiować albo wygenerować na nowo w **Stanowiska → Zarządzaj** (tam też zmiana nazwy,
+   opisu i usunięcie stanowiska).
+
+Sesje grupowe na wspólnym torze: `START-Admin.bat -AcServer "C:\RaceCoachServer"` (kopia folderu
+`server` z instalacji AC; zapamiętywane). Skrypt otwiera wtedy na czas pracy także porty serwera gry
+(TCP i UDP 9600, TCP 8081).
+
+## Stanowisko: `START-Stanowisko.bat`
 
 1. **Włącz Steam**, a Assetto Corsa zostaw **zamknięte** (grę uruchamia agent).
-2. Dwuklik **`START-RaceCoach.bat`**. Przy pierwszym razie skrypt:
-   - instaluje zależności (`.venv`, `node_modules`) i buduje panel — kilka minut, tylko raz,
-   - wykrywa folder gry w bibliotekach Steam i folder `Dokumenty\Assetto Corsa` (także w OneDrive),
-   - uruchamia okno **CENTRALA** (serwer panelu na `http://127.0.0.1:8000`),
-   - rejestruje ten komputer jako stanowisko i uruchamia okno **AGENT**,
-   - instaluje okno nakładek nad grą (PySide6, ok. 300 MB, tylko raz; pomiń przez `-NoOverlayWindow`),
-   - otwiera panel w przeglądarce i wypisuje login `instruktor@local` oraz hasło.
+2. Dwuklik **`START-Stanowisko.bat`**. Za pierwszym razem skrypt:
+   - znajduje Pythona 3.11+ (w razie braku instaluje 3.12 przez `winget` dla bieżącego użytkownika),
+   - tworzy `.venv` i instaluje agenta z obsługą bazy DD, głosem neuronowym (`edge-tts`) i oknem
+     nakładek nad grą (PySide6, ok. 300 MB; pomiń przez `-NoOverlayWindow`),
+   - wykrywa folder gry w bibliotekach Steam (`libraryfolders.vdf`) i folder `Dokumenty\Assetto Corsa`
+     (także przekierowany do OneDrive).
+3. Agent startuje w tym oknie i otwiera **`http://127.0.0.1:31399/stanowisko`**. Za pierwszym razem jest
+   tam formularz: wpisz **adres IP centrali** i **token stanowiska** z panelu. Agent sprawdza je w centrali
+   i zapisuje lokalnie w `%LOCALAPPDATA%\RaceCoachAgent\connection.json` — token zaszyfrowany dla konta
+   Windows (DPAPI), nigdy w logach ani w folderze projektu.
+4. Kolejne uruchomienia niczego nie pytają. Zmiana centrali albo tokenu: `http://127.0.0.1:31399/ustawienia`.
+
+Na komputerze instruktora, na którym też się jeździ: najpierw `START-Admin.bat`, potem
+`START-Stanowisko.bat` (adres centrali: `127.0.0.1`).
 
 Potem w panelu:
 
@@ -85,11 +118,11 @@ Stanowisko widzi przejazdy, które odbyły się na nim, wzorce ćwiczeń i to, c
 
 **Komunikaty głosowe** (opcja sesji „Więcej opcji → Komunikaty głosowe”): po okrążeniu krótkie polecenie
 („Zakręt 3: hamuj później.”) i wiadomości instruktora. Głos neuronowy Microsoft (Zofia; `--voice marek`
-dla męskiego) wymaga internetu i pakietu `edge-tts` (instalowany przez `START-RaceCoach.bat`); nagrane
+dla męskiego) wymaga internetu i pakietu `edge-tts` (instalowany przez `START-Stanowisko.bat`); nagrane
 frazy są zapamiętywane. Bez internetu agent czyta syntezatorem Windows (`--voice system` wymusza go).
 
 **Ekran kierowcy (kiosk):** `http://127.0.0.1:31399/kiosk` na monitorze stanowiska — kursant, scenariusz,
-cel, duży czas okrążenia, delta, wskazówki i wiadomości. `START-RaceCoach.bat -Kiosk` otwiera go
+cel, duży czas okrążenia, delta, wskazówki i wiadomości. `START-Stanowisko.bat -Kiosk` otwiera go
 automatycznie w Edge przy starcie sesji (przydatne przy osobnym monitorze stanowiska).
 
 **Wyścig:** w „Przygotuj sesję” wybierz „Wyścig na liczbę okrążeń”. Po ostatnim okrążeniu stanowisko
@@ -98,41 +131,48 @@ grupowym bez skonfigurowanego serwera AC każdy jedzie na swoim stanowisku (wyś
 lokalnie na każdym stanowisku), z serwerem — na wspólnym torze. Deszcz na wspólnym torze wymaga AssettoServer
 (`-AcServer`, [instrukcja](docs/windows-station.md#deszcz-w-sesji-grupowej-assettoserver)).
 
-Kolejne uruchomienia: tylko `START-RaceCoach.bat` — instalacja, ścieżki i token stanowiska są zapamiętane.
+Kolejne uruchomienia: `START-Admin.bat` na centrali i `START-Stanowisko.bat` na stanowiskach — instalacja,
+ścieżki, adres centrali i token są zapamiętane.
 
 ## Zatrzymywanie
 
-Najpierw okno **AGENT**, potem **CENTRALA** — w każdym naciśnij **Ctrl+C**.
-Nie zamykaj okna AGENT krzyżykiem w trakcie sesji: agent nie zdąży przywrócić `cfg\race.ini`.
+Najpierw okna stanowisk (**START-Stanowisko**), potem **centrala** — w każdym naciśnij **Ctrl+C**.
+Nie zamykaj okna stanowiska krzyżykiem w trakcie sesji: agent nie zdąży przywrócić `cfg\race.ini`.
+Okno centrali można zamknąć także krzyżykiem — port w zaporze i tak się zamknie.
 Jeśli tak się stało, zamknij grę i uruchom **`NAPRAW-KONFIGURACJE-AC.bat`**.
 
 ## Pliki `.bat`
 
 | Plik | Do czego służy |
 | --- | --- |
-| `START-RaceCoach.bat` | Instalacja (za pierwszym razem), centrala, rejestracja stanowiska, agent, przeglądarka. Ponowne uruchomienie przy działającej centrali tylko dołącza brakujące elementy. |
+| `START-Admin.bat` | Centrala: instalacja (za pierwszym razem), panel w sieci lokalnej, port w zaporze na czas pracy (UAC), login i adres IP dla stanowisk. |
+| `START-Stanowisko.bat` | Stanowisko: instalacja agenta (Python, `.venv`, głos, nakładki), wykrycie gry i dokumentów, agent i ekran stanowiska z formularzem tokenu i adresu centrali. |
 | `PRZYGOTUJ-SCENARIUSZ.bat` | Import toru z Twojej gry (z `ai\fast_lane.ai`), ćwiczenie dla wybranego auta, kursant testowy. Można uruchamiać wielokrotnie dla kolejnych torów/aut. |
 | `DEMO-RaceCoach.bat` | Tryb demonstracyjny bez gry: syntetyczne stanowiska, kursanci i nagrania na `http://localhost:8001`. Dobry do obejrzenia wszystkich ekranów, także sesji grupowej. Dane demo są oddzielne od prawdziwych. |
 | `NAPRAW-KONFIGURACJE-AC.bat` | Przywraca `cfg\race.ini` i ustawienia pogody CSP (`cfg\extension\weather_fx.ini`) po awaryjnym przerwaniu sesji. |
 
 ### Parametry (opcjonalne)
 
-Parametry dopisuje się po nazwie pliku w PowerShell/cmd, np. `START-RaceCoach.bat -Port 8002`.
+Parametry dopisuje się po nazwie pliku w PowerShell/cmd, np. `.\START-Admin.bat -Port 8002`.
 
-| Parametr `START-RaceCoach.bat` | Znaczenie |
+| Parametr `START-Admin.bat` | Znaczenie |
+| --- | --- |
+| `-Port 8002` | Inny port panelu (gdy 8000 jest zajęty). Na stanowisku wpisz wtedy adres z portem, np. `192.168.50.26:8002`; dla `PRZYGOTUJ-SCENARIUSZ.bat` podaj `-Port 8002`. |
+| `-AcServer "C:\RaceCoachServer"` | Folder osobnej instalacji serwera do sesji grupowych na wspólnym torze (z `AssettoServer.exe` — także deszcz). Zapamiętywany. Wyłączenie: `-NoAcServer`. |
+| `-AcServerHost 192.168.x.x` | Adres serwera dla stanowisk, gdy automatyczne wykrycie IP wybierze złą kartę sieciową. |
+| `-NoFirewall` | Bez otwierania portów w zaporze (np. gdy masz stałą regułę). |
+| `-Rebuild` | Wymusza ponowne zbudowanie panelu. |
+| `-NoBrowser` | Bez otwierania przeglądarki. |
+
+| Parametr `START-Stanowisko.bat` | Znaczenie |
 | --- | --- |
 | `-GameDir "D:\...\assettocorsa"` | Folder gry, gdy wykrywanie nie zadziała. Zapamiętywany. |
 | `-Documents "D:\...\Assetto Corsa"` | Folder dokumentów AC (z `cfg`). Zapamiętywany. |
-| `-Port 8002` | Inny port panelu (gdy 8000 jest zajęty). Podaj ten sam port dla `PRZYGOTUJ-SCENARIUSZ.bat`. |
-| `-Hardware openffboard` / `ffbeast` `-DDControl "C:\sim_soft\wheel-control"` `-MaxStrength 25` | Zdalne profile bazy DD przez projekt `wheel-control`. Zamknij wtedy GUI DD Control/Configurator. Bez tego gra używa kierownicy normalnie. |
-| `-Lan` | Udostępnia panel w sieci lokalnej (np. tablet instruktora, drugie stanowisko). Wymaga zgody w zaporze. |
-| `-AcServer "C:\RaceCoachServer"` | Folder osobnej instalacji serwera do sesji grupowych na wspólnym torze (z `AssettoServer.exe` — także deszcz). Zapamiętywany; używaj z `-Lan`. Wyłączenie: `-NoAcServer`. |
-| `-AcServerHost 192.168.x.x` | Adres serwera dla stanowisk, gdy automatyczne wykrycie IP wybierze złą kartę sieciową. |
-| `-NewStation` | Rejestruje stanowisko od nowa (nowy token). |
+| `-Hardware openffboard` / `ffbeast` `-DDControl "C:\sim_soft\wheel-control"` `-MaxStrength 25` | Zdalne profile bazy DD przez projekt `wheel-control` (zapamiętywane). Zamknij wtedy GUI DD Control/Configurator. Bez tego gra używa kierownicy normalnie. |
 | `-NoOverlayWindow` | Bez okna nakładek nad grą (i bez instalacji PySide6); zostają aplikacje RaceCoach w grze. |
 | `-Kiosk` | Przy starcie sesji otwiera ekran kierowcy w Edge na pełnym ekranie. |
-| `-Rebuild` | Wymusza ponowne zbudowanie panelu. |
-| `-NoAgent` / `-NoBrowser` | Bez agenta / bez otwierania przeglądarki. |
+| `-Reinstall` | Ponowna instalacja zależności agenta. |
+| `-NoBrowser` | Bez otwierania ekranu stanowiska. |
 
 | Parametr `PRZYGOTUJ-SCENARIUSZ.bat` | Znaczenie |
 | --- | --- |
@@ -159,7 +199,7 @@ Parametry dopisuje się po nazwie pliku w PowerShell/cmd, np. `START-RaceCoach.b
 - **Kolizje między autami** (przy przygotowaniu sesji grupowej): wyłączone = tryb ducha, auta przenikają się,
   zostają kolizje z torem. Wymaga AssettoServer i CSP na stanowiskach — centrala dopisuje na czas sesji do
   `cfg\csp_extra_options.ini` serwera skrypt CSP pobierany z panelu (`/api/ac/no-collisions.lua`, więc centrala
-  musi działać z `-Lan`). Z `acServer.exe` Kunos przygotowanie bez kolizji jest odrzucane.
+  musi działać w sieci – `START-Admin.bat`). Z `acServer.exe` Kunos przygotowanie bez kolizji jest odrzucane.
 - **Mapa sesji na żywo**: w Stanowiska → Aktywne sesje mapa toru z kropką i imieniem każdego kierowcy
   (pozycje z telemetrii, ok. 1 raz/s), także w wyścigu wirtualnym.
 - **Rywale na minimapie w grze**: niebieskie kropki z imionami pozostałych uczestników w nakładce RaceCoach
@@ -202,9 +242,10 @@ Parametry dopisuje się po nazwie pliku w PowerShell/cmd, np. `START-RaceCoach.b
 | --- | --- |
 | `.local\live\racecoach.sqlite3` | Baza: konta, plany, próby, telemetria |
 | `.local\live\bootstrap.json` | Login i hasło instruktora |
-| `.local\live\local-station.json` | Ścieżki gry, ustawienia agenta, token stanowiska, hasło kursanta testowego |
+| `.local\live\local-station.json` | Ścieżki gry, ustawienia agenta i serwera AC, hasło kursanta testowego (bez tokenu) |
+| `.local\live\station-tokens.key` | Klucz szyfrujący tokeny stanowisk do podglądu w panelu (trzymaj razem z bazą, nie udostępniaj) |
 | `.local\live\tracks\*.json` | Wyeksportowane mapy torów |
-| `%LOCALAPPDATA%\RaceCoachAgent` | Kolejka offline agenta i kopia `race.ini` na czas sesji |
+| `%LOCALAPPDATA%\RaceCoachAgent` | Kolejka offline agenta, kopia `race.ini` na czas sesji, `connection.json` (adres centrali i token zaszyfrowany DPAPI) |
 | `.local\racecoach.sqlite3` | Dane trybu demo |
 
 Folder `.local` nie trafia do Git. Żeby zacząć od zera: zatrzymaj oba okna i usuń `.local\live`.
@@ -214,10 +255,12 @@ Folder `.local` nie trafia do Git. Żeby zacząć od zera: zatrzymaj oba okna i 
 | Objaw | Rozwiązanie |
 | --- | --- |
 | „Nie znaleziono Pythona / Brak Node.js” | Zainstaluj (tabela wymagań), otwórz nowe okno, uruchom ponownie. |
-| Skrypt nie znajduje gry | `START-RaceCoach.bat -GameDir "ścieżka\assettocorsa"` (folder z `acs.exe`). |
-| Centrala nie startuje, zajęty port | `START-RaceCoach.bat -Port 8002` i `PRZYGOTUJ-SCENARIUSZ.bat -Port 8002`. |
-| Stanowisko offline | Sprawdź okno AGENT. „Inny agent już działa” — zostało stare okno agenta. |
-| „Pozostała kopia konfiguracji…” przy przygotowaniu | Zamknij AC i okno AGENT, uruchom `NAPRAW-KONFIGURACJE-AC.bat`, potem `START-RaceCoach.bat`. |
+| Skrypt nie znajduje gry | `START-Stanowisko.bat -GameDir "ścieżka\assettocorsa"` (folder z `acs.exe`). |
+| Centrala nie startuje, zajęty port | `START-Admin.bat -Port 8002` i `PRZYGOTUJ-SCENARIUSZ.bat -Port 8002`. |
+| Stanowisko nie łączy się z centralą | Na `http://127.0.0.1:31399/ustawienia` sprawdź adres; centrala uruchomiona przez `START-Admin.bat` z potwierdzonym UAC; sieć prywatna; na stanowisku `Invoke-RestMethod http://IP-centrali:8000/api/health`. |
+| „Centrala nie zna tego tokenu” / „odrzuciła zapisany token” | Token zmieniony albo stanowisko usunięte: w panelu Stanowiska → Zarządzaj → Pokaż token i wpisz go na `http://127.0.0.1:31399/ustawienia`. |
+| Stanowisko offline | Sprawdź okno START-Stanowisko. „Inny agent już działa” — zostało stare okno agenta. |
+| „Pozostała kopia konfiguracji…” przy przygotowaniu | Zamknij AC i okno stanowiska, uruchom `NAPRAW-KONFIGURACJE-AC.bat`, potem `START-Stanowisko.bat`. |
 | „Na stanowisku brakuje auta lub toru” | Agent widzi tylko zawartość z `content\cars` i `content\tracks` tego folderu gry. |
 | Gra startuje, ale brak telemetrii | Steam włączony, AC 64-bit, ten sam użytkownik Windows; sprawdź `-Documents`. |
 | Tor nie ma na liście | Tor bez `ai\fast_lane.ai` nie da się wyeksportować automatycznie. |

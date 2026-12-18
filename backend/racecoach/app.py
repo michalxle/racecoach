@@ -12,7 +12,7 @@ from fastapi import Depends, FastAPI, HTTPException, Request, Response
 from fastapi.staticfiles import StaticFiles
 
 from .db import Database, dump, uid
-from .models import Login, PlanCreate, PlanItemCreate, PlanItemUpdate, StationCreate, TraineeCreate
+from .models import Login, PlanCreate, PlanItemCreate, PlanItemUpdate, StationCreate, StationUpdate, TraineeCreate
 from .security import LoginLimiter, digest, new_token, password_hash, password_matches
 from .instance_lock import InstanceLock
 
@@ -261,18 +261,94 @@ def create_app(data_dir: str | Path | None = None, demo=False, bootstrap_admin=T
             db.audit(actor["id"], "plan.item.status", item_id, body.model_dump(), c)
         return {"ok": True}
 
+    from .station_tokens import TokenVault
+    vault = TokenVault(data_dir)
+
     @app.post("/api/stations", status_code=201)
     def pair_station(body: StationCreate, actor=Depends(instructor)):
         row_id, token = uid(), new_token()
         with db.transaction() as c:
-            c.execute("INSERT INTO stations(id,name,token_hash,simulated,created) VALUES (?,?,?,?,?)", (row_id, body.name, digest(token), 0, time.time()))
+            c.execute("INSERT INTO stations(id,name,token_hash,simulated,created,description,token_secret) VALUES (?,?,?,?,?,?,?)",
+                      (row_id, body.name.strip(), digest(token), 0, time.time(), body.description.strip(), vault.encrypt(row_id, token)))
             db.audit(actor["id"], "station.pair", row_id, conn=c)
-        return {"id": row_id, "name": body.name, "token": token}
+        return {"id": row_id, "name": body.name.strip(), "token": token}
+
+    def managed_station(station_id):
+        row = db.one("SELECT * FROM stations WHERE id=? AND archived=0", (station_id,))
+        if not row:
+            raise HTTPException(404, "Nie znaleziono stanowiska")
+        return row
+
+    def busy(station_id):
+        return db.one("SELECT id FROM attempts WHERE station_id=? AND status IN ('preparing','ready','running','stopping','attention')",
+                      (station_id,))
+
+    @app.patch("/api/stations/{station_id}")
+    def update_station(station_id: str, body: StationUpdate, actor=Depends(instructor)):
+        managed_station(station_id)
+        with db.transaction() as c:
+            c.execute("UPDATE stations SET name=?,description=? WHERE id=?", (body.name.strip(), body.description.strip(), station_id))
+            db.audit(actor["id"], "station.update", station_id, body.model_dump(), c)
+        return {"ok": True}
+
+    @app.delete("/api/stations/{station_id}")
+    def delete_station(station_id: str, actor=Depends(instructor)):
+        """Usunięcie unieważnia token od razu. Stanowisko z historią przejazdów trafia do archiwum
+        (przejazdy i analizy zostają), bez historii jest usuwane całkowicie."""
+        row = managed_station(station_id)
+        if row["simulated"]:
+            raise HTTPException(409, "Stanowisk demonstracyjnych nie można usuwać")
+        if busy(station_id):
+            raise HTTPException(409, "Na stanowisku trwa albo czeka sesja – zakończ ją przed usunięciem")
+        with db.transaction() as c:
+            history = c.execute("SELECT id FROM attempts WHERE station_id=? LIMIT 1", (station_id,)).fetchone()
+            c.execute("DELETE FROM station_queue WHERE station_id=?", (station_id,))
+            if history:
+                c.execute("UPDATE commands SET status='rejected',result=? WHERE station_id=? AND status IN ('queued','accepted','running')",
+                          (dump({"error": "Stanowisko usunięte"}), station_id))
+                # Nowy losowy skrót bez zapisanego tokenu: dotychczasowy token przestaje działać.
+                c.execute("UPDATE stations SET archived=1,token_hash=?,token_secret=NULL,last_seen=NULL WHERE id=?",
+                          (digest(new_token()), station_id))
+            else:
+                c.execute("DELETE FROM commands WHERE station_id=?", (station_id,))
+                c.execute("DELETE FROM stations WHERE id=?", (station_id,))
+            db.audit(actor["id"], "station.archive" if history else "station.delete", station_id, {"name": row["name"]}, c)
+        return {"ok": True, "archived": bool(history)}
+
+    @app.get("/api/stations/{station_id}/token")
+    def station_token(station_id: str, response: Response, actor=Depends(instructor)):
+        row = managed_station(station_id)
+        response.headers["Cache-Control"] = "no-store"
+        if row["simulated"]:
+            raise HTTPException(409, "Stanowisko demonstracyjne nie ma tokenu")
+        if not row["token_secret"]:
+            raise HTTPException(404, "Token tego stanowiska powstał przed zapisem do podglądu – wygeneruj nowy")
+        try:
+            token = vault.decrypt(station_id, row["token_secret"])
+        except Exception:
+            raise HTTPException(409, "Nie da się odczytać tokenu (inny klucz centrali) – wygeneruj nowy")
+        db.audit(actor["id"], "station.token.view", station_id)
+        return {"token": token}
+
+    @app.post("/api/stations/{station_id}/token")
+    def rotate_token(station_id: str, response: Response, actor=Depends(instructor)):
+        row = managed_station(station_id)
+        response.headers["Cache-Control"] = "no-store"
+        if row["simulated"]:
+            raise HTTPException(409, "Stanowisko demonstracyjne nie ma tokenu")
+        token = new_token()
+        with db.transaction() as c:
+            c.execute("UPDATE stations SET token_hash=?,token_secret=? WHERE id=?",
+                      (digest(token), vault.encrypt(station_id, token), station_id))
+            db.audit(actor["id"], "station.token.rotate", station_id, conn=c)
+        return {"token": token}
 
     @app.get("/api/stations")
     def list_stations(actor=Depends(instructor)):
-        records = db.all("SELECT id,name,simulated,last_seen,state FROM stations ORDER BY name")
+        records = db.all("SELECT id,name,description,simulated,last_seen,state,token_secret IS NOT NULL AS token_stored "
+                         "FROM stations WHERE archived=0 ORDER BY name")
         for row in records:
+            row["token_stored"] = bool(row["token_stored"])
             row["state"] = json.loads(row["state"])
             row["online"] = row["last_seen"] is not None and time.time() - row["last_seen"] < 12
             row["attempt"] = db.one("SELECT a.id,a.trainee_id,u.name AS trainee_name,a.run_id FROM attempts a JOIN users u ON u.id=a.trainee_id WHERE a.station_id=? AND a.status IN ('preparing','ready','running','stopping','attention') ORDER BY a.created DESC LIMIT 1", (row["id"],))

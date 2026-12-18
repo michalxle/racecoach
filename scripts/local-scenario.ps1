@@ -7,7 +7,7 @@
   2. Importuje tor do centrali (sekcje = równe odcinki; można je potem zmienić w panelu).
   3. Pozwala wybrać auto i tworzy ćwiczenie: sucho, pogoda 3_clear, 13:00, domyślnie 15 min.
   4. Jeśli w systemie nie ma kursantów, tworzy konto "Kursant testowy".
-  Wymaga działającej centrali (START-RaceCoach.bat).
+  Wymaga działającej centrali (START-Admin.bat) na tym komputerze.
 
 .EXAMPLE
   .\scripts\local-scenario.ps1
@@ -47,7 +47,7 @@ function Select-Item($Items, [string]$What) {
 $config = Read-LocalConfig
 $GameDir = Resolve-GameDir $GameDir $config
 $baseUrl = "http://127.0.0.1:$Port"
-if (-not (Test-Server $baseUrl)) { Stop-WithError "Centrala nie działa na $baseUrl. Najpierw uruchom START-RaceCoach.bat." }
+if (-not (Test-Server $baseUrl)) { Stop-WithError "Centrala nie działa na $baseUrl. Najpierw uruchom START-Admin.bat." }
 $panel = Connect-Panel $baseUrl
 
 # ---------- 1. tor ----------

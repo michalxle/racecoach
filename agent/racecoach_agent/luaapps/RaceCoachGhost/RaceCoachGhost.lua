@@ -66,6 +66,9 @@ render.on('main.root.transparent', function ()
 end)
 
 -- Kontakty: pierścień 8 ostatnich zdarzeń; agent odczytuje nowe po liczniku.
+-- CSP zgłasza kolizję także na tarkach, trawie i żwirze – kind 2 to tylko kandydat na kontakt z barierą.
+-- Agent (contacts.py) uznaje go dopiero przy wyraźnym uderzeniu (uszkodzenia, przeciążenie, nagły spadek
+-- prędkości bez hamowania) i łączy powtórzenia z jednego uderzenia.
 local okEvents, events = pcall(ac.writeMemoryMappedFile, 'AcTools.CSP.Limited.RaceCoachEvents', [[
   int version; int counter; int kind[8]; float x[8]; float z[8]; float speed[8]; float progress[8]; int lap[8]; int other[8];
 ]])

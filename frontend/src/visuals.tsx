@@ -352,7 +352,7 @@ export function TelemetryChart({
   onProgress,
 }: {
   analysis: Analysis;
-  field: "speed" | "throttle" | "brake" | "steer";
+  field: "speed" | "throttle" | "brake" | "steer" | "gear";
   label: string;
   unit: string;
   range: [number, number];
@@ -368,8 +368,9 @@ export function TelemetryChart({
     B = 32;
   const inRange = (s: Sample) =>
     s.progress >= range[0] && s.progress <= range[1];
+  // Analiza jednego okrążenia: bez linii wzorca.
   const current = analysis.current.filter(inRange),
-    reference = analysis.reference.filter(inRange);
+    reference = analysis.single ? [] : analysis.reference.filter(inRange);
   const multiplier = field === "throttle" || field === "brake" ? 100 : 1;
   const all = [...current, ...reference].map((p) => p[field] * multiplier);
   const low = field === "steer" ? Math.min(-0.1, ...all) : 0,
@@ -378,7 +379,9 @@ export function TelemetryChart({
         ? Math.max(80, ...all) * 1.1
         : field === "steer"
           ? Math.max(0.1, ...all) * 1.1
-          : 100;
+          : field === "gear"
+            ? Math.max(6, ...all) + 0.5
+            : 100;
   const x = (p: number) =>
     L + ((p - range[0]) / (range[1] - range[0])) * (width - L - R);
   const y = (v: number) =>
@@ -386,7 +389,7 @@ export function TelemetryChart({
   const plot = (samples: Sample[]) =>
     path(samples.map((p) => [x(p.progress), y(p[field] * multiplier)]));
   const own = nearest(analysis.current, progress),
-    target = nearest(analysis.reference, progress);
+    target = analysis.single ? null : nearest(analysis.reference, progress);
   return (
     <div className="chart" ref={ref}>
       <div className="chart-heading">
@@ -396,8 +399,12 @@ export function TelemetryChart({
         <span>
           <i className="legend-dot orange" />
           {(own[field] * multiplier).toFixed(field === "steer" ? 2 : 0)}
-          <i className="legend-dot blue" />
-          {(target[field] * multiplier).toFixed(field === "steer" ? 2 : 0)}
+          {target && (
+            <>
+              <i className="legend-dot blue" />
+              {(target[field] * multiplier).toFixed(field === "steer" ? 2 : 0)}
+            </>
+          )}
         </span>
       </div>
       <svg
@@ -462,13 +469,15 @@ export function TelemetryChart({
           );
         })}
         <g clipPath={`url(#${id})`}>
-          <path
-            d={plot(reference)}
-            fill="none"
-            stroke="#7b98b2"
-            strokeWidth="1.6"
-            strokeDasharray="4 3"
-          />
+          {reference.length > 0 && (
+            <path
+              d={plot(reference)}
+              fill="none"
+              stroke="#7b98b2"
+              strokeWidth="1.6"
+              strokeDasharray="4 3"
+            />
+          )}
           <path
             d={plot(current)}
             fill="none"

@@ -23,7 +23,7 @@ Jeden wypełniony egzemplarz na każde wydanie, które idzie na zajęcia.
 
 | # | Krok | Oczekiwane | Wynik | Uwagi |
 | --- | --- | --- | --- | --- |
-| 1.1 | `START-RaceCoach.bat`, przygotuj trening indywidualny | Stanowisko „Gotowe do startu”; Start uruchamia AC z właściwym autem i torem | | |
+| 1.1 | `START-Admin.bat` i `START-Stanowisko.bat`, przygotuj trening indywidualny | Stanowisko „Gotowe do startu”; Start uruchamia AC z właściwym autem i torem | | |
 | 1.2 | 3 pełne okrążenia | Czasy w panelu = czasy w AC (±0,01 s); wyjazd z boksu oznaczony jako nieważny | | |
 | 1.3 | Analiza → okrążenie 2 vs 3 | Przejścia sekcji zgadzają się z mapą; linia jazdy na torze | | |
 | 1.4 | Zakończ | Gra zamknięta, `cfg\race.ini` przywrócony, próba zapisana | | |
@@ -42,7 +42,7 @@ Jeden wypełniony egzemplarz na każde wydanie, które idzie na zajęcia.
 
 ## 3. Dwa stanowiska, wspólny AssettoServer
 
-Centrala: `START-RaceCoach.bat -Lan -AcServer "C:\RaceCoachServer"`. Stanowisko 2: agent z adresem centrali.
+Centrala: `START-Admin.bat -AcServer "C:\RaceCoachServer"`. Stanowisko 2: `START-Stanowisko.bat` z adresem centrali.
 
 | # | Krok | Oczekiwane | Wynik | Uwagi |
 | --- | --- | --- | --- | --- |

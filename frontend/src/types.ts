@@ -152,6 +152,8 @@ export type CarLive = {
 export type Station = {
   id: string;
   name: string;
+  description?: string;
+  token_stored?: boolean;
   online: boolean;
   simulated: number;
   last_seen: number | null;
@@ -357,6 +359,11 @@ export type Analysis = {
   reference_lap: number;
   simulated: boolean;
   warnings: string[];
+  /** Analiza jednego okrążenia (brak drugiego do porównania). */
+  single?: boolean;
+  partial?: boolean;
+  valid?: boolean;
+  coverage?: [number, number];
   quality: {
     current_samples: number;
     reference_samples: number;

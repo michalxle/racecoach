@@ -170,6 +170,14 @@ class Database:
             for column in ("content", "overlay"):
                 if column not in station_columns:
                     self.connection.execute(f"ALTER TABLE stations ADD COLUMN {column} TEXT NOT NULL DEFAULT '{{}}'")
+            # description: opis/lokalizacja z panelu; token_secret: token zaszyfrowany kluczem spoza bazy
+            # (station_tokens.py) do podglądu; archived: stanowisko usunięte z historią przejazdów.
+            if "description" not in station_columns:
+                self.connection.execute("ALTER TABLE stations ADD COLUMN description TEXT NOT NULL DEFAULT ''")
+            if "token_secret" not in station_columns:
+                self.connection.execute("ALTER TABLE stations ADD COLUMN token_secret TEXT")
+            if "archived" not in station_columns:
+                self.connection.execute("ALTER TABLE stations ADD COLUMN archived INTEGER NOT NULL DEFAULT 0")
             self.connection.execute("PRAGMA user_version=8")
             self.connection.commit()
 

@@ -76,11 +76,20 @@ def register_routes(app, db):
     register_live_car(app, db)
 
 
+def shared_session(scenario):
+    """Czy kierowcy jadą w jednej sesji gry (wspólny serwer). Wyścig wirtualny i jazda indywidualna to
+    osobne sesje na każdym stanowisku – tam inni kierowcy nie istnieją w grze, więc nie ma ich na minimapie."""
+    return scenario.get("mode") == "multiplayer" and not scenario.get("virtual_race")
+
+
 def rivals(db, station_id):
-    """Pozycje pozostałych uczestników tej samej sesji (do minimapy w grze), z ostatniego heartbeatu."""
+    """Pozycje pozostałych uczestników tej samej sesji gry (do minimapy w grze), z ostatniego heartbeatu."""
     own = db.one("SELECT a.run_id,r.scenario FROM attempts a JOIN runs r ON r.id=a.run_id WHERE a.station_id=? "
                  "AND a.status IN ('ready','running') ORDER BY a.created DESC LIMIT 1", (station_id,))
-    if not own or not json.loads(own["scenario"]).get("show_rivals", True):
+    if not own:
+        return []
+    scenario = json.loads(own["scenario"])
+    if not scenario.get("show_rivals", True) or not shared_session(scenario):
         return []
     result = []
     for other in db.all("SELECT a.station_id,u.name,s.state,s.last_seen FROM attempts a JOIN users u ON u.id=a.trainee_id "

@@ -692,12 +692,33 @@ def register_training_routes(app, db):
                         (own["run_id"], target["run_id"]))
         if changed or legacy:
             warnings.append(changed or "Warunki zmieniały się podczas jazdy; sprawdź dziennik pogody")
-        current = select_lap(timed_laps(db, attempt_id), lap)
-        reference = select_lap(timed_laps(db, reference_id or attempt_id), reference_lap)
+        own_laps = timed_laps(db, attempt_id)
+        target_id = reference_id or attempt_id
+        current = reference = None
+        try:
+            current = select_lap(own_laps, lap)
+            reference = select_lap(own_laps if target_id == attempt_id else timed_laps(db, target_id), reference_lap)
+        except HTTPException:
+            pass
         from .live_car import lap_warnings
-        warnings += lap_warnings(db, attempt_id, current["lap"], reference_id or attempt_id, reference["lap"])
+        if current is None or reference is None or (target_id == attempt_id and reference["lap"] == current["lap"]):
+            # Brak drugiego okrążenia do porównania (albo wybrane niepełne/nieważne): analiza jednego okrążenia.
+            from .telemetry import analyze_single, pick_single_lap
+            single = current if current is not None and reference is not None else pick_single_lap(own_laps, lap)
+            result = analyze_single(single, a["track"]["sections"], a["track"]["length"])
+            notes = ["Analiza jednego okrążenia – brak drugiego pełnego okrążenia do porównania"]
+            if result["partial"]:
+                notes.append(f"Okrążenie niepełne: dane od {result['coverage'][0] * 100:.0f}% do {result['coverage'][1] * 100:.0f}% "
+                             "długości toru; sekcje poza tym fragmentem pominięto")
+            if not result["valid"]:
+                notes.append("Okrążenie nieważne (wyjazd poza tor) – czas nie nadaje się do rankingu")
+            warnings = notes + [w for w in warnings if not w.startswith(("Różne", "Różnice"))]
+            warnings += lap_warnings(db, attempt_id, single["lap"], attempt_id, single["lap"])
+            return {**result, "track": a["track"], "warnings": warnings, "attempt_id": attempt_id,
+                    "reference_id": attempt_id, "simulated": a["track"]["source"] == "demo"}
+        warnings += lap_warnings(db, attempt_id, current["lap"], target_id, reference["lap"])
         return {**analyze(current, reference, a["track"]["sections"], a["track"]["length"]), "track": a["track"],
-                "warnings": warnings, "attempt_id": attempt_id, "reference_id": reference_id or attempt_id,
+                "warnings": warnings, "attempt_id": attempt_id, "reference_id": target_id,
                 "simulated": a["track"]["source"] == "demo"}
 
     @app.get("/api/attempts/{attempt_id}/export")

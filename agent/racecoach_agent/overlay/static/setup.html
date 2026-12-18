@@ -1,0 +1,110 @@
+<!doctype html>
+<html lang="pl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>RaceCoach – połączenie stanowiska</title>
+<style>
+  :root { --accent: #e77942; --green: #3dd68c; --red: #ff6b6b; --muted: #9aa1ab; }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; min-height: 100%; background: #0e1013; color: #f2f4f6; font-family: "Segoe UI", system-ui, sans-serif; }
+  main { max-width: 520px; margin: 8vh auto; padding: 0 20px; }
+  .eyebrow { color: var(--accent); font-weight: 700; letter-spacing: .12em; font-size: 12px; text-transform: uppercase; }
+  h1 { margin: 6px 0 8px; font-size: 28px; }
+  p { color: var(--muted); line-height: 1.5; margin: 0 0 18px; }
+  form { background: #171a1f; border-radius: 14px; padding: 22px; display: grid; gap: 16px; }
+  label { display: grid; gap: 6px; font-size: 13px; color: var(--muted); }
+  input { font: inherit; font-size: 16px; padding: 11px 12px; border-radius: 8px; border: 1px solid #2c323b; background: #0e1013; color: #f2f4f6; }
+  input:focus { outline: 2px solid var(--accent); border-color: transparent; }
+  .row { display: flex; gap: 8px; }
+  .row input { flex: 1; }
+  button { font: inherit; font-weight: 600; border: 0; border-radius: 8px; padding: 11px 16px; cursor: pointer; }
+  .primary { background: var(--accent); color: #fff; }
+  .ghost { background: #232830; color: #f2f4f6; }
+  button:disabled { opacity: .6; cursor: default; }
+  .status { border-radius: 10px; padding: 12px 14px; margin-bottom: 18px; background: #171a1f; font-size: 14px; }
+  .ok { color: var(--green); } .err { color: var(--red); }
+  .note { font-size: 12px; color: var(--muted); margin: 0; }
+</style>
+</head>
+<body>
+<main>
+  <div class="eyebrow">RaceCoach · stanowisko</div>
+  <h1>Połączenie z centralą</h1>
+  <p>Wpisz adres IP komputera instruktora i token tego stanowiska z panelu
+     (Stanowiska → Zarządzaj → Pokaż token). Dane zapiszą się na tym komputerze –
+     kolejne uruchomienia niczego nie pytają.</p>
+  <div class="status" id="status">Sprawdzam stan…</div>
+  <form id="form" autocomplete="off">
+    <label>Adres serwera (IP centrali)
+      <input id="server" name="server" placeholder="np. 192.168.50.26" required spellcheck="false">
+    </label>
+    <label>Token stanowiska
+      <span class="row">
+        <input id="token" name="token" type="password" placeholder="wklej token" required spellcheck="false">
+        <button type="button" class="ghost" id="show">Pokaż</button>
+      </span>
+    </label>
+    <button class="primary" id="save" type="submit">Zapisz i połącz</button>
+    <p class="note" id="message"></p>
+    <p class="note">Port centrali domyślnie 8000 (inny wpisz po dwukropku, np. 192.168.50.26:8002).
+       Token jest szyfrowany dla Twojego konta Windows i nie trafia do logów.</p>
+  </form>
+</main>
+<script>
+const $ = (id) => document.getElementById(id);
+const headers = { "Content-Type": "application/json", "X-RaceCoach": "1" };
+
+async function refresh() {
+  try {
+    const s = await (await fetch("/api/local/connection", { cache: "no-store" })).json();
+    const status = $("status");
+    if (!s.configured) {
+      status.innerHTML = "Stanowisko nie jest jeszcze połączone z centralą.";
+    } else if (s.error === "token") {
+      status.innerHTML = `<span class="err">Centrala ${s.server} odrzuciła zapisany token</span> – wpisz aktualny token.`;
+    } else if (s.online) {
+      status.innerHTML = `<span class="ok">Połączono z centralą ${s.server}</span> · <a href="/stanowisko" style="color:#e77942">przejdź do ekranu stanowiska</a>`;
+    } else {
+      status.innerHTML = `<span class="err">Brak połączenia z ${s.server}</span> – centrala wyłączona albo zmienił się jej adres.`;
+    }
+    if (s.server && !$("server").value) $("server").value = s.server.replace(/^http:\/\//, "").replace(/:8000$/, "");
+  } catch {
+    $("status").textContent = "Agent RaceCoach nie odpowiada.";
+  }
+}
+
+$("show").addEventListener("click", () => {
+  const t = $("token");
+  t.type = t.type === "password" ? "text" : "password";
+  $("show").textContent = t.type === "password" ? "Pokaż" : "Ukryj";
+});
+
+$("form").addEventListener("submit", async (e) => {
+  e.preventDefault();
+  $("save").disabled = true;
+  $("message").textContent = "Sprawdzam adres i token w centrali…";
+  $("message").className = "note";
+  try {
+    const r = await fetch("/api/local/connection", { method: "POST", headers,
+      body: JSON.stringify({ server: $("server").value, token: $("token").value }) });
+    const body = await r.json();
+    if (!r.ok) throw new Error(body.detail || "Nie udało się połączyć");
+    $("token").value = "";
+    $("message").textContent = "Połączono. Za chwilę otworzy się ekran stanowiska.";
+    $("message").className = "note ok";
+    setTimeout(() => { location.href = "/stanowisko"; }, 1500);
+  } catch (err) {
+    $("message").textContent = err.message;
+    $("message").className = "note err";
+  } finally {
+    $("save").disabled = false;
+    refresh();
+  }
+});
+
+refresh();
+setInterval(refresh, 3000);
+</script>
+</body>
+</html>

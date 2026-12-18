@@ -19,7 +19,8 @@ from pathlib import Path
 log = logging.getLogger("racecoach.overlay")
 STATIC = Path(__file__).resolve().parent / "static"
 FILES = {"/": "overlay.html", "/index.html": "overlay.html", "/overlay.html": "overlay.html", "/overlay.js": "overlay.js",
-         "/overlay.css": "overlay.css", "/kiosk": "kiosk.html", "/kiosk.html": "kiosk.html"}
+         "/overlay.css": "overlay.css", "/kiosk": "kiosk.html", "/kiosk.html": "kiosk.html",
+         "/ustawienia": "setup.html", "/setup.html": "setup.html"}
 TYPES = {".html": "text/html; charset=utf-8", ".js": "text/javascript; charset=utf-8", ".css": "text/css; charset=utf-8"}
 
 # Zapytania ekranu stanowiska → odpowiadające im ścieżki centrali (wyłącznie te; reszta 404).
@@ -47,11 +48,13 @@ def central_path(method, path):
 
 
 class OverlayServer:
-    def __init__(self, state, reference, map_file, port=31399, proxy=None):
+    def __init__(self, state, reference, map_file, port=31399, proxy=None, connection=None):
         """state(), reference() → dict; map_file() → ścieżka map.png bieżącego toru albo None;
-        proxy(method, path, query, body) → (status, bytes, content_type) – zapytanie do centrali z tokenem."""
+        proxy(method, path, query, body) → (status, bytes, content_type) – zapytanie do centrali z tokenem;
+        connection = (stan(), połącz(adres, token)) – formularz połączenia z centralą (/ustawienia)."""
         self.state, self.reference, self.map_file, self.port = state, reference, map_file, port
         self.proxy = proxy
+        self.connection = connection
         self.assets = {}
         self.httpd = None
 
@@ -92,9 +95,17 @@ class OverlayServer:
                 origin = self.headers.get("Origin")
                 return origin in (None, f"http://127.0.0.1:{outer.port}", f"http://localhost:{outer.port}")
 
+            def configured(self):
+                return outer.connection is None or outer.connection[0]()["configured"]
+
             def do_GET(self):
                 path = self.path.split("?", 1)[0]
                 try:
+                    if path in ("/stanowisko", "/stanowisko/") and not self.configured():
+                        # Pierwsze uruchomienie: zamiast ekranu z centrali formularz adresu i tokenu.
+                        return self.send(200, (STATIC / "setup.html").read_bytes(), TYPES[".html"])
+                    if path == "/api/local/connection" and outer.connection is not None:
+                        return self.send(200, json.dumps(outer.connection[0](), ensure_ascii=False).encode(), "application/json")
                     if path in FILES:
                         file = STATIC / FILES[path]
                         return self.send(200, file.read_bytes(), TYPES[file.suffix])
@@ -122,12 +133,24 @@ class OverlayServer:
                     length = int(self.headers.get("Content-Length") or 0)
                     if length > 200_000:
                         return self.send(413, b"Za duze", "text/plain")
-                    return self.forward("POST", path, self.rfile.read(length) if length else b"{}")
+                    body = self.rfile.read(length) if length else b"{}"
+                    if path == "/api/local/connection" and outer.connection is not None:
+                        return self.save_connection(body)
+                    return self.forward("POST", path, body)
                 except (BrokenPipeError, ConnectionResetError):
                     pass
                 except Exception:
                     log.exception("Błąd serwera nakładek")
                     self.send(500, b"Blad", "text/plain")
+
+            def save_connection(self, body):
+                try:
+                    data = json.loads(body or b"{}")
+                    state = outer.connection[1](str(data.get("server", "")), str(data.get("token", "")))
+                except ValueError as exc:
+                    detail = json.dumps({"detail": str(exc)}, ensure_ascii=False).encode()
+                    return self.send(422, detail, "application/json")
+                return self.send(200, json.dumps(state, ensure_ascii=False).encode(), "application/json")
 
         try:
             self.httpd = ThreadingHTTPServer(("127.0.0.1", self.port), Handler)

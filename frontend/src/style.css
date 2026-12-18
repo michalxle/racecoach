@@ -3913,3 +3913,46 @@ label.toggle-archived input {
   border-radius: 0;
   padding: 1px 0;
 }
+
+/* Zarządzanie stanowiskiem */
+.station-manage {
+  display: grid;
+  gap: 4px;
+}
+.station-manage .button.small {
+  justify-self: start;
+}
+.station-manage-block {
+  margin-top: 18px;
+  padding-top: 14px;
+  border-top: 1px solid var(--border);
+}
+.station-manage-block h3 {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin: 0 0 8px;
+  font-size: 14px;
+}
+.station-manage-block .small {
+  font-size: 11px;
+}
+.station-manage-actions {
+  display: flex;
+  gap: 8px;
+  flex-wrap: wrap;
+  margin: 8px 0;
+}
+.token-row {
+  display: flex;
+  gap: 4px;
+  align-items: center;
+}
+.token-row input {
+  font-family: var(--mono, ui-monospace, monospace);
+}
+.button.danger {
+  background: #c8553d;
+  border-color: #c8553d;
+  color: #fff;
+}

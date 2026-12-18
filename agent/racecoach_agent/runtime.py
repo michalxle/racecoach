@@ -16,8 +16,10 @@ import sys
 import httpx
 
 from . import content as game_content
+from .connection import check_connection, normalize_server
 from .coach.session import LiveSession
 from .coach.snapshot import from_memory
+from .contacts import ContactFilter
 from .launcher import game_running
 from .live_car import (AssistController, CompoundCache, KeySender, LiveCar, compounds_for, locked_assists,
                        match_compound, pit_message)
@@ -57,8 +59,13 @@ def monotonic_samples(samples):
 
 class Agent:
     def __init__(self, server, token, store, launcher, hardware, overlay_port=31399, overlay_window=True, kiosk=False,
-                 voice="zofia", data_dir=None, open_screen=False):
-        self.client = httpx.Client(base_url=server.rstrip("/"), headers={"Authorization": "Bearer " + token}, timeout=4)
+                 voice="zofia", data_dir=None, open_screen=False, connection_store=None):
+        # Bez adresu i tokenu agent czeka na dane z formularza http://127.0.0.1:31399/stanowisko.
+        self.connection_store = connection_store
+        self.client = self.screen_client = None
+        self.server_url = None
+        self.online = False
+        self.connection_error = ""
         self.store, self.launcher, self.hardware = store, launcher, hardware
         self.pool = ThreadPoolExecutor(max_workers=1)
         self.future = None
@@ -88,11 +95,42 @@ class Agent:
         self.speaker = Speaker(data_dir, voice)
         self.open_screen = open_screen
         self.spoken_lap = None
-        # Ekran stanowiska: osobny klient (wątki serwera lokalnego nie dzielą połączeń z pętlą agenta).
-        self.screen_client = httpx.Client(base_url=server.rstrip("/"), headers={"Authorization": "Bearer " + token}, timeout=8)
+        if server and token:
+            self.use_connection(server.rstrip("/"), token)
         self.overlay = OverlayServer(self.overlay_state, self.reference, lambda: (self.track_map or {}).get("png"), overlay_port,
-                                     proxy=self.screen_request)
+                                     proxy=self.screen_request, connection=(self.connection_state, self.connect))
         self.app_files = overlay_files.AppFiles(launcher.game_dir, launcher.documents) if hasattr(launcher, "game_dir") else None
+
+    # ------------------------------------------------------------------ połączenie z centralą
+    def use_connection(self, server, token):
+        old = (self.client, self.screen_client)
+        self.client = httpx.Client(base_url=server, headers={"Authorization": "Bearer " + token}, timeout=4)
+        # Ekran stanowiska: osobny klient (wątki serwera lokalnego nie dzielą połączeń z pętlą agenta).
+        self.screen_client = httpx.Client(base_url=server, headers={"Authorization": "Bearer " + token}, timeout=8)
+        self.server_url, self.online, self.connection_error = server, False, ""
+        for client in old:
+            if client is not None:
+                client.close()
+
+    def connect(self, server_text, token):
+        """Formularz stanowiska: sprawdza adres i token w centrali, zapisuje je lokalnie i łączy agenta."""
+        token = (token or "").strip()
+        if not token:
+            raise ValueError("Wklej token stanowiska z panelu instruktora")
+        server = normalize_server(server_text)
+        check_connection(server, token)
+        if self.active:
+            raise ValueError("Trwa jazda – zmień połączenie po jej zakończeniu")
+        with self.lock:
+            self.use_connection(server, token)
+        if self.connection_store is not None:
+            self.connection_store.save(server, token)
+        log.info("Stanowisko połączone z centralą %s", server)
+        return self.connection_state()
+
+    def connection_state(self):
+        return {"configured": self.client is not None, "server": self.server_url or "", "online": self.online,
+                "error": self.connection_error}
 
     # ------------------------------------------------------------------ nakładki
     def overlay_state(self):
@@ -136,6 +174,9 @@ class Agent:
     def screen_request(self, method, path, query="", body=None):
         """Zapytanie ekranu stanowiska do centrali (z tokenem stanowiska): (status, treść, typ)."""
         url = path + ("?" + query if query else "")
+        if self.screen_client is None:
+            detail = json.dumps({"detail": "Stanowisko nie jest połączone z centralą"}, ensure_ascii=False)
+            return 503, detail.encode(), "application/json"
         try:
             if method == "POST":
                 response = self.screen_client.post(url, content=body, headers={"Content-Type": "application/json"})
@@ -504,6 +545,7 @@ class Agent:
         race_done_at = None
         race_done = False
         car_error_logged = False
+        contacts = ContactFilter()
         events = None
         if os.name == "nt":
             try:
@@ -528,11 +570,16 @@ class Agent:
                             car_error_logged = True
                     self.queue_laps()
                     incidents = coach.take_incidents()
+                    physics = reader.physics
+                    if physics is not None:
+                        contacts.feed(physics.speed, physics.acceleration[0], physics.acceleration[2], physics.brake, physics.damage)
                     if events is not None:
                         try:
-                            incidents += events.read()
+                            # Kontakty z Lua czekają chwilę na ocenę uderzenia (tarki, trawa i żwir odpadają).
+                            contacts.add(events.read())
                         except (OSError, ValueError, struct.error):
                             events = None
+                    incidents += contacts.take()
                     self.queue_incidents(coach, incidents)
                     self.speak_tips(coach)
                     if coach.finished:
@@ -633,6 +680,10 @@ class Agent:
             webbrowser.open(f"http://127.0.0.1:{self.overlay_port}/stanowisko")
         while not self.shutdown.is_set():
             cycle_start = time.monotonic()
+            if self.client is None:
+                # Czekamy na adres i token z formularza na http://127.0.0.1:31399/stanowisko.
+                self.shutdown.wait(1)
+                continue
             try:
                 if not self.active and (self.future is None or self.future.done()):
                     self.game = "error" if game_running() else "idle"
@@ -659,7 +710,16 @@ class Agent:
                     beat["car_live"] = self.live_car.state()
                 response = self.client.post("/api/agent/heartbeat", json=beat)
                 received = time.time()
+                if response.status_code == 401:
+                    # Token unieważniony (nowy token albo stanowisko usunięte w panelu).
+                    if self.connection_error != "token":
+                        log.error("Centrala odrzuciła token stanowiska – wpisz aktualny na http://127.0.0.1:%s/stanowisko",
+                                  self.overlay_port)
+                    self.online, self.connection_error = False, "token"
+                    self.shutdown.wait(2)
+                    continue
                 response.raise_for_status()
+                self.online, self.connection_error = True, ""
                 reply = response.json()
                 if reply.get("server_time"):
                     # Połowa czasu odpowiedzi ≈ opóźnienie w jedną stronę; wygładzanie tłumi skoki sieci.
@@ -693,13 +753,15 @@ class Agent:
                         self.future = self.pool.submit(self.execute, command)
                         break
             except (httpx.HTTPError, OSError) as exc:
+                self.online, self.connection_error = False, "offline"
                 log.warning("Centrala niedostępna: %s", exc)
             # Heartbeat co ok. 1 s (WN-R2): czas pracy cyklu (kolejka, polecenia) wliczony w okres.
             self.shutdown.wait(max(.1, 1 - (time.monotonic() - cycle_start)))
 
     def close(self):
         self.shutdown.set()
-        self.screen_client.close()
+        if self.screen_client is not None:
+            self.screen_client.close()
         self.pool.shutdown(wait=True)
         self.stop_recording()
         try:
@@ -707,11 +769,13 @@ class Agent:
         except Exception:
             log.exception("Konfiguracja wymaga lokalnego sprawdzenia po zamknięciu agenta")
         self.finish("interrupted", "Agent wyłączony")
-        try:
-            self.flush()
-        except httpx.HTTPError:
-            pass
+        if self.client is not None:
+            try:
+                self.flush()
+            except httpx.HTTPError:
+                pass
         self.hardware.close()
-        self.client.close()
+        if self.client is not None:
+            self.client.close()
         self.stop_overlay()
         self.overlay.stop()

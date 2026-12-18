@@ -176,3 +176,66 @@ def analyze(current, reference, sections, length):
             "lap": current["lap"], "reference_lap": reference["lap"],
             "quality": {"current_samples": current["samples"], "reference_samples": reference["samples"],
                         "max_gap": max(current["max_gap"], reference["max_gap"]), "validity": "telemetry_only"}}
+
+
+def lap_coverage(lap):
+    points = lap["points"]
+    return (points[-1]["progress"] - points[0]["progress"]) if points else 0.0
+
+
+def pick_single_lap(laps, number=None):
+    """Okrążenie do analizy bez porównania: wskazane (także niepełne lub nieważne), inaczej najszybsze
+    pełne, a gdy żadnego nie ma – to z największym przejechanym fragmentem toru."""
+    if number is not None:
+        found = next((lap for lap in laps if lap["lap"] == number), None)
+        if found is None:
+            raise HTTPException(422, "Nie ma takiego okrążenia w tej próbie")
+        return found
+    complete = [lap for lap in laps if lap["complete"]]
+    if complete:
+        return min(complete, key=lambda lap: lap["duration"])
+    candidates = [lap for lap in laps if len(lap["points"]) > 10]
+    if not candidates:
+        raise HTTPException(422, "Za mało danych z jazdy do analizy (żaden fragment okrążenia nie ma ciągłych odczytów)")
+    return max(candidates, key=lap_coverage)
+
+
+def forward_points(points):
+    """Punkty z rosnącą pozycją na torze (bez cofnięć np. po obrocie albo powrocie do boksu)."""
+    result = []
+    for p in points:
+        if not result or p["progress"] >= result[-1]["progress"] - .0001:
+            result.append(p)
+    return result
+
+
+def analyze_single(lap, sections, length):
+    """Analiza jednego okrążenia bez wzorca: wykresy, sekcje przejechane w całości, czas i jakość danych.
+
+    Kształt odpowiedzi jak w ``analyze`` (wzorzec = to samo okrążenie, delta 0), z ``single=True``, żeby
+    panel ukrył elementy porównania. Sekcje spoza przejechanego fragmentu są pomijane.
+    """
+    points = forward_points(lap["points"])
+    lo, hi = (points[0]["progress"], points[-1]["progress"]) if points else (0.0, 0.0)
+    values = []
+    for section in sections:
+        if section["start"] < lo - .002 or section["end"] > hi + .002:
+            continue
+        own = section_metrics(points, section)
+        values.append({**section, "current": own, "reference": own, "delta": 0.0, "accumulated": 0.0,
+                       "brake_difference_m": None})
+    stride = max(1, len(points) // 1600)
+    chosen = points[::stride]
+    if chosen and chosen[-1] is not points[-1]:
+        chosen.append(points[-1])
+    plot = [{**p, "t": p["t"] - points[0]["t"], "distance": p["progress"] * length} for p in chosen]
+    duration = points[-1]["t"] - points[0]["t"] if points else 0.0
+    if lap["complete"]:
+        duration = lap["duration"]
+    return {"sections": values, "current": plot, "reference": plot, "duration": duration,
+            "reference_duration": duration, "delta": 0.0, "telemetry_delta": 0.0,
+            "time_source": lap.get("time_source", "telemetry"), "lap": lap["lap"], "reference_lap": lap["lap"],
+            "single": True, "partial": not lap["complete"], "valid": all(p.get("valid", True) for p in lap["points"]),
+            "coverage": [round(lo, 4), round(hi, 4)],
+            "quality": {"current_samples": lap["samples"], "reference_samples": lap["samples"],
+                        "max_gap": lap["max_gap"], "validity": "telemetry_only"}}

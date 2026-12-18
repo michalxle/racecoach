@@ -18,11 +18,13 @@ import {
   SkipForward,
   Save,
   Trash2,
+  Settings,
 } from "lucide-react";
 import { api, date, lapTime, post } from "./api";
 import { CarSettingsSection, ExerciseForm } from "./content";
 import { CoachLive } from "./coaching";
 import { CarLiveControls } from "./livecar";
+import { StationManage } from "./stationadmin";
 import { RecentRuns, RunCard } from "./runs";
 import type { Action } from "./runs";
 import type { CarSettings, Data, Run, SessionTemplate, Station } from "./types";
@@ -57,6 +59,8 @@ export function Stations({
   const activeRuns = data.runs.filter(
     (r) => !["completed", "interrupted"].includes(r.status),
   );
+  const [managed, setManaged] = useState<string | null>(null);
+  const managedStation = data.stations.find((s) => s.id === managed);
   return (
     <>
       <PageIntro
@@ -125,7 +129,10 @@ export function Stations({
                   <div>
                     <h2>{s.name}</h2>
                     <span>
-                      {s.simulated ? "Agent demonstracyjny" : "Agent Windows"}
+                      {s.description ||
+                        (s.simulated
+                          ? "Agent demonstracyjny"
+                          : "Agent Windows")}
                     </span>
                   </div>
                 </div>
@@ -253,6 +260,14 @@ export function Stations({
                 </span>
                 <button
                   className="text-button"
+                  onClick={() => setManaged(s.id)}
+                  title="Nazwa, opis, token i usuwanie stanowiska"
+                >
+                  <Settings size={14} />
+                  Zarządzaj
+                </button>
+                <button
+                  className="text-button"
                   disabled={
                     !s.online ||
                     s.state.game !== "idle" ||
@@ -291,6 +306,14 @@ export function Stations({
           );
         })}
       </div>
+      {managedStation && (
+        <StationManage
+          station={managedStation}
+          action={action}
+          pending={pending}
+          onClose={() => setManaged(null)}
+        />
+      )}
       {!data.stations.length && (
         <section className="panel">
           <Empty title="Połącz pierwszego agenta">

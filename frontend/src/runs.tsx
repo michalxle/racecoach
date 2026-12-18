@@ -26,7 +26,7 @@ export type Action = (
   path: string,
   body?: unknown,
   message?: string,
-  method?: "POST" | "DELETE",
+  method?: "POST" | "DELETE" | "PATCH",
 ) => Promise<void>;
 
 const STEPS = ["Przygotowanie", "Gotowe", "Jazda", "Koniec"];
@@ -175,7 +175,7 @@ export function RunCard({
                   ? undefined
                   : run.mode === "individual"
                     ? "Stanowisko nie zgłasza Custom Shaders Patch z WeatherFX; zmiana pogody podczas jazdy jest niedostępna."
-                    : "Sesja grupowa: zmiana pogody podczas jazdy wymaga AssettoServer (START-RaceCoach.bat -AcServer) albo mostu pogodowego."
+                    : "Sesja grupowa: zmiana pogody podczas jazdy wymaga AssettoServer (START-Admin.bat -AcServer) albo mostu pogodowego."
               }
             >
               Zmień warunki

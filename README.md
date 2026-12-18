@@ -4,8 +4,10 @@ Lokalny system zarządzania stanowiskami **oryginalnego Assetto Corsa** i szkole
 Wersja MVP: działająca aplikacja z trwałymi danymi, panelem i jawnym trybem demonstracyjnym.
 Kod integracji gry i sprzętu wymaga odbioru na docelowych stanowiskach Windows.
 
-> **Jeden komputer z Assetto Corsa (centrala + stanowisko):** dwuklik `START-RaceCoach.bat`,
-> potem `PRZYGOTUJ-SCENARIUSZ.bat` — szczegóły w [URUCHOMIENIE-LOKALNE.md](URUCHOMIENIE-LOKALNE.md).
+> **Szybki start:** na komputerze instruktora dwuklik `START-Admin.bat` (centrala w sieci, port w zaporze
+> na czas pracy), na każdym komputerze z Assetto Corsa dwuklik `START-Stanowisko.bat` (agent; za pierwszym
+> razem token i adres IP centrali na `http://127.0.0.1:31399/stanowisko`). Na komputerze instruktora,
+> na którym też się jeździ, uruchom oba. Szczegóły: [URUCHOMIENIE-LOKALNE.md](URUCHOMIENIE-LOKALNE.md).
 
 ## Uruchomienie na macOS / Linux
 
