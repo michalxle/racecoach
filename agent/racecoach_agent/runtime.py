@@ -27,8 +27,9 @@ from .voice import Speaker, lap_phrase
 
 log = logging.getLogger("racecoach.agent")
 # Odpowiedzi, po których ponowienie tej samej wiadomości nic nie zmieni (401 to zły token stanowiska –
-# wtedy nic nie przejdzie, więc wiadomości czekają na poprawny token).
-PERMANENT = {400, 403, 404, 410, 413, 422}
+# wtedy nic nie przejdzie, więc wiadomości czekają na poprawny token). 409 = konflikt z zapisanym stanem
+# (np. porcja telemetrii z cofniętym okrążeniem); ponawianie dałoby ten sam wynik i zablokowało kolejkę.
+PERMANENT = {400, 403, 404, 409, 410, 413, 422}
 
 
 def monotonic_samples(samples):
@@ -479,7 +480,12 @@ class Agent:
                     self.client.post("/api/agent/content", json=self.content).raise_for_status()
                     log.info("Wysłano katalog treści gry (%d aut, %d torów)", len(self.content["cars"]), len(self.content["tracks"]))
                 self.sync_app_files()
-                self.flush()
+                try:
+                    self.flush()
+                except httpx.HTTPError as exc:
+                    # Błąd wysyłki kolejki (np. 500 przy jednej wiadomości) nie może zatrzymać odbioru poleceń –
+                    # inaczej stanowisko jest „online”, ale nie wykona np. zatrzymania sesji.
+                    log.warning("Kolejka offline: wysyłka nieudana, ponowienie w następnym cyklu (%s)", exc)
                 if self.future is None or self.future.done():
                     response = self.client.get("/api/agent/commands")
                     response.raise_for_status()
