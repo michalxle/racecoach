@@ -124,13 +124,23 @@ function Test-Node {
     }
 }
 
+function Get-DependencyStamp {
+    # Zmiana listy zależności (np. po git pull) wymusza ich doinstalowanie do istniejącego .venv.
+    $files = @("backend\requirements.lock", "backend\pyproject.toml", "agent\pyproject.toml") | ForEach-Object { Join-Path $script:Root $_ }
+    return (($files | Where-Object { Test-Path $_ } | ForEach-Object { (Get-FileHash $_).Hash }) -join "|")
+}
+
 function Initialize-RaceCoach([switch]$Force) {
     Set-Location $script:Root
-    $needPython = $Force -or -not (Test-Path $script:Python)
+    $stampFile = Join-Path $script:Root ".venv\racecoach-backend.stamp"
+    $stamp = Get-DependencyStamp
+    $stale = -not (Test-Path $stampFile) -or ((Get-Content $stampFile -Raw).Trim() -ne $stamp)
+    $needPython = $Force -or -not (Test-Path $script:Python) -or $stale
     $needNode = $Force -or -not (Test-Path (Join-Path $script:Root "frontend\node_modules"))
     if (-not ($needPython -or $needNode)) { return }
-    Write-Step "Pierwsza instalacja zależności (jednorazowo, kilka minut)"
-    Test-Node
+    if ((Test-Path $script:Python) -and -not $needNode) { Write-Step "Aktualizacja zależności Pythona (zmieniła się ich lista)" }
+    else { Write-Step "Pierwsza instalacja zależności (jednorazowo, kilka minut)" }
+    if ($needNode) { Test-Node }
     if ($needPython) {
         if (-not (Test-Path $script:Python)) {
             $sys = Find-SystemPython  # zwraca tablicę (operator , w return) albo $null
@@ -146,6 +156,7 @@ function Initialize-RaceCoach([switch]$Force) {
         if ($LASTEXITCODE -ne 0) { Stop-WithError "Błąd instalacji zależności Pythona" }
         & $script:Python -m pip install --disable-pip-version-check -q --no-deps -e ./backend -e ./agent
         if ($LASTEXITCODE -ne 0) { Stop-WithError "Błąd instalacji pakietów RaceCoach" }
+        Set-Content -Path $stampFile -Value $stamp -Encoding ASCII
         Write-Ok "Python gotowy"
     }
     if ($needNode) {
