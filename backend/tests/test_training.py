@@ -121,7 +121,8 @@ def test_analysis_local_deltas_sum_and_reference(logged):
     assert result.status_code == 200, result.text
     data = result.json()
     assert data["delta"] > 0
-    assert math.isclose(sum(s["delta"] for s in data["sections"]), data["delta"], abs_tol=1e-6)
+    assert math.isclose(sum(s["delta"] for s in data["sections"]), data["telemetry_delta"], abs_tol=1e-6)
+    assert math.isclose(data["delta"], data["duration"] - data["reference_duration"], abs_tol=1e-9)
     own = c.get("/api/attempts/seed-attempt-0/analysis").json()
     assert own["delta"] == 0
     assert all(s["delta"] == 0 for s in own["sections"])
@@ -155,3 +156,23 @@ def test_split_laps_handles_position_wrapping_before_lap_counter():
     assert laps[1]["complete"] and laps[1]["usable"]
     assert not laps[0]["complete"]
 
+
+
+def test_lap_time_comes_from_the_game_when_reported(logged):
+    """WN-R3: czas okrążenia w Analizie = czas z gry (iLastTime), nie z przejścia pozycji przez zero."""
+    c = setup(logged)
+    laps = c.get("/api/attempts/seed-attempt-1/laps").json()
+    usable = next(lap for lap in laps if lap["usable"])
+    game_ms = int(round(usable["telemetry_duration"] * 1000)) + 37        # gra mierzy od linii pomiaru
+    far_ms = int(round(usable["telemetry_duration"] * 1000)) + 5000      # inne okrążenie – niedopasowane
+    db = c.app.state.db
+    with db.transaction() as conn:
+        conn.execute("UPDATE laps SET time_ms=? WHERE attempt_id='seed-attempt-1' AND lap=?", (game_ms, usable["lap"]))
+    lap = next(l for l in c.get("/api/attempts/seed-attempt-1/laps").json() if l["lap"] == usable["lap"])
+    assert lap["time_source"] == "game" and lap["duration"] == game_ms / 1000
+    analysis = c.get(f"/api/attempts/seed-attempt-1/analysis?lap={usable['lap']}").json()
+    assert analysis["duration"] == game_ms / 1000 and analysis["time_source"] == "game"
+    with db.transaction() as conn:
+        conn.execute("UPDATE laps SET time_ms=? WHERE attempt_id='seed-attempt-1' AND lap=?", (far_ms, usable["lap"]))
+    lap = next(l for l in c.get("/api/attempts/seed-attempt-1/laps").json() if l["lap"] == usable["lap"])
+    assert lap["time_source"] == "telemetry" and lap["duration"] == usable["telemetry_duration"]

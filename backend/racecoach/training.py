@@ -16,6 +16,27 @@ from .telemetry import analyze, load_samples, select_lap, split_laps, store_chun
 from .weather import COMMAND_TTL, add_row, analysis_warning, target_of
 
 
+def timed_laps(db, attempt_id):
+    """Okrążenia z telemetrii z oficjalnym czasem z gry (WN-R3).
+
+    Telemetria dzieli okrążenia na przejściu pozycji przez zero, które w AC leży kilka metrów przed linią
+    pomiaru – jej czas różni się od czasu gry o kilka–kilkadziesiąt ms. Gdy agent zgłosił czas okrążenia
+    z gry (iLastTime), to on jest czasem okrążenia; czas z telemetrii zostaje w telemetry_duration.
+    Różnica ponad 1 s oznacza złe dopasowanie numeru okrążenia – wtedy zostaje czas z telemetrii.
+    """
+    laps = split_laps(load_samples(db, attempt_id))
+    game = {row["lap"]: row["time_ms"] for row in
+            db.all("SELECT lap,time_ms FROM laps WHERE attempt_id=? AND time_ms>0 ORDER BY lap_no", (attempt_id,))}
+    for lap in laps:
+        lap["telemetry_duration"] = lap["duration"]
+        official = game.get(lap["lap"])
+        if official is not None and abs(official / 1000 - lap["duration"]) < 1.0:
+            lap["duration"], lap["time_source"] = official / 1000, "game"
+        else:
+            lap["time_source"] = "telemetry"
+    return laps
+
+
 def enqueue(c, station_id, kind, payload, ttl=90):
     command_id = uid()
     c.execute("INSERT INTO commands VALUES (?,?,?,?,?,?,?,?)",
@@ -572,7 +593,7 @@ def register_training_routes(app, db):
     def laps(attempt_id: str, actor=Depends(user)):
         can_read_attempt(db, attempt_id, actor)
         only = shared_lap(db, attempt_id, actor)
-        return [{k: v for k, v in lap.items() if k != "points"} for lap in split_laps(load_samples(db, attempt_id))
+        return [{k: v for k, v in lap.items() if k != "points"} for lap in timed_laps(db, attempt_id)
                 if only is None or lap["lap"] == only]
 
     @app.get("/api/attempts/{attempt_id}/analysis")
@@ -614,8 +635,8 @@ def register_training_routes(app, db):
                         (own["run_id"], target["run_id"]))
         if changed or legacy:
             warnings.append(changed or "Warunki zmieniały się podczas jazdy; sprawdź dziennik pogody")
-        current = select_lap(split_laps(load_samples(db, attempt_id)), lap)
-        reference = select_lap(split_laps(load_samples(db, reference_id or attempt_id)), reference_lap)
+        current = select_lap(timed_laps(db, attempt_id), lap)
+        reference = select_lap(timed_laps(db, reference_id or attempt_id), reference_lap)
         return {**analyze(current, reference, a["track"]["sections"], a["track"]["length"]), "track": a["track"],
                 "warnings": warnings, "attempt_id": attempt_id, "reference_id": reference_id or attempt_id,
                 "simulated": a["track"]["source"] == "demo"}

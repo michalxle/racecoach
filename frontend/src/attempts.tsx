@@ -561,6 +561,9 @@ export function Report({
                   <strong>{lapTime(analysis.duration)}</strong>
                   <small>
                     {attempt.trainee_name} · okrążenie {analysis.lap + 1}
+                    {analysis.time_source === "telemetry"
+                      ? " · czas przybliżony z telemetrii"
+                      : ""}
                   </small>
                 </div>
                 <div>

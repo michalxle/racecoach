@@ -256,6 +256,8 @@ export type Lap = {
   duration: number;
   complete: boolean;
   usable: boolean;
+  /** "game" – oficjalny czas z gry (iLastTime), "telemetry" – przybliżony z telemetrii */
+  time_source?: "game" | "telemetry";
   samples: number;
   max_gap: number;
 };
@@ -282,6 +284,8 @@ export type Analysis = {
   duration: number;
   reference_duration: number;
   delta: number;
+  telemetry_delta?: number;
+  time_source?: "game" | "telemetry";
   lap: number;
   reference_lap: number;
   simulated: boolean;

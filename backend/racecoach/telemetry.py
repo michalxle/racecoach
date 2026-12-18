@@ -168,6 +168,11 @@ def analyze(current, reference, sections, length):
     return {"sections": values, "current": plot(current), "reference": plot(reference),
             "duration": current["duration"], "reference_duration": reference["duration"],
             "delta": current["duration"] - reference["duration"],
+            # Suma delt sekcji (telemetria); może się różnić od delta o błąd granicy okrążenia, gdy
+            # duration pochodzi z czasu gry (training.timed_laps).
+            "telemetry_delta": current.get("telemetry_duration", current["duration"])
+            - reference.get("telemetry_duration", reference["duration"]),
+            "time_source": current.get("time_source", "telemetry"),
             "lap": current["lap"], "reference_lap": reference["lap"],
             "quality": {"current_samples": current["samples"], "reference_samples": reference["samples"],
                         "max_gap": max(current["max_gap"], reference["max_gap"]), "validity": "telemetry_only"}}
