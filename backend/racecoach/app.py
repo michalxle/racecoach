@@ -257,7 +257,7 @@ def create_app(data_dir: str | Path | None = None, demo=False, bootstrap_admin=T
     def update_item(item_id: str, body: PlanItemUpdate, actor=Depends(instructor)):
         require_row(db, "plan_items", item_id)
         with db.transaction() as c:
-            c.execute("UPDATE plan_items SET status=? WHERE id=?", (body.status, item_id))
+            c.execute("UPDATE plan_items SET status=?,note=? WHERE id=?", (body.status, body.note.strip(), item_id))
             db.audit(actor["id"], "plan.item.status", item_id, body.model_dump(), c)
         return {"ok": True}
 

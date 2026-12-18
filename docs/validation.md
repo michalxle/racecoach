@@ -22,6 +22,18 @@ i kompilacja produkcyjna. Odbiór na prawdziwych stanowiskach: [protokół](odbi
 A08 (formularz pogody z bieżącym stanem) i A12 (powrót do Przeglądu po zmianie konta) sprawdzono
 w przeglądarce na danych demo.
 
+### Poprawki z analizy 18.12.2026 objęte testami regresji
+
+| Usterka | Test |
+| --- | --- |
+| B1 porcja odrzucona przez centralę (409) i błąd kolejki nie blokują wysyłki ani odbioru poleceń | `test_agent_transport.py::test_conflicting_chunk_*`, `test_server_error_in_queue_*` |
+| B2 czas okrążenia w Analizie i na liście okrążeń z gry (WN-R3), czas z telemetrii tylko gdy gra go nie zgłosiła | `test_training.py::test_lap_time_comes_from_the_game_when_reported` |
+| B3 odczyt telemetrii ze stałym krokiem 10 ms (100 Hz zamiast ok. 93 Hz) | pomiar na symulatorze pamięci AC (30 s): 90,2 → 100,0 Hz, p99 odstępu 15,5 → 10,9 ms |
+| B4 auto-start z kolejki respektuje barierę serwera sesji grupowej | `test_analysis_fixes.py::test_queue_auto_start_*` |
+| B5 uwaga instruktora przy zmianie statusu pozycji planu jest zapisana i widoczna dla kursanta | `test_analysis_fixes.py::test_plan_item_note_*` |
+| B6 pora dnia scenariusza ograniczona do 08:00–18:00 już w panelu | `test_analysis_fixes.py::test_time_of_day_*` |
+| B10 drugie „Zakończ jazdę” nie kolejkuje drugiego polecenia zatrzymania | `test_analysis_fixes.py::test_second_stop_*` |
+
 ## Wcześniejsze sprawdzenia (28.10.2026, macOS, Python 3.12, Node 26.12)
 
 - 25 testów backendu, domeny i adapterów — pozytywnie.

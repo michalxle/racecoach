@@ -29,6 +29,11 @@ log = logging.getLogger("racecoach.agent")
 # Odpowiedzi, po których ponowienie tej samej wiadomości nic nie zmieni (401 to zły token stanowiska –
 # wtedy nic nie przejdzie, więc wiadomości czekają na poprawny token). 409 = konflikt z zapisanym stanem
 # (np. porcja telemetrii z cofniętym okrążeniem); ponawianie dałoby ten sam wynik i zablokowało kolejkę.
+try:
+    from importlib.metadata import version as _version
+    AGENT_VERSION = _version("racecoach-agent")
+except Exception:   # uruchomienie z kodu źródłowego bez instalacji pakietu
+    AGENT_VERSION = "0.1.0"
 SAMPLE_HZ = 100   # docelowa częstotliwość odczytu telemetrii (WN-R1)
 PERMANENT = {400, 403, 404, 409, 410, 413, 422}
 
@@ -453,6 +458,7 @@ class Agent:
             import webbrowser
             webbrowser.open(f"http://127.0.0.1:{self.overlay_port}/stanowisko")
         while not self.shutdown.is_set():
+            cycle_start = time.monotonic()
             try:
                 if not self.active and (self.future is None or self.future.done()):
                     self.game = "error" if game_running() else "idle"
@@ -469,7 +475,7 @@ class Agent:
                     coach.pop("layout", None)
                     coach.pop("map", None)
                     coach.pop("rivals", None)
-                response = self.client.post("/api/agent/heartbeat", json={"version": "0.2.0", "game": self.game,
+                response = self.client.post("/api/agent/heartbeat", json={"version": AGENT_VERSION, "game": self.game,
                     "hardware": hardware, "capabilities": capabilities, "catalog": catalog,
                     "active_attempt": self.active["attempt_id"] if self.active else None,
                     "telemetry": self.latest, "coach": coach, "error": self.error, "weather": self.weather_report()})
@@ -509,7 +515,8 @@ class Agent:
                         break
             except (httpx.HTTPError, OSError) as exc:
                 log.warning("Centrala niedostępna: %s", exc)
-            self.shutdown.wait(1)
+            # Heartbeat co ok. 1 s (WN-R2): czas pracy cyklu (kolejka, polecenia) wliczony w okres.
+            self.shutdown.wait(max(.1, 1 - (time.monotonic() - cycle_start)))
 
     def close(self):
         self.shutdown.set()

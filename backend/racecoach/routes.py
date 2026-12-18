@@ -57,7 +57,8 @@ def register_routes(app, db):
 
     @app.post("/api/agent/commands/{command_id}/result")
     def command_result(command_id: str, body: CommandResult, source=Depends(station)):
-        apply_command_result(db, source["id"], command_id, body.status, body.result)
+        apply_command_result(db, source["id"], command_id, body.status, body.result,
+                             getattr(app.state, "server_manager", None))
         return {"ok": True}
 
     from .training import register_training_routes
@@ -90,7 +91,7 @@ def rivals(db, station_id):
     return result
 
 
-def apply_command_result(db, station_id, command_id, status, result):
+def apply_command_result(db, station_id, command_id, status, result, server_manager=None):
     auto_start = None
     with db.transaction() as c:
         raw = c.execute("SELECT * FROM commands WHERE id=? AND station_id=?", (command_id, station_id)).fetchone()
@@ -156,6 +157,7 @@ def apply_command_result(db, station_id, command_id, status, result):
         # Kolejka stanowiska: po gotowości start bez drugiego kliknięcia.
         from .training import begin_run
         try:
-            begin_run(db, auto_start, "queue")
+            # Ta sama bariera co przycisk Start: w sesji grupowej serwer AC musi działać i mieć warunki startowe.
+            begin_run(db, auto_start, "queue", server_manager)
         except HTTPException as exc:
             db.audit("queue", "run.autostart_failed", auto_start, {"error": exc.detail})

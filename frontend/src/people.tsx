@@ -158,11 +158,23 @@ export function Plans({
     [busy, setBusy] = useState(false);
   const plan = data.plans.find((p) => p.id === selected) || data.plans[0];
   async function status(item: PlanItem, value: string) {
+    // Przy „Powtórzyć” i „Pominięte” instruktor może zostawić kursantowi krótką uwagę (co poprawić).
+    let note = "";
+    if (value === "repeat" || value === "skipped") {
+      const answer = window.prompt(
+        value === "repeat"
+          ? "Co kursant ma poprawić przy powtórce? (opcjonalnie)"
+          : "Powód pominięcia sesji (opcjonalnie)",
+        item.note || "",
+      );
+      if (answer === null) return;
+      note = answer;
+    }
     setBusy(true);
     try {
       await api(`/plan-items/${item.id}`, {
         method: "PATCH",
-        body: JSON.stringify({ status: value, note: "Zmiana w panelu planu" }),
+        body: JSON.stringify({ status: value, note }),
       });
       await refresh();
     } catch (e) {
@@ -278,6 +290,11 @@ export function Plans({
                         <Target size={15} />
                         <span>{item.criteria}</span>
                       </div>
+                      {item.note && (
+                        <div className="criteria">
+                          <span>Uwaga instruktora: {item.note}</span>
+                        </div>
+                      )}
                       <div className="plan-session-footer">
                         <span>
                           {attempts.length} zapisanych prób · rewizja{" "}

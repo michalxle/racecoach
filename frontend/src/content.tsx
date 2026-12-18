@@ -417,8 +417,13 @@ export function ExerciseForm({
       {label}
       <input
         type={type}
-        min={type === "number" ? min : undefined}
-        max={type === "number" ? max : undefined}
+        min={type === "number" ? min : type === "time" ? "08:00" : undefined}
+        max={type === "number" ? max : type === "time" ? "18:00" : undefined}
+        title={
+          type === "time"
+            ? "Assetto Corsa na stanowisku uruchamia jazdę w godzinach 08:00–18:00"
+            : undefined
+        }
         required
         value={v[key]}
         onChange={(e) => set(key, e.target.value)}
@@ -484,7 +489,7 @@ export function ExerciseForm({
           onChange={(value) => set("weather", value)}
         />
         {num("rain", "Deszcz na starcie (%)", 0, 100)}
-        {num("time", "Pora dnia", 0, 0, "time")}
+        {num("time", "Pora dnia (08:00–18:00)", 0, 0, "time")}
         {num("duration", "Długość sesji (min)", 1, 180)}
         {num("air_temp", "Temperatura powietrza (°C)", -10, 50)}
         {num("road_temp", "Temperatura toru (°C)", -10, 80)}

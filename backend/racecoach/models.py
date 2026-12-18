@@ -63,6 +63,15 @@ class Conditions(Model):
     rain: float = Field(default=0, ge=0, le=1)
     time: str = Field(default="13:00", pattern=r"^(?:[01]\d|2[0-3]):[0-5]\d$")
 
+    @field_validator("time")
+    @classmethod
+    def daylight(cls, value):
+        # Agent uruchamia AC tylko w zakresie 08:00–18:00 (launcher.prepare); scenariusz spoza zakresu
+        # zapisany w panelu nigdy by nie ruszył na stanowisku.
+        if not "08:00" <= value <= "18:00":
+            raise ValueError("Pora dnia musi mieścić się w zakresie 08:00–18:00")
+        return value
+
 
 class HardwareProfile(Model):
     degrees: int = Field(ge=180, le=1440)

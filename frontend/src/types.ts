@@ -53,6 +53,8 @@ export type PlanItem = {
   scheduled: string | null;
   status: string;
   revision: number;
+  /** Uwaga instruktora przy ostatniej zmianie statusu */
+  note?: string;
 };
 export type Plan = {
   id: string;

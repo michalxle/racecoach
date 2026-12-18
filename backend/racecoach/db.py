@@ -145,6 +145,10 @@ class Database:
             # race_lap: okrążenie rozpoczęte po sygnale startu wyścigu (NULL = wyścig bez sygnału).
             if "race_lap" not in lap_columns:
                 self.connection.execute("ALTER TABLE laps ADD COLUMN race_lap INTEGER")
+            # note: uwaga instruktora przy ostatniej zmianie statusu pozycji planu (widoczna dla kursanta).
+            item_columns = {row[1] for row in self.connection.execute("PRAGMA table_info(plan_items)")}
+            if "note" not in item_columns:
+                self.connection.execute("ALTER TABLE plan_items ADD COLUMN note TEXT NOT NULL DEFAULT ''")
             station_columns = {row[1] for row in self.connection.execute("PRAGMA table_info(stations)")}
             for column in ("content", "overlay"):
                 if column not in station_columns:
