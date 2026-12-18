@@ -9,6 +9,7 @@ import {
 } from "lucide-react";
 import { ApiError, api, post } from "./api";
 import { Rankings } from "./coaching";
+import { ControlsPage } from "./controlspage";
 import type { Content } from "./content";
 import type {
   Attempt,
@@ -230,9 +231,14 @@ export default function App() {
   const allowed = privileged
     ? navigation
     : navigation.filter((n) =>
-        ["overview", "plans", "attempts", "analysis", "rankings"].includes(
-          n.id,
-        ),
+        [
+          "overview",
+          "plans",
+          "attempts",
+          "analysis",
+          "rankings",
+          "controls",
+        ].includes(n.id),
       );
   const current = allowed.some((n) => n.id === page) ? page : "overview";
   const AnalysisPage = privileged ? InstructorReport : Report;
@@ -425,6 +431,14 @@ export default function App() {
           )}
           {current === "rankings" && (
             <Rankings data={data} privileged={privileged} selfId={session.id} />
+          )}
+          {current === "controls" && (
+            <ControlsPage
+              data={data}
+              privileged={privileged}
+              selfId={session.id}
+              notify={(text, error) => setToast({ text, error })}
+            />
           )}
           {current === "settings" && privileged && (
             <Integrations data={data} onModal={setModal} />

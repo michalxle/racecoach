@@ -42,6 +42,8 @@ class Launcher:
         # Gra w oknie bez ramki na cały ekran (nakładki nad grą; pełny ekran wyłączny je przykrywa).
         self.video = VideoFile(self.documents, self.data_dir)
         self.borderless = True
+        # Profil sterowania z panelu (stanowisko + kursant) – zapisywany do controls.ini przed grą.
+        self.controls_profile = None
 
     def weather_presets(self):
         folder = self.game_dir / "content/weather"
@@ -155,6 +157,8 @@ class Launcher:
                 self.weather_active = True
             # Asysty i tempo zużycia także w sesji grupowej: serwer tylko pozwala/zabrania, włącza je klient.
             self.assists.apply(scenario.get("car_settings"))
+            if self.controls_profile:
+                self.controls.write_profile(self.controls_profile)
             # Brak klawiszy ABS/TC nie blokuje jazdy – tylko sterowania asystami z panelu.
             try:
                 self.assist_keys, self.controls_error = self.controls.prepare(), ""

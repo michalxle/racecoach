@@ -316,6 +316,7 @@ class Agent:
                     corners = [c.n for c in self.coach.coach.corners] or range(1, 9)
                     self.speaker.prepare(voice.session_phrases(corners))
                 self.driver_name = info.get("trainee") or "Kursant RaceCoach"
+                self.launcher.controls_profile = payload.get("controls")
                 actual = self.launcher.start(payload["scenario"], self.driver_name)
                 actual["hardware"] = self.hardware.snapshot()
                 self.live_car = self.make_live_car(payload["scenario"])
@@ -399,6 +400,8 @@ class Agent:
                     self.coach.set_message("Wezwanie do boksu odwołane – jedź dalej")
                     self.speaker.say("Wezwanie do boksu odwołane. Jedź dalej.", ttl=10, key="pit", always=True)
                 result = {"cancelled": cancelled}
+            elif kind in ("controls_import", "controls_devices", "controls_capture"):
+                result = self.controls_command(kind, payload)
             elif kind == "hardware_profile":
                 if self.active or self.game != "idle" or game_running():
                     raise RuntimeError("Zmiana profilu jest dozwolona tylko przed jazdą")
@@ -495,6 +498,31 @@ class Agent:
             coach.set_message("Zmiana w boksie nieudana – instruktor sprawdzi stanowisko")
         finally:
             self.restarting = False
+
+    def controls_command(self, kind, payload):
+        """Sterowanie z panelu: import controls.ini, lista urządzeń, przechwycenie przycisku albo osi."""
+        if kind == "controls_import":
+            from .controls_profile import import_profile
+            path = self.launcher.documents / "cfg/controls.ini"
+            backup = self.launcher.controls.backup
+            # W trakcie sesji plik może być tymczasowo zmieniony – importujemy oryginał.
+            source = backup if backup.exists() and backup.stat().st_size else path
+            if not source.exists():
+                raise RuntimeError("Na stanowisku nie ma cfg/controls.ini – uruchom raz grę i ustaw sterowanie")
+            return {"profile": import_profile(source.read_text(encoding="utf-8-sig", errors="replace"))}
+        from .dinput import DirectInput, capture
+        if kind == "controls_devices":
+            di = DirectInput()
+            try:
+                return {"devices": di.snapshot()}
+            finally:
+                di.close()
+        if self.active:
+            raise RuntimeError("W trakcie jazdy nie można mapować sterowania")
+        found = capture(payload.get("kind", "button"), timeout=float(payload.get("timeout", 10)))
+        if found is None:
+            raise RuntimeError("Nie wykryto naciśnięcia ani ruchu w ciągu 10 sekund")
+        return found
 
     def require_live(self, payload):
         if not self.active or self.active["attempt_id"] != payload.get("attempt_id"):

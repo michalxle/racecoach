@@ -74,6 +74,8 @@ def register_routes(app, db):
     register_station_screen(app, db)
     from .live_car import register_live_car
     register_live_car(app, db)
+    from .controls import register_controls
+    register_controls(app, db)
 
 
 def shared_session(scenario):
@@ -145,6 +147,9 @@ def apply_command_result(db, station_id, command_id, status, result, server_mana
         if row["kind"] == "set_weather":
             from .weather import record_command_result
             record_command_result(c, command_id, status, result)
+        if row["kind"] == "controls_import" and status == "succeeded":
+            from .controls import store_import
+            store_import(c, station_id, result)
         if row["kind"] in ("prepare_session", "start_session") and status in TERMINAL:
             attempt_id, run_id = payload["attempt_id"], payload["run_id"]
             if status != "succeeded":

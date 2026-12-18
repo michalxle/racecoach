@@ -83,6 +83,23 @@ Potem w panelu:
 6. **Rankingi** — najlepsze czasy na każdej kombinacji auta i toru, rekordy osobiste z wykresem postępu,
    wyścigi i osiągnięcia kursanta.
 
+## Sterowanie (kierownica, pedały, przyciski)
+
+Zakładka **Sterowanie** w panelu – dla instruktora i kursanta – zastępuje ustawianie sterowania w grze:
+osie (kierownica, gaz, hamulec, sprzęgło, ręczny), zakres i gamma pedałów, kąt obrotu, siła zwrotna (FFB)
+z efektami, przyciski (biegi, ABS/TC, balans, światła, kamery…) z kierownicy albo klawiatury i skrzynia H –
+te same ustawienia, co w Content Managerze.
+
+- **Profil stanowiska** (instruktor): sprzęt danego komputera. „Wczytaj z gry na stanowisku” importuje
+  obecne `controls.ini` jako punkt wyjścia. **Ustawienia kursanta** (kursant albo instruktor): np. siła FFB,
+  kąt kierownicy, zakres pedałów, przyciski – nakładane na profil stanowiska przy jego jeździe.
+- **Ustaw (porusz osią / naciśnij przycisk):** wybierz stanowisko, przy którym siedzi kursant, kliknij i w ciągu
+  10 s porusz osią albo naciśnij przycisk – agent odczyta urządzenie przez DirectInput (jak gra).
+  „Klawisz”: kliknij i naciśnij klawisz na komputerze, przy którym siedzisz.
+- Zmiany działają od następnego uruchomienia sesji: agent zapisuje sterowanie do `controls.ini` przed grą
+  i przywraca oryginał po jeździe. Urządzenia są rozpoznawane po identyfikatorze produktu, więc profil
+  pasuje do każdego stanowiska z takim samym sprzętem.
+
 ## Nakładki w grze i trener
 
 **Co pokazują** (układ jak w SimTrainer):

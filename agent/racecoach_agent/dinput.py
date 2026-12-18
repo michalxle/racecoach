@@ -1,0 +1,213 @@
+"""Odczyt kierownicy, pedałów i przycisków przez DirectInput 8 (to samo API, z którego korzysta Assetto Corsa).
+
+Numeracja jak w ``controls.ini`` (Content Manager): urządzenia w kolejności wyliczania DirectInput, osie
+0–7 = X, Y, Z, RX, RY, RZ, suwak 0, suwak 1, przyciski od 0, POV osobno. Identyfikator produktu (PGUID)
+i instancji (IGUID) jak w sekcji ``[CONTROLLERS]``. Bez zewnętrznych pakietów – sam ctypes.
+"""
+from __future__ import annotations
+
+import ctypes
+import os
+import uuid
+from ctypes import wintypes
+
+AXES = ("X", "Y", "Z", "RX", "RY", "RZ", "SUWAK 1", "SUWAK 2")
+AXIS_MAX = 65535
+
+
+class GUID(ctypes.Structure):
+    _fields_ = [("Data1", wintypes.DWORD), ("Data2", wintypes.WORD), ("Data3", wintypes.WORD), ("Data4", ctypes.c_ubyte * 8)]
+
+    @classmethod
+    def of(cls, text):
+        u = uuid.UUID(text)
+        g = cls()
+        g.Data1, g.Data2, g.Data3 = u.fields[0], u.fields[1], u.fields[2]
+        for i, b in enumerate(u.bytes[8:]):
+            g.Data4[i] = b
+        return g
+
+    def __str__(self):
+        tail = bytes(self.Data4)
+        return "{%08X-%04X-%04X-%s-%s}" % (self.Data1, self.Data2, self.Data3, tail[:2].hex().upper(), tail[2:].hex().upper())
+
+
+IID_IDirectInput8W = GUID.of("BF798031-483A-4DA2-AA99-5D64ED369700")
+AXIS_GUIDS = [GUID.of(g) for g in ("A36D02E0-C9F3-11CF-BFC7-444553540000", "A36D02E1-C9F3-11CF-BFC7-444553540000",
+                                    "A36D02E2-C9F3-11CF-BFC7-444553540000", "A36D02F4-C9F3-11CF-BFC7-444553540000",
+                                    "A36D02F5-C9F3-11CF-BFC7-444553540000", "A36D02E3-C9F3-11CF-BFC7-444553540000",
+                                    "A36D02E4-C9F3-11CF-BFC7-444553540000", "A36D02E4-C9F3-11CF-BFC7-444553540000")]
+GUID_POV = GUID.of("A36D02F2-C9F3-11CF-BFC7-444553540000")
+
+DIDFT_AXIS, DIDFT_BUTTON, DIDFT_POV = 0x3, 0xC, 0x10
+DIDFT_ANYINSTANCE, DIDFT_OPTIONAL = 0x00FFFF00, 0x80000000
+DIDOI_ASPECTPOSITION, DIDF_ABSAXIS = 0x100, 0x1
+DI8DEVCLASS_GAMECTRL, DIEDFL_ATTACHEDONLY = 4, 1
+BUTTONS, POVS = 128, 4
+
+
+class DIOBJECTDATAFORMAT(ctypes.Structure):
+    _fields_ = [("pguid", ctypes.POINTER(GUID)), ("dwOfs", wintypes.DWORD), ("dwType", wintypes.DWORD), ("dwFlags", wintypes.DWORD)]
+
+
+class DIDATAFORMAT(ctypes.Structure):
+    _fields_ = [("dwSize", wintypes.DWORD), ("dwObjSize", wintypes.DWORD), ("dwFlags", wintypes.DWORD),
+                ("dwDataSize", wintypes.DWORD), ("dwNumObjs", wintypes.DWORD), ("rgodf", ctypes.POINTER(DIOBJECTDATAFORMAT))]
+
+
+class STATE(ctypes.Structure):
+    _fields_ = [("axes", wintypes.LONG * 8), ("pov", wintypes.DWORD * POVS), ("buttons", ctypes.c_ubyte * BUTTONS)]
+
+
+class DIDEVICEINSTANCEW(ctypes.Structure):
+    _fields_ = [("dwSize", wintypes.DWORD), ("guidInstance", GUID), ("guidProduct", GUID), ("dwDevType", wintypes.DWORD),
+                ("tszInstanceName", wintypes.WCHAR * 260), ("tszProductName", wintypes.WCHAR * 260),
+                ("guidFFDriver", GUID), ("wUsagePage", wintypes.WORD), ("wUsage", wintypes.WORD)]
+
+
+def _format():
+    """Własny format danych (zamiast c_dfDIJoystick2 z dinput8.lib): 8 osi, 4 POV, 128 przycisków."""
+    objects = []
+    for i, guid in enumerate(AXIS_GUIDS):
+        objects.append(DIOBJECTDATAFORMAT(ctypes.pointer(guid), STATE.axes.offset + i * 4,
+                                          DIDFT_AXIS | DIDFT_ANYINSTANCE | DIDFT_OPTIONAL, DIDOI_ASPECTPOSITION))
+    for i in range(POVS):
+        objects.append(DIOBJECTDATAFORMAT(ctypes.pointer(GUID_POV), STATE.pov.offset + i * 4,
+                                          DIDFT_POV | DIDFT_ANYINSTANCE | DIDFT_OPTIONAL, 0))
+    for i in range(BUTTONS):
+        objects.append(DIOBJECTDATAFORMAT(None, STATE.buttons.offset + i,
+                                          DIDFT_BUTTON | DIDFT_ANYINSTANCE | DIDFT_OPTIONAL, 0))
+    array = (DIOBJECTDATAFORMAT * len(objects))(*objects)
+    fmt = DIDATAFORMAT(ctypes.sizeof(DIDATAFORMAT), ctypes.sizeof(DIOBJECTDATAFORMAT), DIDF_ABSAXIS,
+                       ctypes.sizeof(STATE), len(objects), array)
+    fmt._keep = array
+    return fmt
+
+
+def _method(obj, index, restype, *argtypes):
+    vtable = ctypes.cast(obj, ctypes.POINTER(ctypes.POINTER(ctypes.c_void_p))).contents
+    return ctypes.WINFUNCTYPE(restype, ctypes.c_void_p, *argtypes)(vtable[index])
+
+
+class Device:
+    def __init__(self, index, ptr, info):
+        self.index, self.ptr = index, ptr
+        self.name = info.tszProductName or info.tszInstanceName
+        self.product_guid = str(info.guidProduct)
+        self.instance_guid = str(info.guidInstance)
+        self.fmt = _format()
+        _method(ptr, 11, ctypes.HRESULT, ctypes.POINTER(DIDATAFORMAT))(ptr, ctypes.byref(self.fmt))   # SetDataFormat
+        self.acquired = False
+
+    def read(self):
+        """Stan urządzenia: osie 0..1 (bez zmiany kierunku), przyciski, POV (stopnie albo None)."""
+        state = STATE()
+        if not self.acquired:
+            self.acquired = _method(self.ptr, 7, ctypes.c_long)(self.ptr) >= 0   # Acquire
+        _method(self.ptr, 25, ctypes.c_long)(self.ptr)                             # Poll
+        result = _method(self.ptr, 9, ctypes.c_long, wintypes.DWORD, ctypes.c_void_p)(
+            self.ptr, ctypes.sizeof(STATE), ctypes.byref(state))                   # GetDeviceState
+        if result < 0:
+            self.acquired = False
+            return None
+        return {"axes": [round(max(0, min(AXIS_MAX, v)) / AXIS_MAX, 4) for v in state.axes],
+                "buttons": [i for i, b in enumerate(state.buttons) if b & 0x80],
+                "pov": [None if p & 0xFFFF == 0xFFFF else p // 100 for p in state.pov]}
+
+    def describe(self):
+        return {"index": self.index, "name": self.name, "product_guid": self.product_guid,
+                "instance_guid": self.instance_guid}
+
+    def close(self):
+        if self.ptr:
+            _method(self.ptr, 8, ctypes.c_long)(self.ptr)   # Unacquire
+            _method(self.ptr, 2, wintypes.ULONG)(self.ptr)  # Release
+            self.ptr = None
+
+
+class DirectInput:
+    """Lista kontrolerów gier w kolejności DirectInput (jak JOY w controls.ini) i ich odczyt."""
+
+    def __init__(self):
+        if os.name != "nt":
+            raise RuntimeError("DirectInput wymaga Windows")
+        self.dll = ctypes.WinDLL("dinput8")
+        self.di = ctypes.c_void_p()
+        kernel32 = ctypes.WinDLL("kernel32")
+        kernel32.GetModuleHandleW.restype = wintypes.HMODULE   # 64-bit uchwyt (domyślny int obcina)
+        hinst = kernel32.GetModuleHandleW(None)
+        create = self.dll.DirectInput8Create
+        create.argtypes = [wintypes.HINSTANCE, wintypes.DWORD, ctypes.POINTER(GUID), ctypes.POINTER(ctypes.c_void_p), ctypes.c_void_p]
+        if create(hinst, 0x0800, ctypes.byref(IID_IDirectInput8W), ctypes.byref(self.di), None) < 0:
+            raise OSError("DirectInput8Create nie powiódł się")
+        self.devices = []
+        self.refresh()
+
+    def refresh(self):
+        for device in self.devices:
+            device.close()
+        found = []
+
+        @ctypes.WINFUNCTYPE(wintypes.BOOL, ctypes.POINTER(DIDEVICEINSTANCEW), ctypes.c_void_p)
+        def collect(instance, _):
+            copy = DIDEVICEINSTANCEW()
+            ctypes.memmove(ctypes.byref(copy), instance, ctypes.sizeof(DIDEVICEINSTANCEW))
+            found.append(copy)
+            return True   # DIENUM_CONTINUE
+
+        _method(self.di, 4, ctypes.c_long, wintypes.DWORD, ctypes.c_void_p, ctypes.c_void_p, wintypes.DWORD)(
+            self.di, DI8DEVCLASS_GAMECTRL, ctypes.cast(collect, ctypes.c_void_p), None, DIEDFL_ATTACHEDONLY)  # EnumDevices
+        self.devices = []
+        for index, info in enumerate(found):
+            ptr = ctypes.c_void_p()
+            create = _method(self.di, 3, ctypes.c_long, ctypes.POINTER(GUID), ctypes.POINTER(ctypes.c_void_p), ctypes.c_void_p)
+            if create(self.di, ctypes.byref(info.guidInstance), ctypes.byref(ptr), None) >= 0:   # CreateDevice
+                self.devices.append(Device(index, ptr, info))
+        return [d.describe() for d in self.devices]
+
+    def snapshot(self):
+        return [{**d.describe(), "state": d.read()} for d in self.devices]
+
+    def close(self):
+        for device in self.devices:
+            device.close()
+        self.devices = []
+        if self.di:
+            _method(self.di, 2, wintypes.ULONG)(self.di)
+            self.di = None
+
+
+def capture(kind, timeout=10.0, poll=0.02, source=None, clock=None, sleep=None):
+    """Czeka na naciśnięcie przycisku (kind="button") albo wyraźny ruch osi (kind="axis").
+
+    Zwraca {"device": {name, product_guid}, "button": n} albo {"device", "axis": n, "from": v0, "to": v1}
+    (wartości 0..1; "to" > "from" = oś rośnie przy wciśnięciu), None po upływie czasu.
+    """
+    import time
+    clock, sleep = clock or time.monotonic, sleep or time.sleep
+    di = source or DirectInput()
+    try:
+        baseline = {d["instance_guid"]: d["state"] for d in di.snapshot() if d["state"]}
+        deadline = clock() + timeout
+        peak = {}
+        while clock() < deadline:
+            for d in di.snapshot():
+                state, before = d["state"], baseline.get(d["instance_guid"])
+                if not state or not before:
+                    continue
+                device = {"name": d["name"], "product_guid": d["product_guid"]}
+                if kind == "button":
+                    pressed = [b for b in state["buttons"] if b not in before["buttons"]]
+                    if pressed:
+                        return {"device": device, "button": pressed[0]}
+                else:
+                    for i, (v0, v1) in enumerate(zip(before["axes"], state["axes"])):
+                        if abs(v1 - v0) > 0.4:
+                            key = (d["instance_guid"], i)
+                            peak[key] = v1
+                            return {"device": device, "axis": i, "from": v0, "to": v1}
+            sleep(poll)
+        return None
+    finally:
+        if source is None:
+            di.close()

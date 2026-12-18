@@ -11,6 +11,7 @@ import {
   Target,
   Timer,
   Trophy,
+  Gamepad2,
   Users,
   X,
 } from "lucide-react";
@@ -26,6 +27,7 @@ export type Page =
   | "attempts"
   | "analysis"
   | "rankings"
+  | "controls"
   | "settings";
 
 export type Modal = {
@@ -78,6 +80,7 @@ export const navigation = [
   { id: "attempts", name: "Przejazdy", icon: Timer },
   { id: "analysis", name: "Analiza przejazdu", icon: Activity },
   { id: "rankings", name: "Rankingi", icon: Trophy },
+  { id: "controls", name: "Sterowanie", icon: Gamepad2 },
   { id: "settings", name: "Integracje i dziennik", icon: Settings },
 ] as const;
 

@@ -168,9 +168,13 @@ def begin_run(db, run_id, actor_id, server_manager=None):
         exercise = require_row(db, "exercises", run["exercise_id"])
         from .coaching import coach_payload
         for p in participants:
+            from .controls import effective
             enqueue(c, p["station_id"], "start_session", {"run_id": run_id, "attempt_id": p["id"],
                                                           "scenario": station_scenario(scenario, p["station_id"]),
-                                                          "coach": coach_payload(db, p, run, exercise)}, ttl=120)
+                                                          "coach": coach_payload(db, p, run, exercise),
+                                                          # Sterowanie z panelu (stanowisko + kursant) – agent zapisze je przed grą.
+                                                          "controls": effective(db, p["station_id"], p["trainee_id"])},
+                    ttl=120)
         c.execute("UPDATE runs SET status='starting' WHERE id=?", (run_id,))
         db.audit(actor_id, "run.start", run_id, conn=c)
 

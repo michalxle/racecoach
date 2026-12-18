@@ -111,6 +111,12 @@ CREATE TABLE IF NOT EXISTS car_events (
  detail TEXT NOT NULL DEFAULT '{}', created REAL NOT NULL
 );
 CREATE INDEX IF NOT EXISTS car_events_attempt ON car_events(attempt_id,created);
+CREATE TABLE IF NOT EXISTS station_controls (
+ station_id TEXT PRIMARY KEY REFERENCES stations(id), profile TEXT NOT NULL, source TEXT NOT NULL, updated REAL NOT NULL
+);
+CREATE TABLE IF NOT EXISTS trainee_controls (
+ trainee_id TEXT PRIMARY KEY REFERENCES trainees(user_id), overrides TEXT NOT NULL, updated REAL NOT NULL
+);
 CREATE TABLE IF NOT EXISTS exercise_references (
  exercise_id TEXT PRIMARY KEY REFERENCES exercises(id), attempt_id TEXT NOT NULL REFERENCES attempts(id),
  lap INTEGER NOT NULL, actor TEXT NOT NULL REFERENCES users(id), updated REAL NOT NULL

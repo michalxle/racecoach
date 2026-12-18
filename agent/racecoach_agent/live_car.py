@@ -118,9 +118,25 @@ class ControlsFile:
             temporary.replace(self.path)
         return keys
 
+    def write_profile(self, profile):
+        """Sterowanie z panelu (profil RaceCoach) zamiast controls.ini stanowiska; kopia i przywrócenie jak wyżej."""
+        from .controls_profile import export_ini
+        self.data_dir.mkdir(parents=True, exist_ok=True)
+        if self.path.exists() and not self.backup.exists():
+            shutil.copy2(self.path, self.backup)
+        elif not self.path.exists():
+            self.path.parent.mkdir(parents=True, exist_ok=True)
+            self.backup.write_text("", encoding="utf-8")   # pusta kopia = pliku nie było
+        temporary = self.path.with_suffix(".racecoach.tmp")
+        temporary.write_text(export_ini(profile), encoding="utf-8")
+        temporary.replace(self.path)
+
     def restore(self):
         if self.backup.exists():
-            shutil.copy2(self.backup, self.path)
+            if self.backup.stat().st_size == 0:
+                self.path.unlink(missing_ok=True)
+            else:
+                shutil.copy2(self.backup, self.path)
             self.backup.unlink()
 
 

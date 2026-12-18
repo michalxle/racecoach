@@ -3956,3 +3956,55 @@ label.toggle-archived input {
   border-color: #c8553d;
   color: #fff;
 }
+
+/* Sterowanie Assetto Corsa */
+.controls-head .controls-actions {
+  display: flex;
+  gap: 8px;
+  flex-wrap: wrap;
+  margin: 4px 0 10px;
+}
+.controls-devices {
+  margin: 8px 0 0;
+  padding-left: 18px;
+  font-size: 12px;
+}
+.controls-section h2 {
+  margin: 0 0 12px;
+  font-size: 16px;
+}
+.controls-axis {
+  border-top: 1px solid var(--border);
+  padding: 10px 0 2px;
+}
+.controls-row {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  flex-wrap: wrap;
+  margin-bottom: 8px;
+}
+.controls-row strong {
+  min-width: 150px;
+}
+.controls-own,
+.controls-own input {
+  color: #b35c2e;
+  border-color: #e6b293;
+}
+.controls-buttons {
+  display: flex;
+  gap: 4px;
+  justify-content: flex-end;
+}
+.controls-gears {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(170px, 1fr));
+  gap: 8px;
+}
+.controls-gears div {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 12px;
+}
