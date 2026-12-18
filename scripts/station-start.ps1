@@ -17,7 +17,7 @@
 param(
     [string]$GameDir = "",
     [string]$Documents = "",
-    [ValidateSet("", "off", "openffboard", "ffbeast")][string]$Hardware = "",
+    [ValidateSet("", "off", "auto", "openffboard", "ffbeast")][string]$Hardware = "",
     [string]$DDControl = "",
     [ValidateRange(-1, 100)][int]$MaxStrength = -1,
     [switch]$NoOverlayWindow,
@@ -77,8 +77,17 @@ $GameDir = Resolve-GameDir $GameDir $config
 $Documents = Resolve-Documents $Documents $config
 Set-ConfigValue $config "gameDir" $GameDir
 Set-ConfigValue $config "documents" $Documents
-if ($Hardware) { Set-ConfigValue $config "hardware" $Hardware }
 if ($DDControl) { Set-ConfigValue $config "ddcontrol" $DDControl }
+elseif (-not ($config.PSObject.Properties["ddcontrol"] -and $config.ddcontrol)) {
+    # Ustawienia bazy DD w panelu: projekt wheel-control obok folderu racecoach albo w C:\sim_soft.
+    $found = @((Join-Path $Root "..\wheel-control"), "C:\sim_soft\wheel-control") |
+        Where-Object { Test-Path (Join-Path $_ "ddcontrol\core.py") } | Select-Object -First 1
+    if ($found) { Set-ConfigValue $config "ddcontrol" (Resolve-Path $found).Path }
+}
+if ($Hardware) { Set-ConfigValue $config "hardware" $Hardware }
+elseif ($config.PSObject.Properties["ddcontrol"] -and $config.ddcontrol -and -not ($config.PSObject.Properties["hardware"] -and $config.hardware)) {
+    Set-ConfigValue $config "hardware" "auto"
+}
 if ($MaxStrength -ge 0) { Set-ConfigValue $config "maxStrength" $MaxStrength }
 Save-LocalConfig $config
 Write-Ok "Gra:       $GameDir"
@@ -99,6 +108,7 @@ if ($config.PSObject.Properties["hardware"] -and $config.hardware -and $config.h
     if (-not ($config.PSObject.Properties["ddcontrol"] -and $config.ddcontrol)) { Stop-WithError "Baza DD wymaga -DDControl ze ścieżką do wheel-control." }
     $strength = 25
     if ($config.PSObject.Properties["maxStrength"]) { $strength = [int]$config.maxStrength }
+    Write-Ok "Baza DD:   $($config.hardware), limit mocy $strength% (zmiana: -MaxStrength). Zamknij program DD Control."
     $agentArgs += @("--hardware", $config.hardware, "--ddcontrol", $config.ddcontrol, "--max-strength", "$strength")
 }
 

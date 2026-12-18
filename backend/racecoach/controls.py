@@ -21,9 +21,20 @@ from .models import Model
 MAX_SECTIONS, MAX_KEYS = 120, 60
 
 
+class WheelSettings(Model):
+    firmware: str = Field(pattern="^[a-z0-9_-]{1,40}$")
+    values: dict[str, int] = Field(default_factory=dict, max_length=80)
+
+
+class WheelApply(Model):
+    values: dict[str, int] = Field(min_length=1, max_length=80)
+
+
 class ControlsProfile(Model):
     devices: list[dict] = Field(default_factory=list, max_length=16)
     sections: dict[str, dict[str, str]] = Field(default_factory=dict)
+    # Ustawienia bazy kierownicy (jak w DD Control): surowe wartości firmware; agent sprawdza zakresy i uprawnienia.
+    wheel: WheelSettings | None = None
 
 
 class CaptureIn(Model):
@@ -44,7 +55,10 @@ def clean(profile: ControlsProfile):
         if not key or key == "CONTROLLERS":
             continue
         sections[key] = {k.strip().upper()[:40]: str(v).strip()[:120] for k, v in values.items() if k.strip()}
-    return {"devices": devices, "sections": sections}
+    result = {"devices": devices, "sections": sections}
+    if profile.wheel and profile.wheel.values:
+        result["wheel"] = profile.wheel.model_dump()
+    return result
 
 
 def merge(base, overrides):
@@ -73,13 +87,22 @@ def effective(db, station_id, trainee_id):
     base, extra = station_profile(db, station_id), trainee_overrides(db, trainee_id)
     if not base and not extra:
         return None
-    return merge(base, extra)
+    result = merge(base, extra)
+    # Bez profilu stanowiska agent nakłada ustawienia kursanta na obecne controls.ini stanowiska.
+    result["partial"] = not (base or {}).get("sections")
+    result["wheel"] = (base or {}).get("wheel")
+    result["wheel_trainee"] = (extra or {}).get("wheel")   # osobno: agent ogranicza, co może zmienić kursant
+    return result
 
 
 def store_import(c, station_id, result):
     """Wynik polecenia controls_import (w transakcji zapisu wyniku polecenia)."""
     profile = result.get("profile")
     if isinstance(profile, dict):
+        row = c.execute("SELECT profile FROM station_controls WHERE station_id=?", (station_id,)).fetchone()
+        wheel = json.loads(row["profile"]).get("wheel") if row else None
+        if wheel:
+            profile = {**profile, "wheel": wheel}   # import z gry nie kasuje ustawień bazy
         c.execute("INSERT OR REPLACE INTO station_controls VALUES (?,?,?,?)",
                   (station_id, dump(profile), "import", time.time()))
 
@@ -163,6 +186,16 @@ def register_controls(app, db):
         if busy:
             raise HTTPException(409, "Na stanowisku trwa sesja – mapowanie po jej zakończeniu")
         return command(station_id, "controls_capture", {"kind": body.kind, "timeout": 10}, current, ttl=40)
+
+    @app.post("/api/stations/{station_id}/controls/wheel", status_code=202)
+    def wheel(station_id: str, current=Depends(user)):
+        return command(station_id, "controls_wheel", {"role": current["role"]}, current)
+
+    @app.post("/api/stations/{station_id}/controls/wheel/apply", status_code=202)
+    def wheel_apply(station_id: str, body: WheelApply, current=Depends(user)):
+        if db.one("SELECT id FROM attempts WHERE station_id=? AND status IN ('preparing','ready','running','stopping')", (station_id,)):
+            raise HTTPException(409, "Na stanowisku trwa sesja – ustawienia bazy po jej zakończeniu")
+        return command(station_id, "controls_wheel_apply", {"role": current["role"], "values": body.values}, current)
 
     @app.get("/api/commands/{command_id}")
     def command_state(command_id: str, current=Depends(user)):

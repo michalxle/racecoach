@@ -279,6 +279,11 @@ export function Stations({
                     !!s.attempt ||
                     !s.state.capabilities?.includes("hardware.profile")
                   }
+                  title={
+                    s.state.capabilities?.includes("hardware.profile")
+                      ? "Kąt obrotu i siła bazy"
+                      : "Agent nie ma połączenia z bazą DD – ustawienia i wskazówki w zakładce Sterowanie"
+                  }
                   onClick={() => onModal({ kind: "profile", id: s.id })}
                 >
                   <SlidersHorizontal size={14} />

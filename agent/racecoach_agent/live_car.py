@@ -120,7 +120,11 @@ class ControlsFile:
 
     def write_profile(self, profile):
         """Sterowanie z panelu (profil RaceCoach) zamiast controls.ini stanowiska; kopia i przywrócenie jak wyżej."""
-        from .controls_profile import export_ini
+        from .controls_profile import export_ini, import_profile, merge
+        if profile.get("partial") and self.path.exists():
+            # Stanowisko bez zapisanego profilu: ustawienia kursanta nakładamy na obecne sterowanie gry,
+            # inaczej z pliku zniknęłaby reszta mapowania.
+            profile = merge(import_profile(self.path.read_text(encoding="utf-8-sig", errors="replace")), profile)
         self.data_dir.mkdir(parents=True, exist_ok=True)
         if self.path.exists() and not self.backup.exists():
             shutil.copy2(self.path, self.backup)

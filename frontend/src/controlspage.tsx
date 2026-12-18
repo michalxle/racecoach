@@ -4,11 +4,13 @@ import { useEffect, useMemo, useState } from "react";
 import { Download, Gamepad2, Keyboard, RefreshCw, Save, X } from "lucide-react";
 import { api, post } from "./api";
 import type { Data } from "./types";
+import { WheelBase } from "./wheelbase";
+import type { Wheel } from "./wheelbase";
 import { Button, Empty, PageIntro } from "./ui";
 
 type Sections = Record<string, Record<string, string>>;
 type Device = { name: string; product_guid: string };
-type Profile = { devices: Device[]; sections: Sections };
+type Profile = { devices: Device[]; sections: Sections; wheel?: Wheel };
 type StationItem = {
   id: string;
   name: string;
@@ -394,7 +396,7 @@ export function ControlsPage({
         device && !p.devices.some((d) => d.product_guid === device.product_guid)
           ? [...p.devices, device]
           : p.devices;
-      return { devices, sections };
+      return { ...p, devices, sections };
     });
     setDirty(true);
   }
@@ -430,8 +432,9 @@ export function ControlsPage({
       const result = (await runCommand(
         `/stations/${encodeURIComponent(stationId)}/controls/import`,
       )) as { profile: Profile };
-      setBase(result.profile);
-      setOwn(result.profile);
+      // Import z gry nie dotyczy bazy kierownicy – jej ustawienia zostają.
+      setBase((p) => ({ ...result.profile, wheel: p?.wheel }));
+      setOwn((p) => ({ ...result.profile, wheel: p.wheel }));
       setDirty(false);
       notify("Wczytano sterowanie z controls.ini stanowiska.");
     } catch (e) {
@@ -689,8 +692,23 @@ export function ControlsPage({
             })}
           </section>
 
+          <WheelBase
+            stationId={stationId}
+            online={!!stations.find((s) => s.id === stationId)?.online}
+            base={base?.wheel}
+            own={own.wheel}
+            mode={mode}
+            canEdit={canEdit}
+            run={runCommand}
+            notify={notify}
+            onChange={(wheel) => {
+              setOwn((p) => ({ ...p, wheel }));
+              setDirty(true);
+            }}
+          />
+
           <section className="panel controls-section">
-            <h2>Siła zwrotna (FFB)</h2>
+            <h2>Siła zwrotna w grze (FFB)</h2>
             <div className="form-grid">{FFB_FIELDS.map(numberField)}</div>
             <label className="check-row">
               <input

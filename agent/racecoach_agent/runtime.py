@@ -316,11 +316,15 @@ class Agent:
                     corners = [c.n for c in self.coach.coach.corners] or range(1, 9)
                     self.speaker.prepare(voice.session_phrases(corners))
                 self.driver_name = info.get("trainee") or "Kursant RaceCoach"
-                self.launcher.controls_profile = payload.get("controls")
+                controls = payload.get("controls") or {}
+                self.launcher.controls_profile = controls
+                wheel_note = self.begin_wheel(controls, profile)
                 actual = self.launcher.start(payload["scenario"], self.driver_name)
                 actual["hardware"] = self.hardware.snapshot()
                 self.live_car = self.make_live_car(payload["scenario"])
                 actual["live_assists"] = self.live_car.assists.state()["available"]
+                if wheel_note:
+                    actual["wheel_settings"] = wheel_note
                 with self.lock:
                     self.active = {"attempt_id": payload["attempt_id"], "config": actual, "scenario": payload["scenario"]}
                     self.store.set("active", self.active)
@@ -400,7 +404,7 @@ class Agent:
                     self.coach.set_message("Wezwanie do boksu odwołane – jedź dalej")
                     self.speaker.say("Wezwanie do boksu odwołane. Jedź dalej.", ttl=10, key="pit", always=True)
                 result = {"cancelled": cancelled}
-            elif kind in ("controls_import", "controls_devices", "controls_capture"):
+            elif kind in ("controls_import", "controls_devices", "controls_capture", "controls_wheel", "controls_wheel_apply"):
                 result = self.controls_command(kind, payload)
             elif kind == "hardware_profile":
                 if self.active or self.game != "idle" or game_running():
@@ -414,6 +418,7 @@ class Agent:
             log.exception("Nie wykonano %s", kind)
             self.error = str(exc)
             if kind == "start_session":
+                self.end_wheel()
                 self.coach = None
                 self.live_car = None
                 try:
@@ -499,6 +504,23 @@ class Agent:
         finally:
             self.restarting = False
 
+    def begin_wheel(self, controls, scenario_profile):
+        """Ustawienia bazy DD na czas jazdy; brak bazy nie blokuje sesji."""
+        if not (controls.get("wheel") or controls.get("wheel_trainee")):
+            return None
+        try:
+            return self.hardware.begin_session(controls.get("wheel"), controls.get("wheel_trainee"), scenario_profile)
+        except Exception as exc:
+            log.warning("Ustawienia bazy kierownicy nie zostały zastosowane: %s", exc)
+            return {"error": str(exc)}
+
+    def end_wheel(self):
+        if hasattr(self.hardware, "end_session"):
+            try:
+                self.hardware.end_session()
+            except Exception:
+                log.exception("Nie udało się przywrócić ustawień bazy kierownicy")
+
     def controls_command(self, kind, payload):
         """Sterowanie z panelu: import controls.ini, lista urządzeń, przechwycenie przycisku albo osi."""
         if kind == "controls_import":
@@ -510,6 +532,12 @@ class Agent:
             if not source.exists():
                 raise RuntimeError("Na stanowisku nie ma cfg/controls.ini – uruchom raz grę i ustaw sterowanie")
             return {"profile": import_profile(source.read_text(encoding="utf-8-sig", errors="replace"))}
+        if kind == "controls_wheel":
+            return self.hardware.wheel_schema(payload.get("role", "trainee"))
+        if kind == "controls_wheel_apply":
+            if self.active or self.game != "idle" or game_running():
+                raise RuntimeError("Ustawienia bazy można zmieniać tylko poza jazdą")
+            return self.hardware.apply_wheel(payload.get("values") or {}, payload.get("role", "trainee"))
         from .dinput import DirectInput, capture
         if kind == "controls_devices":
             di = DirectInput()
@@ -706,6 +734,7 @@ class Agent:
     def finish(self, status, note):
         with self.lock:
             self.queue_laps()  # okrążenia przed zakończeniem próby, w tej samej kolejce
+            self.end_wheel()
             live, self.live_car = self.live_car, None
             if live is not None:
                 live.assists.release()

@@ -11,6 +11,8 @@ from pathlib import Path
 class Hardware:
     def __init__(self, driver="off", ddcontrol=None, max_strength=25):
         self.link = None
+        self.links = []           # "auto": oba sterowniki szukają swojej bazy, używany jest ten połączony
+        self.session_previous = {}   # wartości bazy sprzed jazdy – do przywrócenia po niej
         self.settings = {}
         self.info = None
         self.error = None
@@ -22,22 +24,28 @@ class Hardware:
             if not ddcontrol or not (Path(ddcontrol) / "ddcontrol/core.py").is_file():
                 raise RuntimeError("Podaj --ddcontrol ze ścieżką do istniejącego wheel-control")
             sys.path.insert(0, str(Path(ddcontrol).resolve()))
-            if driver == "openffboard":
-                from ddcontrol.openffboard.driver import OpenFFBoardLink
-                self.link = OpenFFBoardLink()
-            elif driver == "ffbeast":
-                from ddcontrol.ffbeast.driver import FFBeastLink
-                self.link = FFBeastLink()
-            else:
+            if driver not in ("openffboard", "ffbeast", "auto"):
                 raise ValueError("Nieznany sterownik sprzętu")
+            if driver in ("openffboard", "auto"):
+                from ddcontrol.openffboard.driver import OpenFFBoardLink
+                self.links.append(OpenFFBoardLink())
+            if driver in ("ffbeast", "auto"):
+                from ddcontrol.ffbeast.driver import FFBeastLink
+                self.links.append(FFBeastLink())
+            self.link = self.links[0]
             from ddcontrol.gamepads import JoystickReader
             self.reader = JoystickReader()
-            self.link.start()
+            for link in self.links:
+                link.start()
 
     def drain(self):
         if not self.link:
             return
         with self.lock:
+            if not self.link.connected:
+                other = next((link for link in self.links if link.connected), None)
+                if other is not None:
+                    self.link, self.settings, self.info = other, {}, None
             while True:
                 try:
                     event = self.link.events.get_nowait()
@@ -103,6 +111,98 @@ class Hardware:
             time.sleep(.05)
         raise RuntimeError("Baza nie potwierdziła profilu odczytem zwrotnym; sprawdź rzeczywiste ustawienia")
 
+    # ------------------------------------------------------------------ ustawienia bazy z panelu (jak DD Control)
+    # Udostępniana jest tylko strona „ffb” z DD Control. Ustawienia silnika, enkodera, zasilania i kalibracja
+    # (strona „base” i akcje) zostają w DD Control: zła wartość może uszkodzić sprzęt albo szarpnąć kierownicą.
+    INSTRUCTOR_ONLY = {"dxConstantDirection"}   # odwrócenie sił z gry
+
+    def _connected_spec(self):
+        self.drain()
+        if not self.link or not self.link.connected:
+            raise RuntimeError("Baza DD nie jest podłączona")
+        return self.link.spec
+
+    def _allowed(self, spec, role):
+        keys = {f.key for s in spec.sections if s.page == "ffb" for f in s.fields if f.kind != "readonly"}
+        if role != "instructor":
+            # Kursant: to, co DD Control zapisuje w profilu użytkownika, oraz moc (z lokalnym limitem).
+            keys &= (set(spec.profile_keys) | {spec.strength_key, spec.range_key}) - self.INSTRUCTOR_ONLY
+        return keys
+
+    def _limit(self, spec, key, value):
+        field = spec.fields()[key]
+        value = field.clamp(value)
+        if key == spec.strength_key:
+            top = field.minimum + int(self.max_strength / 100 * (field.maximum - field.minimum))
+            value = min(value, top)
+        return value
+
+    def wheel_schema(self, role="instructor"):
+        """Opis i bieżące wartości ustawień bazy dla panelu."""
+        spec = self._connected_spec()
+        allowed = self._allowed(spec, role)
+        sections = []
+        for section in spec.sections:
+            fields = []
+            for f in section.fields:
+                if section.page != "ffb" or f.key not in allowed:
+                    continue
+                item = f.to_qml()
+                if f.key == spec.strength_key:
+                    item["max"] = item["sliderMax"] = self._limit(spec, f.key, f.maximum)
+                fields.append(item)
+            if fields:
+                sections.append({"title": section.title, "subtitle": section.subtitle, "fields": fields})
+        with self.lock:
+            values = {k: self.settings[k] for k in allowed if k in self.settings}
+        return {"firmware": spec.id, "name": spec.name, "strength_key": spec.strength_key, "range_key": spec.range_key,
+                "max_strength": self.max_strength, "sections": sections, "values": values}
+
+    def apply_wheel(self, values, role="instructor", timeout=8):
+        """Zapisuje ustawienia bazy i czeka na odczyt zwrotny; zwraca wartości potwierdzone przez bazę."""
+        spec = self._connected_spec()
+        allowed = self._allowed(spec, role)
+        wanted = {k: self._limit(spec, k, v) for k, v in values.items() if k in allowed}
+        if not wanted:
+            raise RuntimeError("Brak ustawień bazy, które można zmienić")
+        for key, value in wanted.items():
+            self.link.set_setting(key, value)
+        deadline = time.monotonic() + timeout
+        while time.monotonic() < deadline:
+            self.drain()
+            with self.lock:
+                if all(self.settings.get(k) == v for k, v in wanted.items()):
+                    return {"values": wanted}
+            time.sleep(.05)
+        with self.lock:
+            wrong = [spec.fields()[k].label for k, v in wanted.items() if self.settings.get(k) != v]
+        raise RuntimeError("Baza nie potwierdziła ustawień: " + ", ".join(wrong))
+
+    def begin_session(self, station, trainee, scenario_profile=None):
+        """Ustawienia bazy na czas jazdy: stanowisko, na nie kursant; kąt i siła ze scenariusza mają pierwszeństwo."""
+        spec = self._connected_spec()
+        values = {}
+        for source, role in ((station, "instructor"), (trainee, "trainee")):
+            if source and source.get("firmware") == spec.id:
+                allowed = self._allowed(spec, role)
+                values.update({k: v for k, v in (source.get("values") or {}).items() if k in allowed})
+        if scenario_profile:
+            values.pop(spec.strength_key, None)
+            values.pop(spec.range_key, None)
+        if not values:
+            return None
+        with self.lock:
+            self.session_previous = {k: self.settings[k] for k in values if k in self.settings}
+        return self.apply_wheel(values)
+
+    def end_session(self):
+        """Wartości sprzed jazdy wracają, żeby ustawienia kursanta nie przeszły na następną osobę."""
+        previous, self.session_previous = self.session_previous, {}
+        if previous and self.link and self.link.connected:
+            for key, value in previous.items():
+                self.link.set_setting(key, value)
+
     def close(self):
-        if self.link:
-            self.link.stop()
+        self.end_session()
+        for link in self.links:
+            link.stop()

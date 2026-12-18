@@ -157,7 +157,7 @@ class Launcher:
                 self.weather_active = True
             # Asysty i tempo zużycia także w sesji grupowej: serwer tylko pozwala/zabrania, włącza je klient.
             self.assists.apply(scenario.get("car_settings"))
-            if self.controls_profile:
+            if self.controls_profile and self.controls_profile.get("sections"):
                 self.controls.write_profile(self.controls_profile)
             # Brak klawiszy ABS/TC nie blokuje jazdy – tylko sterowania asystami z panelu.
             try:

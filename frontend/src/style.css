@@ -3958,7 +3958,7 @@ label.toggle-archived input {
 }
 
 /* Sterowanie Assetto Corsa */
-.controls-head .controls-actions {
+.controls-actions {
   display: flex;
   gap: 8px;
   flex-wrap: wrap;
@@ -4007,4 +4007,15 @@ label.toggle-archived input {
   align-items: center;
   gap: 8px;
   font-size: 12px;
+}
+
+.controls-head,
+.controls-section {
+  padding: 18px 20px;
+  margin-bottom: 16px;
+}
+.wheel-label {
+  display: flex;
+  justify-content: space-between;
+  gap: 8px;
 }

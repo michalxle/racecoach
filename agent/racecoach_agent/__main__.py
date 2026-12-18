@@ -18,7 +18,7 @@ def main():
     parser.add_argument("--game-dir", required=True)
     parser.add_argument("--documents", default=str(Path.home() / "Documents/Assetto Corsa"))
     parser.add_argument("--data", default=str(Path(os.getenv("LOCALAPPDATA", Path.home())) / "RaceCoachAgent"))
-    parser.add_argument("--hardware", choices=["off", "openffboard", "ffbeast"], default="off")
+    parser.add_argument("--hardware", choices=["off", "auto", "openffboard", "ffbeast"], default="off")
     parser.add_argument("--ddcontrol")
     parser.add_argument("--max-strength", type=int, default=25)
     parser.add_argument("--restore-config", action="store_true")

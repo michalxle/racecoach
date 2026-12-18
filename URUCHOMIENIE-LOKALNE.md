@@ -96,6 +96,12 @@ te same ustawienia, co w Content Managerze.
 - **Ustaw (porusz osią / naciśnij przycisk):** wybierz stanowisko, przy którym siedzi kursant, kliknij i w ciągu
   10 s porusz osią albo naciśnij przycisk – agent odczyta urządzenie przez DirectInput (jak gra).
   „Klawisz”: kliknij i naciśnij klawisz na komputerze, przy którym siedzisz.
+- **Baza kierownicy (jak w DD Control):** moc, kąt obrotu, efekty z gry i bazy, blokada i filtry, dla OpenFFBoard
+  i FFBeast. „Odczytaj ustawienia bazy” pobiera je ze stanowiska, „Zastosuj teraz” zmienia bazę od razu (poza
+  jazdą), „Zapisz” zapamiętuje na kolejne jazdy; po jeździe wracają wartości sprzed niej. Kursant zmienia
+  ustawienia z profilu użytkownika DD Control, instruktor także filtry. Moc nie przekroczy limitu stanowiska
+  (`-MaxStrength`, domyślnie 25%). Ustawienia silnika, enkodera, zasilania i kalibracja zostają w DD Control.
+  Wymaga projektu `wheel-control`: skrypt stanowiska wykrywa go obok folderu `racecoach` albo w `C:\sim_soft`.
 - Zmiany działają od następnego uruchomienia sesji: agent zapisuje sterowanie do `controls.ini` przed grą
   i przywraca oryginał po jeździe. Urządzenia są rozpoznawane po identyfikatorze produktu, więc profil
   pasuje do każdego stanowiska z takim samym sprzętem.
