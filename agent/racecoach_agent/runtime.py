@@ -60,7 +60,7 @@ def monotonic_samples(samples):
 
 class Agent:
     def __init__(self, server, token, store, launcher, hardware, overlay_port=31399, overlay_window=True, kiosk=False,
-                 voice="zofia", data_dir=None, open_screen=False, connection_store=None):
+                 voice="zofia", data_dir=None, open_screen=False, connection_store=None, duck=0.25):
         # Bez adresu i tokenu agent czeka na dane z formularza http://127.0.0.1:31399/stanowisko.
         self.connection_store = connection_store
         self.client = self.screen_client = None
@@ -93,7 +93,7 @@ class Agent:
         self.overlay_port, self.overlay_window, self.kiosk = overlay_port, overlay_window, kiosk
         self.overlay_proc = None
         self.clock_offset = 0.0  # czas centrali − czas stanowiska (z sygnału życia)
-        self.speaker = Speaker(data_dir, voice)
+        self.speaker = Speaker(data_dir, voice, duck=duck)
         self.open_screen = open_screen
         self.spoken_lap = None
         if server and token:

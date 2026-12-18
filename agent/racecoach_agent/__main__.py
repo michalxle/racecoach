@@ -28,6 +28,8 @@ def main():
     parser.add_argument("--voice", choices=["zofia", "marek", "system"], default="zofia",
                         help="głos komunikatów: neuronowy Zofia/Marek (internet, pakiet edge-tts) albo syntezator Windows")
     parser.add_argument("--screen", action="store_true", help="po starcie otwórz ekran stanowiska w przeglądarce")
+    parser.add_argument("--duck", type=int, default=25,
+                        help="głośność gry w %% na czas komunikatu głosowego (100 = bez ściszania)")
     parser.add_argument("--keep-video", action="store_true",
                         help="nie zmieniaj trybu wyświetlania gry (domyślnie: okno bez ramki na cały ekran)")
     args = parser.parse_args()
@@ -65,7 +67,8 @@ def main():
     store = AgentStore(Path(args.data) / "agent.sqlite3")
     agent = Agent(server, token, store, launcher, hardware, overlay_port=args.overlay_port,
                   overlay_window=not args.no_overlay_window, kiosk=args.kiosk, voice=args.voice, data_dir=args.data,
-                  open_screen=args.screen, connection_store=None if args.server else connection)
+                  open_screen=args.screen, connection_store=None if args.server else connection,
+                  duck=max(0, min(100, args.duck)) / 100)
     try:
         agent.run()
     except KeyboardInterrupt:

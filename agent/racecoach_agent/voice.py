@@ -262,8 +262,13 @@ def cache_name(voice, text):
 
 
 class Speaker:
-    def __init__(self, data_dir=None, voice="zofia", runner=None):
+    def __init__(self, data_dir=None, voice="zofia", runner=None, duck=0.25):
         self.queue = queue.Queue(maxsize=5)
+        # Ściszanie gry na czas komunikatu (duck = poziom głośności gry, 1 = bez ściszania).
+        self.ducker = None
+        if runner is None and os.name == "nt" and duck < 1:
+            from .ducking import Ducker
+            self.ducker = Ducker(data_dir, duck)
         self.enabled = False
         self.voice = voice if voice in VOICES or voice == "system" else "zofia"
         self.cache = Path(data_dir) / "voice-cache" if data_dir else None
@@ -353,10 +358,17 @@ class Speaker:
             if not self.current(item):
                 log.debug("Komunikat nieaktualny – pomijam: %s", item[0])
                 continue
+            if self.ducker is not None:
+                self.ducker.duck()        # gra ciszej, żeby komunikat przebił się przez silnik
             try:
                 self.runner(item[0])
             except Exception as exc:  # brak syntezatora nie może przerwać sesji
                 log.warning("Komunikat głosowy niedostępny: %s", exc)
+            finally:
+                if self.ducker is not None and self.queue.empty():
+                    time.sleep(.3)            # kolejny komunikat tuż po – bez podgłaśniania pomiędzy
+                    if self.queue.empty():
+                        self.ducker.restore()
 
     def prepare(self, phrases):
         """Nagrywa frazy głosem neuronowym z wyprzedzeniem (w tle, bez blokowania jazdy)."""

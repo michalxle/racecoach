@@ -127,6 +127,9 @@ Wskazówki głosowe po okrążeniu” (domyślnie włączona). Głos neuronowy M
 dla męskiego) wymaga internetu i pakietu `edge-tts` (instalowany przez `START-Stanowisko.bat`); nagrane
 frazy są zapamiętywane. Bez internetu agent czyta polskim głosem Windows (`--voice system` wymusza go).
 Gdy nie ma ani jednego, ani drugiego, karta stanowiska w panelu pokazuje ostrzeżenie „Głos: …”.
+Na czas komunikatu agent **ścisza samą grę** (proces `acs.exe` w mikserze Windows) do 25% i płynnie
+przywraca głośność po komunikacie – głos przebija się przez silnik, a inne programy się nie zmieniają.
+Inny poziom: `START-Stanowisko.bat -Duck 40`; bez ściszania: `-Duck 100`.
 
 **Ekran kierowcy (kiosk):** `http://127.0.0.1:31399/kiosk` na monitorze stanowiska — kursant, scenariusz,
 cel, duży czas okrążenia, delta, wskazówki i wiadomości. `START-Stanowisko.bat -Kiosk` otwiera go
@@ -178,6 +181,7 @@ Parametry dopisuje się po nazwie pliku w PowerShell/cmd, np. `.\START-Admin.bat
 | `-Hardware openffboard` / `ffbeast` `-DDControl "C:\sim_soft\wheel-control"` `-MaxStrength 25` | Zdalne profile bazy DD przez projekt `wheel-control` (zapamiętywane). Zamknij wtedy GUI DD Control/Configurator. Bez tego gra używa kierownicy normalnie. |
 | `-NoOverlayWindow` | Bez okna nakładek nad grą (i bez instalacji PySide6); zostają aplikacje RaceCoach w grze. |
 | `-Kiosk` | Przy starcie sesji otwiera ekran kierowcy w Edge na pełnym ekranie. |
+| `-Duck 25` | Głośność gry w % na czas komunikatu głosowego (domyślnie 25; `100` = bez ściszania). |
 | `-KeepVideo` | Nie zmieniaj trybu wyświetlania gry (domyślnie agent uruchamia AC w oknie bez ramki na cały ekran). |
 | `-Reinstall` | Ponowna instalacja zależności agenta. |
 | `-NoBrowser` | Bez otwierania ekranu stanowiska. |
