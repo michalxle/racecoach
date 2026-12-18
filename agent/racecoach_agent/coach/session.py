@@ -110,7 +110,11 @@ class LiveSession:
     def _on_lap(self, lap, snap, started=None):
         trace = build_trace(self.recorder.take_finished(), lap.time_ms)
         analysis = self.coach.analyse(trace, lap.valid) if trace is not None else None
-        if trace is None and lap.valid and not lap.outlap:
+        if lap.outlap:
+            # Wyjazd z boksu: wolne z założenia – bez porównania z wzorcem i bez „wyjazdu poza tor”.
+            analysis = {"summary": "Okrążenie wyjazdowe z boksu – bez porównania z wzorcem.", "lines": [],
+                        "delta_ms": None, "vs": self.coach.label if self.coach.ref else ""}
+        elif trace is None and lap.valid:
             # Za mało danych: bez pozornie dokładnych zaleceń i bez zmiany wzorca (audyt A11).
             analysis = {"summary": "Za mało danych z tego okrążenia, żeby porównać je z wzorcem.", "lines": [],
                         "delta_ms": None, "vs": self.coach.label if self.coach.ref else "", "insufficient": True}
@@ -133,7 +137,9 @@ class LiveSession:
         with self.lock:
             self.last_ms, self.last_valid = lap.time_ms, lap.valid
             if analysis:
-                self.tips = {"lap_no": lap.lap_no, **analysis}
+                # Flagi okrążenia dla komunikatu głosowego (voice.lap_phrase).
+                self.tips = {"lap_no": lap.lap_no, **analysis, "valid": lap.valid, "outlap": lap.outlap,
+                             "reason": lap.reason, "time_ms": lap.time_ms}
             self.events.append(event)
             if event["race_lap"] if self.grid_start else not lap.outlap:
                 self.race_count += 1

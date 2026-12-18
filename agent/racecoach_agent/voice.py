@@ -1,12 +1,22 @@
 """Komunikaty głosowe trenera na stanowisku.
 
-Krótkie polecenia po okrążeniu („Zakręt 3 – hamuj później”) i wiadomości instruktora, czytane
-w osobnym wątku, żeby gra i nagrywanie nie czekały na mowę.
+Krótkie, życzliwe podpowiedzi po okrążeniu („W trzecim zakręcie możesz hamować trochę później.”),
+pochwały, odliczanie startu i wiadomości instruktora – czytane w osobnym wątku, żeby gra
+i nagrywanie nie czekały na mowę.
+
+Zasady komunikatów:
+- mówimy jak trener obok kierowcy: krótko, konkretnie, życzliwie i w formie neutralnej płciowo
+  („możesz”, „spróbuj”), bez liczb, które trudno przyswoić w trakcie jazdy,
+- jedna myśl na okrążenie; komunikat, który się zestarzał (np. czekał na sieć), jest pomijany,
+  a nowsza wskazówka zastępuje starszą, jeszcze nieprzeczytaną,
+- liczebniki i czasy po polsku: „w trzecim zakręcie”, „o dwie dziesiąte sekundy”, „za 3 sekundy”.
 
 Głos (od najlepszego):
 1. neuronowy głos Microsoft (Zofia albo Marek) przez pakiet ``edge-tts`` – naturalny, wymaga
-   internetu; nagrane frazy trafiają do pamięci podręcznej i przy powtórce nie potrzebują sieci,
-2. syntezator Windows (SAPI) z najlepszym zainstalowanym polskim głosem – działa bez internetu.
+   internetu; frazy trafiają do pamięci podręcznej (na starcie sesji typowe frazy są nagrywane
+   z wyprzedzeniem), więc w trakcie jazdy zwykle nie czekamy na sieć,
+2. syntezator Windows (SAPI) z polskim głosem – działa bez internetu. Bez polskiego głosu
+   komunikaty są pomijane (angielski głos czytający polski tekst byłby niezrozumiały).
 Gdy głos neuronowy zawiedzie (brak sieci lub pakietu), agent przez kilka minut używa syntezatora
 Windows i potem próbuje ponownie.
 """
@@ -27,50 +37,168 @@ log = logging.getLogger("racecoach.voice")
 VOICES = {"zofia": "pl-PL-ZofiaNeural", "marek": "pl-PL-MarekNeural"}
 RATE = "-4%"          # odrobinę wolniej niż domyślnie – wyraźniej przy hałasie i skupieniu na jeździe
 NEURAL_RETRY_S = 300  # po awarii głosu neuronowego: ile sekund używać syntezatora Windows
+TIP_TTL_S = 8         # wskazówka po okrążeniu starsza niż tyle sekund nie jest już aktualna
+MESSAGE_TTL_S = 30    # wiadomość instruktora
 
-# Wskazówki trenera (coach._explain) → krótkie polecenie do powiedzenia w trakcie jazdy.
+# ------------------------------------------------------------------ język
+ORDINALS = ["pierwszy", "drugi", "trzeci", "czwarty", "piąty", "szósty", "siódmy", "ósmy", "dziewiąty",
+            "dziesiąty", "jedenasty", "dwunasty", "trzynasty", "czternasty", "piętnasty", "szesnasty",
+            "siedemnasty", "osiemnasty", "dziewiętnasty", "dwudziesty"]
+TENTHS = {1: "jedną dziesiątą", 2: "dwie dziesiąte", 3: "trzy dziesiąte", 4: "cztery dziesiąte",
+          5: "pięć dziesiątych", 6: "sześć dziesiątych", 7: "siedem dziesiątych", 8: "osiem dziesiątych",
+          9: "dziewięć dziesiątych"}
+
+
+def plural(n, one, few, many):
+    """Polska odmiana po liczebniku: 1 sekunda, 2–4 sekundy, 5–21 sekund, 22–24 sekundy…"""
+    n = abs(int(n))
+    if n == 1:
+        return one
+    if n % 10 in (2, 3, 4) and n % 100 not in (12, 13, 14):
+        return few
+    return many
+
+
+def corner_in(n):
+    """„w trzecim zakręcie” (miejscownik); powyżej 20 – „w zakręcie numer 21”."""
+    if 1 <= n <= len(ORDINALS):
+        word = ORDINALS[n - 1]
+        return f"w {word[:-1] + 'ym' if word.endswith('y') else word + 'm'} zakręcie"
+    return f"w zakręcie numer {n}"
+
+
+def corner_of(n):
+    """„trzeciego zakrętu” (dopełniacz)."""
+    if 1 <= n <= len(ORDINALS):
+        word = ORDINALS[n - 1]
+        return f"{word[:-1] if word.endswith('y') else word}ego zakrętu"
+    return f"zakrętu numer {n}"
+
+
+def corner_name(n):
+    """„trzeci zakręt” (biernik = mianownik)."""
+    return f"{ORDINALS[n - 1]} zakręt" if 1 <= n <= len(ORDINALS) else f"zakręt numer {n}"
+
+
+def seconds(value_ms):
+    """Różnica czasu do powiedzenia po „o”: „kilka setnych sekundy”, „dwie dziesiąte sekundy”, „1,4 sekundy”."""
+    value = abs(value_ms) / 1000
+    tenths = int(value * 10 + 0.5)   # zaokrąglenie „szkolne” (0,95 → 1,0), bez pułapek round() na float
+    if tenths == 0:
+        return "kilka setnych sekundy"
+    if tenths < 10:
+        return TENTHS[tenths] + " sekundy"
+    if tenths == 10:
+        return "sekundę"
+    if value < 9.95:
+        rounded = round(value, 1)
+        if rounded == int(rounded):
+            n = int(rounded)
+            return "sekundę" if n == 1 else f"{n} {plural(n, 'sekundę', 'sekundy', 'sekund')}"
+        return f"{rounded:.1f}".replace(".", ",") + " sekundy"
+    n = int(round(value))
+    return f"{n} {plural(n, 'sekundę', 'sekundy', 'sekund')}"
+
+
+def countdown_phrase(n):
+    n = int(n)
+    return f"Start za {n} {plural(n, 'sekundę', 'sekundy', 'sekund')}. Powodzenia!"
+
+
+# Wskazówki trenera (coach._explain) → podpowiedź w trakcie jazdy. Dwa warianty każdej frazy,
+# na zmianę w kolejnych okrążeniach, żeby trener nie brzmiał jak automat.
 HINTS = [
-    (r"hamujesz\b.*za wcześnie", "hamuj później"),
-    (r"za późne hamowanie", "hamuj wcześniej i wnieś więcej prędkości"),
-    (r"w apeksie o \d+ km/h wolniej", "puść hamulec wcześniej, więcej prędkości w zakręcie"),
-    (r"pełny gaz ok\. \d+ m później", "wcześniej na gaz"),
-    (r"brak pełnego gazu", "na wyjściu pełny gaz"),
-    (r"tracisz na całej długości", "płynniej przez cały zakręt"),
+    (r"hamujesz\b.*za wcześnie", ("{Cin} możesz hamować trochę później.",
+                                  "{Cin} jest jeszcze zapas, hamuj odrobinę później.")),
+    (r"za późne hamowanie", ("{Cin} zacznij hamować odrobinę wcześniej, wniesiesz więcej prędkości.",
+                             "{Cin} hamuj chwilę wcześniej, łatwiej utrzymasz prędkość w zakręcie.")),
+    (r"w apeksie o \d+ km/h wolniej", ("{Cin} puść hamulec trochę wcześniej, przejedziesz go szybciej.",
+                                       "{Cin} spróbuj wcześniej zwolnić hamulec i wnieść więcej prędkości.")),
+    (r"pełny gaz ok\. \d+ m później", ("Na wyjściu z {of} możesz wcześniej wejść na gaz.",
+                                       "Na wyjściu z {of} gaz może przyjść trochę wcześniej.")),
+    (r"brak pełnego gazu", ("Na wyjściu z {of} wyprostuj koła i daj pełny gaz.",
+                            "Na wyjściu z {of} śmiało dodaj pełny gaz.")),
+    (r"tracisz na całej długości", ("{Name} przejedź trochę płynniej.",
+                                    "{Name} – spokojniej i płynniej, czas przyjdzie sam.")),
 ]
+FIRST_LAP = "Pierwsze okrążenie zapisane. Od następnego podpowiem, gdzie szukać czasu."
+INVALID_LAP = ("To okrążenie się nie liczy, auto wyjechało poza tor. Następne będzie lepsze.",
+               "Okrążenie nieważne, było poza torem. Spokojnie, jedziemy dalej.")
+BETTER = {
+    "session": ("Świetnie, najlepsze okrążenie sesji! Szybciej o {d}.", "Brawo, nowy najlepszy czas sesji! Szybciej o {d}."),
+    "pb": ("Brawo, nowy rekord osobisty! Szybciej o {d}.", "Rekord osobisty poprawiony o {d}. Tak trzymaj!"),
+    "exercise": ("Świetne okrążenie, szybciej od wzorca o {d}!", "Brawo, wzorzec pobity o {d}!"),
+    "record": ("Rewelacja, szybciej niż rekord grupy o {d}!", "Rekord grupy pobity o {d}. Gratulacje!"),
+}
+SOURCE_BY_LABEL = {"najlepsze w sesji": "session", "rekord osobisty": "pb", "wzorzec ćwiczenia": "exercise",
+                   "rekord grupy": "record"}
 
 
-def short_tip(line):
-    """Wskazówka trenera → krótka fraza do przeczytania."""
+def _fill(template, corner):
+    if not corner:
+        # Bez numeru zakrętu: ogólna forma („Możesz hamować trochę później.”).
+        text = template.replace("{Cin} ", "").replace("Na wyjściu z {of}", "Na wyjściu z zakrętu") \
+            .replace("{Name} przejedź", "Przejedź zakręt").replace("{Name} – ", "W zakręcie ")
+        return text[:1].upper() + text[1:]
+    text = template.format(Cin=corner_in(corner), of=corner_of(corner), Name=corner_name(corner))
+    return text[:1].upper() + text[1:]
+
+
+def short_tip(line, variant=0):
+    """Wskazówka trenera → krótka, życzliwa podpowiedź do przeczytania."""
     corner = line.get("corner")
     text = str(line.get("text", ""))
-    for pattern, phrase in HINTS:
+    for pattern, templates in HINTS:
         if re.search(pattern, text, re.I):
-            return f"Zakręt {corner}: {phrase}." if corner else phrase.capitalize() + "."
+            return _fill(templates[variant % len(templates)], corner)
     # Nieznany format: tylko pierwsze zdanie, bez numeru zakrętu i straty z nagłówka.
     text = re.sub(r"^Zakręt \d+,\s*", "", text)
     text = re.sub(r"strata [\d,.]+ s\s*[–-]?\s*", "", text).strip(" –-")
     text = text.split(". ")[0].rstrip(".")
-    return f"Zakręt {corner}: {text}." if corner and text else (text + "." if text else "")
-
-
-def seconds(value_ms):
-    """0,31 s → „trzy dziesiąte sekundy” byłoby za długie; neuronowy głos dobrze czyta „0,3 sekundy”."""
-    value = abs(value_ms) / 1000
-    return f"{value:.1f}".replace(".", ",") + " sekundy" if value < 10 else f"{value:.0f} sekund"
+    if not text:
+        return ""
+    return f"{corner_in(corner).capitalize()}: {text}." if corner else text[:1].upper() + text[1:] + "."
 
 
 def lap_phrase(tips):
     """Co powiedzieć po okrążeniu (albo None, gdy nie ma nic wartego przerwania jazdy)."""
-    if not tips or tips.get("insufficient"):
+    if not tips or tips.get("insufficient") or tips.get("outlap"):
         return None
-    delta = tips.get("delta_ms")
+    variant = int(tips.get("lap_no") or 0)
     summary = str(tips.get("summary", ""))
+    if tips.get("valid") is False or "Okrążenie nieważne" in summary:
+        return INVALID_LAP[variant % 2] if tips.get("reason", "poza torem") == "poza torem" else None
+    delta = tips.get("delta_ms")
     if summary.startswith("Lepiej") and delta is not None:
-        return f"Świetne okrążenie, szybciej o {seconds(delta)}."
+        source = SOURCE_BY_LABEL.get(str(tips.get("vs", "")), "exercise")
+        return BETTER[source][variant % 2].format(d=seconds(delta))
+    if summary.startswith("Pierwsze pełne okrążenie"):
+        return FIRST_LAP
     lines = tips.get("lines") or []
     if lines:
-        return short_tip(lines[0])
+        return short_tip(lines[0], variant) or None
     return None
+
+
+def message_phrase(text):
+    text = " ".join(str(text).split())
+    return f"Wiadomość od instruktora: {text}" if text else ""
+
+
+def session_phrases(corners=range(1, 9)):
+    """Typowe frazy sesji – nagrywane z wyprzedzeniem, żeby w trakcie jazdy nie czekać na sieć."""
+    phrases = [FIRST_LAP, *INVALID_LAP, START_PHRASE, FINISH_PHRASE, GO_PHRASE]
+    for n in corners:
+        for _, templates in HINTS:
+            phrases += [_fill(t, n) for t in templates]
+    for count in (3, 5, 10):
+        phrases.append(countdown_phrase(count))
+    return list(dict.fromkeys(phrases))
+
+
+START_PHRASE = "Cześć! Nagrywanie ruszyło. Powodzenia na torze."
+FINISH_PHRASE = "Meta! Dobra robota."
+GO_PHRASE = "Start!"
 
 
 def cache_name(voice, text):
@@ -84,24 +212,81 @@ class Speaker:
         self.voice = voice if voice in VOICES or voice == "system" else "zofia"
         self.cache = Path(data_dir) / "voice-cache" if data_dir else None
         self.neural_failed_at = None
+        self.no_polish_voice = False
         self.runner = runner or self._speak
+        self.generation = {}          # klucz → numer najnowszego komunikatu (nowsza wskazówka zastępuje starszą)
+        self.lock = threading.Lock()
+        if runner is None and self.voice in VOICES:
+            import importlib.util
+            if importlib.util.find_spec("edge_tts") is None:
+                log.warning("Brak pakietu edge-tts – komunikaty głosowe syntezatorem Windows. Naturalny głos: "
+                            "pip install -e \"./agent[voice]\" (wymaga internetu przy pierwszym użyciu frazy)")
         threading.Thread(target=self._loop, daemon=True, name="voice").start()
 
-    def say(self, text):
+    def say(self, text, ttl=None, key=None):
+        """Kolejkuje komunikat. ttl – po ilu sekundach przestaje być aktualny; key – nowszy komunikat
+        o tym samym kluczu unieważnia starszy, jeszcze nieprzeczytany."""
         if not self.enabled or not text:
             return
+        with self.lock:
+            number = self.generation.get(key, 0) + 1 if key else 0
+            if key:
+                self.generation[key] = number
+        text = str(text)
+        if len(text) > 240:   # długa wiadomość: cięcie na granicy słowa, nie w połowie wyrazu
+            text = text[:240].rsplit(" ", 1)[0].rstrip(",;:–-") + "…"
+        item = (text, time.monotonic() + ttl if ttl else None, key, number)
         try:
-            self.queue.put_nowait(str(text)[:200])
+            self.queue.put_nowait(item)
         except queue.Full:
             log.debug("Kolejka mowy pełna – pomijam: %s", text)
 
+    def say_at(self, when, text, ttl=1.5):
+        """Komunikat o czasie ściennym ``when`` (np. „Start!” na sygnał)."""
+        timer = threading.Timer(max(0.0, when - time.time()), self.say, args=(text,), kwargs={"ttl": ttl})
+        timer.daemon = True
+        timer.start()
+        return timer
+
+    def current(self, item):
+        _, expires, key, number = item
+        if expires is not None and time.monotonic() > expires:
+            return False
+        with self.lock:
+            return not key or self.generation.get(key) == number
+
     def _loop(self):
         while True:
-            text = self.queue.get()
+            item = self.queue.get()
+            if not self.current(item):
+                log.debug("Komunikat nieaktualny – pomijam: %s", item[0])
+                continue
             try:
-                self.runner(text)
+                self.runner(item[0])
             except Exception as exc:  # brak syntezatora nie może przerwać sesji
                 log.warning("Komunikat głosowy niedostępny: %s", exc)
+
+    def prepare(self, phrases):
+        """Nagrywa frazy głosem neuronowym z wyprzedzeniem (w tle, bez blokowania jazdy)."""
+        if os.name != "nt" or self.voice not in VOICES or self.cache is None or self._neural_paused():
+            return None
+
+        def one(text):
+            if self._neural_paused():
+                return
+            try:
+                self._neural_file(text)
+            except Exception as exc:
+                self.neural_failed_at = time.monotonic()   # bez sieci: nie próbujemy kolejnych fraz
+                log.info("Przygotowanie fraz głosowych przerwane: %s", exc)
+
+        def work():
+            from concurrent.futures import ThreadPoolExecutor
+            with ThreadPoolExecutor(max_workers=4, thread_name_prefix="voice-prepare") as pool:
+                list(pool.map(one, phrases))
+        thread = threading.Thread(target=work, daemon=True, name="voice-prepare")
+        thread.start()
+        return thread
 
     # ------------------------------------------------------------------ silniki
     def _speak(self, text):
@@ -114,7 +299,12 @@ class Speaker:
             except Exception as exc:
                 self.neural_failed_at = time.monotonic()
                 log.warning("Głos neuronowy niedostępny (%s) – używam syntezatora Windows", exc)
-        self._speak_sapi(text)
+        if self.no_polish_voice:
+            return
+        if self._speak_sapi(text) == 3:
+            self.no_polish_voice = True
+            log.warning("Brak polskiego głosu Windows (Ustawienia → Czas i język → Mowa) – komunikaty głosowe "
+                        "pominięte. Zainstaluj polski głos albo pakiet edge-tts: pip install -e \"./agent[voice]\"")
 
     def _neural_paused(self):
         return self.neural_failed_at is not None and time.monotonic() - self.neural_failed_at < NEURAL_RETRY_S
@@ -126,14 +316,17 @@ class Speaker:
             return target
         import edge_tts  # pakiet opcjonalny: pip install -e "./agent[voice]"
         self.cache.mkdir(parents=True, exist_ok=True)
-        temporary = target.with_suffix(".part")
+        temporary = target.with_name(target.stem + f".{threading.get_ident()}.part")
         edge_tts.Communicate(text, VOICES[self.voice], rate=RATE, connect_timeout=4, receive_timeout=10).save_sync(str(temporary))
         temporary.replace(target)
         self._trim_cache()
         return target
 
     def _trim_cache(self, keep=400):
-        files = sorted(self.cache.glob("*.mp3"), key=lambda p: p.stat().st_mtime)
+        try:
+            files = sorted(self.cache.glob("*.mp3"), key=lambda p: p.stat().st_mtime)
+        except FileNotFoundError:   # równoległe przygotowanie fraz właśnie usunęło plik
+            return
         for old in files[:-keep]:
             old.unlink(missing_ok=True)
 
@@ -150,6 +343,7 @@ class Speaker:
             if error:
                 raise RuntimeError(f"MCI {error}: {command.split()[0]}")
 
+        mci(f"close {alias}", None, 0, None)   # pozostałość po przerwanym odtwarzaniu
         send(f'open "{path}" type mpegvideo alias {alias}')
         try:
             send(f"play {alias} wait")
@@ -157,11 +351,15 @@ class Speaker:
             mci(f"close {alias}", None, 0, None)
 
     @staticmethod
-    def _speak_sapi(text):
+    def _speak_sapi(text, output=None):
+        """Syntezator Windows z polskim głosem. Kod wyjścia 3 = brak polskiego głosu (nic nie powiedziano).
+        ``output`` – plik WAV zamiast głośników (testy)."""
         safe = text.replace("'", "''")
+        target = "$s.SetOutputToWaveFile('" + str(output).replace("'", "''") + "'); " if output else ""
         script = ("Add-Type -AssemblyName System.Speech; $s = New-Object System.Speech.Synthesis.SpeechSynthesizer; "
                   "$v = $s.GetInstalledVoices() | Where-Object { $_.Enabled -and $_.VoiceInfo.Culture.Name -eq 'pl-PL' } | "
                   "Sort-Object { $_.VoiceInfo.Name -notmatch 'Paulina' } | Select-Object -First 1; "
-                  "if ($v) { $s.SelectVoice($v.VoiceInfo.Name) }; $s.Rate = 0; $s.Volume = 100; $s.Speak('" + safe + "')")
-        subprocess.run(["powershell.exe", "-NoProfile", "-NonInteractive", "-Command", script],
-                       creationflags=0x08000000, timeout=20, check=False)
+                  "if (-not $v) { exit 3 }; $s.SelectVoice($v.VoiceInfo.Name); $s.Rate = 0; $s.Volume = 100; "
+                  + target + "$s.Speak('" + safe + "'); $s.Dispose()")
+        return subprocess.run(["powershell.exe", "-NoProfile", "-NonInteractive", "-Command", script],
+                              creationflags=0x08000000, timeout=20, check=False).returncode

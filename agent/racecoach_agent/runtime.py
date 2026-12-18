@@ -23,6 +23,7 @@ from .overlay import files as overlay_files
 from .overlay import window as overlay_window
 from .overlay.server import OverlayServer
 from .shared_memory import ACReader
+from . import voice
 from .voice import Speaker, lap_phrase
 
 log = logging.getLogger("racecoach.agent")
@@ -201,7 +202,8 @@ class Agent:
         if not self.speaker.enabled or not tips or tips.get("lap_no") == self.spoken_lap:
             return
         self.spoken_lap = tips.get("lap_no")
-        self.speaker.say(lap_phrase(tips))
+        # Nowsza wskazówka zastępuje starszą; spóźniona (np. czekała na sieć) nie jest już czytana.
+        self.speaker.say(lap_phrase(tips), ttl=voice.TIP_TTL_S, key="tip")
 
     def flush(self):
         for _ in range(12):
@@ -258,6 +260,10 @@ class Agent:
                                          pb_ms=coach.get("pb_ms"), grid_start=bool(payload["scenario"].get("grid_start")))
                 self.speaker.enabled = bool(payload["scenario"].get("voice"))
                 self.spoken_lap = None
+                if self.speaker.enabled:
+                    # Gra ładuje się do 90 s – w tym czasie nagrywamy typowe frazy dla zakrętów tego toru.
+                    corners = [c.n for c in self.coach.coach.corners] or range(1, 9)
+                    self.speaker.prepare(voice.session_phrases(corners))
                 actual = self.launcher.start(payload["scenario"], info.get("trainee") or "Kursant RaceCoach")
                 actual["hardware"] = self.hardware.snapshot()
                 with self.lock:
@@ -267,6 +273,7 @@ class Agent:
                 self.recorder = threading.Thread(target=self.record, daemon=True)
                 self.recorder.start()
                 self.game = "live"
+                self.speaker.say(voice.START_PHRASE, ttl=20)
                 try:
                     self.start_overlay(payload["scenario"])
                 except Exception:
@@ -290,7 +297,7 @@ class Agent:
                     self.coach.set_message(text)
                 self.idle_message = {"id": time.time(), "text": text}
                 self.sync_app_files()
-                self.speaker.say(text)
+                self.speaker.say(voice.message_phrase(text), ttl=voice.MESSAGE_TTL_S)
                 result = {"shown": True}
             elif kind == "race_start":
                 if not self.coach or not self.active or self.active["attempt_id"] != payload.get("attempt_id"):
@@ -304,7 +311,8 @@ class Agent:
                                        else "START wyścigu – sesja wyścigowa na serwerze")
                 self.sync_app_files()
                 if payload.get("countdown"):
-                    self.speaker.say(f"Start za {int(payload['countdown'])} sekund")
+                    self.speaker.say(voice.countdown_phrase(payload["countdown"]), ttl=2)
+                    self.speaker.say_at(go_local, voice.GO_PHRASE)
                 result = {"armed": True, "go_local": go_local}
             elif kind == "export_track":
                 from .track_export import export_track
@@ -372,6 +380,7 @@ class Agent:
                         race_done_at = race_done_at or time.monotonic()
                         if time.monotonic() - race_done_at > 5:
                             race_done = True
+                            self.speaker.say(voice.FINISH_PHRASE, ttl=10)
                             break
                 if sample:
                     if not all(math.isfinite(v) for v in sample.values() if isinstance(v, float)):

@@ -32,7 +32,9 @@ Uruchamiaj agenta po zalogowaniu tego samego użytkownika Windows, który urucha
 Token nie jest argumentem procesu i nie trafia do logów programu.
 
 Opcjonalnie: `--voice zofia|marek|system` (głos komunikatów; naturalny głos wymaga
-`pip install -e "./agent[voice]"` i internetu) oraz `--screen` (otwiera ekran stanowiska
+`pip install -e "./agent[voice]"` i internetu – typowe frazy dla zakrętów toru agent nagrywa w tle
+podczas ładowania gry, więc w trakcie jazdy nie czeka na sieć; bez sieci i pakietu czyta polski głos
+Windows, a bez polskiego głosu komunikaty są pomijane) oraz `--screen` (otwiera ekran stanowiska
 `http://127.0.0.1:31399/stanowisko` – przejazdy, analiza, układ nakładek, wspólna analiza z instruktorem).
 `--game-dir` musi wskazywać folder z `content\cars` i `acs.exe` (np. biblioteka Steam na innym dysku).
 
