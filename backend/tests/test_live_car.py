@@ -353,7 +353,7 @@ def test_agent_commands_and_read_loop(tmp_path):
     game = Game({"abs": 2.0, "tc": 1.0})
     agent.live_car = lc.LiveCar(lc.AssistController(dict(lc.DEFAULT_KEYS), game.press, lambda: True))
     said = []
-    agent.speaker.say = lambda text, ttl=None, key=None: said.append(text)
+    agent.speaker.say = lambda text, ttl=None, key=None, always=False: said.append(text)
     agent.execute(command("set_assist", assist="abs", action="off", request_id="r1"))
     assert agent.error is None
     agent.execute(command("pit_call", tyres="H", refuel=False, repair=False, note=""))
@@ -781,7 +781,7 @@ def test_agent_plans_automatic_or_manual_pit_service(tmp_path):
     live = agent.live_car
     assert agent.plan_pit(live, {"tyres": "h"}) | {} == {"tyres": "h", "auto": True, "tyre_index": 1, "manual_reason": ""}
     unknown = agent.plan_pit(live, {"tyres": "S"})
-    assert unknown["auto"] is False and "rozpakuj dane auta" in unknown["manual_reason"]
+    assert unknown["auto"] is False and "z gry: SM, H" in unknown["manual_reason"]
     assert agent.plan_pit(live, {"refuel": True})["auto"] is True
     assert agent.plan_pit(live, {"note": "tylko postój"})["auto"] is False
     close_agent(agent, store)
@@ -795,7 +795,7 @@ def test_agent_services_pit_by_reloading_game(tmp_path):
         return {"tyre_compound": "Hard (H)"}
     agent, store, game, sender = make_service_agent(tmp_path, relaunch)
     said = []
-    agent.speaker.say = lambda text, ttl=None, key=None: said.append(text)
+    agent.speaker.say = lambda text, ttl=None, key=None, always=False: said.append(text)
     agent.live_car.assists.expected["abs"] = 0.0
     agent.execute(command("pit_call", tyres="H", refuel=True, repair=False, note=""))
     assert agent.live_car.pit.state()["request"]["auto"] is True

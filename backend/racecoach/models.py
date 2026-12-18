@@ -197,6 +197,7 @@ class Heartbeat(Model):
     weather: dict | None = None
     # ABS/TC i wezwanie do boksu w trakcie jazdy (agent z funkcją car.live).
     car_live: dict | None = None
+    voice: dict | None = None
     error: str | None = Field(default=None, max_length=2000)
 
 

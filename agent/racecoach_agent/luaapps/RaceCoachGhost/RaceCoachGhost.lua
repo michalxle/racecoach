@@ -94,15 +94,62 @@ if events then
   end)
 end
 
+-- Mieszanki opon załadowanego auta dla agenta RaceCoach (lista w panelu instruktora i automatyczna zmiana
+-- w boksie). Indeks = numer mieszanki w setupie ([TYRES] VALUE), od 0. Układ zgodny z agentem
+-- (racecoach_agent/live_car.py: GameCompounds).
+local okCar, carInfo = pcall(ac.writeMemoryMappedFile, 'AcTools.CSP.Limited.RaceCoachCar', [[
+  int version; int count; int current; char shortName[16][16]; char longName[16][48];
+]])
+if not okCar then
+  ac.log('RaceCoach: brak kanału mieszanek: ' .. tostring(carInfo))
+  carInfo = nil
+end
+
+local function putString(target, size, text)
+  text = tostring(text or '')
+  local n = math.min(#text, size - 1)
+  for j = 1, n do target[j - 1] = text:byte(j) end
+  target[n] = 0
+end
+
+local function exportCompounds()
+  if not carInfo then return end
+  local car = ac.getCar(0)
+  if not car then return end
+  local count, seen = 0, {}
+  for i = 0, 15 do
+    local okShort, short = pcall(ac.getTyresName, 0, i)
+    -- Poza zakresem funkcja zwraca pusty tekst albo bieżącą mieszankę – powtórka kończy listę.
+    if not okShort or type(short) ~= 'string' or short == '' or seen[short] then break end
+    local okLong, long = pcall(ac.getTyresLongName, 0, i, false)
+    if not okLong or type(long) ~= 'string' or long == '' then long = short end
+    seen[short] = true
+    putString(carInfo.shortName[i], 16, short)
+    putString(carInfo.longName[i], 48, long)
+    count = i + 1
+  end
+  carInfo.count = count
+  carInfo.current = tonumber(car.compoundIndex) or -1
+  carInfo.version = 1
+end
+
+local compoundsTimer = 0
+
 function script.update(dt)
   reloadTimer = reloadTimer - dt
   if reloadTimer <= 0 then
     reloadTimer = 2
     reload()
   end
+  compoundsTimer = compoundsTimer - dt
+  if compoundsTimer <= 0 then
+    compoundsTimer = 5
+    pcall(exportCompounds)
+  end
 end
 
 function script.windowMain(dt)
   ui.text(ref and enabled and 'Wzorzec na torze: aktywny' or 'Wzorzec na torze: brak/wyłączony')
   ui.text(events and 'Zapis kontaktów: aktywny' or 'Zapis kontaktów: niedostępny')
+  ui.text(carInfo and carInfo.count > 0 and ('Mieszanki opon: ' .. carInfo.count) or 'Mieszanki opon: brak odczytu')
 end

@@ -274,10 +274,12 @@ procesu jest jeszcze otwarta), przywraca poziomy ABS/TC ustawione przez instrukt
 wyjeżdżać”, a po wyjeździe porównuje mieszankę z gry z poleceniem („opony zgodne” / „INNA mieszanka”).
 Próba trwa dalej (to samo nagranie, nowy odcinek jazdy). Setup jest usuwany po sesji (`--restore-config`).
 
-Lista mieszanek: z rozpakowanych danych auta `content\cars\<auto>\data\tyres.ini` (indeks 0 = `[FRONT]`,
-n = `[FRONT_n]`; dane rozpakowuje „Unpack data” w Content Managerze – agent nie odszyfrowuje `data.acd`)
-albo poznana wcześniej z gry (`compounds.json` w katalogu danych agenta). Bez listy panel pozwala wpisać
-skrót, a opony wybiera kursant w menu pit stopu (panel i komunikat to mówią). W sesji grupowej centrala
+Lista mieszanek przychodzi **z gry**: aplikacja Lua RaceCoach Ghost (CSP) co kilka sekund odczytuje mieszanki
+załadowanego auta (`ac.getTyresName` / `ac.getTyresLongName`, indeks = `[TYRES] VALUE` setupu) i przekazuje je
+agentowi przez pamięć współdzieloną (`AcTools.CSP.Limited.RaceCoachCar`); agent zapamiętuje je w
+`compounds.json`, więc w kolejnych sesjach lista jest od razu. Zapasowo agent czyta rozpakowane
+`content\cars\<auto>\data\tyres.ini` (indeks 0 = `[FRONT]`, n = `[FRONT_n]`; `data.acd` nie jest
+odszyfrowywany). Bez listy panel pozwala wpisać skrót, a opony wybiera kursant w menu pit stopu. W sesji grupowej centrala
 przyjmuje tylko mieszankę dozwoloną na serwerze (`LEGAL_TYRES`), a przeładowanie to ponowne dołączenie
 stanowiska do serwera. Wezwanie można odwołać (poza samym przeładowaniem).
 

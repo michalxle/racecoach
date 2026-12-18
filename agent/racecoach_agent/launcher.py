@@ -10,6 +10,7 @@ from pathlib import Path
 
 from . import car_settings as car
 from .csp_weather import CspWeather
+from .borderless import VideoFile, make_borderless
 from .live_car import ControlsFile, SetupFile
 from .shared_memory import ACReader
 
@@ -38,6 +39,9 @@ class Launcher:
         self.assist_keys, self.controls_error = None, ""
         # Setup z nową mieszanką/paliwem przy automatycznej zmianie opon w boksie.
         self.setup = SetupFile(self.documents, self.data_dir)
+        # Gra w oknie bez ramki na cały ekran (nakładki nad grą; pełny ekran wyłączny je przykrywa).
+        self.video = VideoFile(self.documents, self.data_dir)
+        self.borderless = True
 
     def weather_presets(self):
         folder = self.game_dir / "content/weather"
@@ -89,7 +93,7 @@ class Launcher:
                 raise RuntimeError("Deszcz w sesji grupowej wymaga AssettoServer z CSP WeatherFX na komputerze centrali; nie zostanie uruchomiony jako suchy")
             if not self.weather.available():
                 raise RuntimeError("Deszcz wymaga Custom Shaders Patch z włączonym WeatherFX (folder extension w grze); nie zostanie uruchomiony jako suchy")
-        if self.backup.exists() or self.existed.exists() or self.weather.pending_restore() or self.assists.pending_restore() or self.controls.pending_restore() or self.setup.pending_restore():
+        if self.backup.exists() or self.existed.exists() or self.weather.pending_restore() or self.assists.pending_restore() or self.controls.pending_restore() or self.setup.pending_restore() or self.video.pending_restore():
             raise RuntimeError("Pozostała kopia konfiguracji po poprzednim uruchomieniu. Uruchom agenta z --restore-config po zamknięciu gry")
         if scenario["mode"] == "multiplayer" and not scenario.get("connection"):
             raise RuntimeError("Brak konfiguracji serwera sesji grupowej")
@@ -156,6 +160,8 @@ class Launcher:
                 self.assist_keys, self.controls_error = self.controls.prepare(), ""
             except (OSError, RuntimeError) as exc:
                 self.assist_keys, self.controls_error = None, str(exc)
+            if self.borderless:
+                self.video.apply()
             temporary = race_file.with_suffix(".racecoach.tmp")
             with temporary.open("w", encoding="utf-8") as f:
                 # AC czyta "KLUCZ=wartość"; spacje wokół "=" trafiają do wartości (TRACK NOT FOUND).
@@ -173,6 +179,7 @@ class Launcher:
                     raise RuntimeError("Uruchamianie anulowane przy wyłączeniu agenta")
                 if self.process.poll() is not None:
                     raise RuntimeError("Gra zakończyła się przed potwierdzeniem sesji. Sprawdź Steam i logi AC")
+                self.keep_borderless()
                 try:
                     actual = reader.identity()
                     if all(actual[k] == scenario[k] for k in ("track_id", "layout", "car")):
@@ -240,6 +247,7 @@ class Launcher:
                     raise RuntimeError("Przeładowanie anulowane przy wyłączeniu agenta")
                 if self.process.poll() is not None:
                     raise RuntimeError("Gra zakończyła się podczas przeładowania w boksie")
+                self.keep_borderless()
                 try:
                     # Pamięć gry trwa po zamknięciu procesu (agent ma ją otwartą) – czekamy na nowe pakiety
                     # i stan „jazda”, żeby nie odczytać starej mieszanki.
@@ -256,6 +264,15 @@ class Launcher:
             raise RuntimeError("Gra nie wczytała się ponownie w ciągu 2 minut")
         finally:
             reader.close()
+
+    def keep_borderless(self):
+        """Okno gry bez ramki na cały monitor (wołane w trakcie uruchamiania i co kilka sekund w jeździe)."""
+        if self.borderless and self.process is not None and self.process.poll() is None:
+            try:
+                return make_borderless(self.process.pid)
+            except OSError:
+                return False
+        return False
 
     def _packet(self):
         """Numer pakietu fizyki w chwili przed przeładowaniem (None, gdy pamięci gry nie ma)."""
@@ -302,6 +319,7 @@ class Launcher:
         self.assists.restore()
         self.controls.restore()
         self.setup.restore()
+        self.video.restore()
         self.assist_keys = None
         race_file = self.documents / "cfg/race.ini"
         if self.backup.exists():

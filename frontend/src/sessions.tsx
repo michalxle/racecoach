@@ -234,6 +234,11 @@ export function Stations({
                   {h?.degrees ?? "—"}° <i /> {h?.strength ?? "—"}%
                 </strong>
               </div>
+              {s.online && s.state.voice?.problem && (
+                <div className="notice warning">
+                  Głos: {s.state.voice.problem}
+                </div>
+              )}
               {(s.state.error || h?.error) && (
                 <div className="notice error">{s.state.error || h?.error}</div>
               )}
@@ -948,10 +953,11 @@ export function SessionOptionsFields({
         <Check
           checked={value.voice}
           onChange={(v) => set({ voice: v })}
-          title="Komunikaty głosowe"
+          title="Wskazówki głosowe po okrążeniu"
         >
           Po okrążeniu stanowisko mówi najważniejszą wskazówkę (np. „Zakręt 3:
-          hamuj później”) i czyta wiadomości instruktora.
+          hamuj później”). Wiadomości instruktora, wezwania do boksu i zmiany
+          ABS/TC są czytane zawsze.
         </Check>
         {group && (
           <>
@@ -1001,7 +1007,7 @@ export const defaultSession: SessionSettings = {
   collisions: true,
   showRivals: true,
   ghost: true,
-  voice: false,
+  voice: true,
   gridStart: false,
   autoStart: true,
 };

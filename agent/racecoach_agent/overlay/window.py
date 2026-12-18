@@ -44,6 +44,16 @@ def _game_client_rect() -> tuple[int, int, int, int] | None:
     return pt.x, pt.y, w, h
 
 
+def _keep_on_top(hwnd: int) -> None:
+    """HWND_TOPMOST bez aktywacji, przesuwania i zmiany rozmiaru – bez mrugnięcia okna i bez kradzieży fokusu."""
+    if sys.platform != "win32":
+        return
+    import ctypes
+
+    SWP_NOSIZE, SWP_NOMOVE, SWP_NOACTIVATE, SWP_NOOWNERZORDER = 0x0001, 0x0002, 0x0010, 0x0200
+    ctypes.windll.user32.SetWindowPos(hwnd, -1, 0, 0, 0, 0, SWP_NOSIZE | SWP_NOMOVE | SWP_NOACTIVATE | SWP_NOOWNERZORDER)
+
+
 def _make_click_through(hwnd: int) -> None:
     """WS_EX_TRANSPARENT | WS_EX_LAYERED | WS_EX_NOACTIVATE | WS_EX_TOOLWINDOW – mysz trafia do gry."""
     if sys.platform != "win32":
@@ -76,24 +86,38 @@ def run_overlay_window(url: str, follow_game: bool = True) -> int:
     view.setUrl(QUrl(url))
 
     screen = app.primaryScreen()
+    # Stan między sprawdzeniami (co sekundę). Okno zmienia się tylko, gdy zmieni się okno gry: porównanie
+    # z view.geometry() przy skalowaniu Windows 125–150% nigdy nie było równe (zaokrąglenia Qt), więc okno
+    # co sekundę zmieniało rozmiar i przerysowywało stronę – nakładki migały.
+    last = {"rect": None, "missing": 0, "ticks": 0}
 
     def place() -> None:
         rect = _game_client_rect() if follow_game else None
-        if rect is None:
-            if follow_game and sys.platform == "win32":
-                view.hide()          # gra zminimalizowana / jeszcze się nie uruchomiła
-                return
-            g = screen.geometry()
-        else:
-            ratio = screen.devicePixelRatio() or 1.0   # skalowanie Windows (np. 125%)
-            x, y, w, h = rect
-            g = QRect(round(x / ratio), round(y / ratio), round(w / ratio), round(h / ratio))
-        if view.geometry() != g:
+        if rect is None and follow_game and sys.platform == "win32":
+            # Chowamy dopiero po 3 s bez okna gry (zmiana trybu, ładowanie), nie przy jednym nieudanym odczycie.
+            last["missing"] += 1
+            if last["missing"] >= 3 and view.isVisible():
+                view.hide()
+                last["rect"] = None
+            return
+        last["missing"] = 0
+        key = rect if rect is not None else "screen"
+        if key != last["rect"]:
+            if rect is None:
+                g = screen.geometry()
+            else:
+                ratio = screen.devicePixelRatio() or 1.0   # skalowanie Windows (np. 125%)
+                x, y, w, h = rect
+                g = QRect(round(x / ratio), round(y / ratio), round(w / ratio), round(h / ratio))
             view.setGeometry(g)
+            last["rect"] = key
         if not view.isVisible():
             view.show()
             _make_click_through(int(view.winId()))
-        view.raise_()
+            _keep_on_top(int(view.winId()))
+        last["ticks"] += 1
+        if last["ticks"] % 5 == 0:
+            _keep_on_top(int(view.winId()))     # zamiast raise_() co sekundę
 
     timer = QTimer()
     timer.timeout.connect(place)

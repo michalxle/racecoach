@@ -21,8 +21,8 @@ from .coach.session import LiveSession
 from .coach.snapshot import from_memory
 from .contacts import ContactFilter
 from .launcher import game_running
-from .live_car import (AssistController, CompoundCache, KeySender, LiveCar, compounds_for, locked_assists,
-                       match_compound, pit_message)
+from .live_car import (AssistController, CompoundCache, GameCompounds, KeySender, LiveCar, compounds_for,
+                       locked_assists, match_compound, pit_message)
 from .overlay import files as overlay_files
 from .overlay import window as overlay_window
 from .overlay.server import OverlayServer
@@ -347,7 +347,7 @@ class Agent:
                     self.coach.set_message(text)
                 self.idle_message = {"id": time.time(), "text": text}
                 self.sync_app_files()
-                self.speaker.say(voice.message_phrase(text), ttl=voice.MESSAGE_TTL_S)
+                self.speaker.say(voice.message_phrase(text), ttl=voice.MESSAGE_TTL_S, always=True)
                 result = {"shown": True}
             elif kind == "race_start":
                 if not self.coach or not self.active or self.active["attempt_id"] != payload.get("attempt_id"):
@@ -361,7 +361,7 @@ class Agent:
                                        else "START wyścigu – sesja wyścigowa na serwerze")
                 self.sync_app_files()
                 if payload.get("countdown"):
-                    self.speaker.say(voice.countdown_phrase(payload["countdown"]), ttl=2)
+                    self.speaker.say(voice.countdown_phrase(payload["countdown"]), ttl=2, always=True)
                     self.speaker.say_at(go_local, voice.GO_PHRASE)
                 result = {"armed": True, "go_local": go_local}
             elif kind == "export_track":
@@ -386,14 +386,14 @@ class Agent:
                 if self.coach:
                     self.coach.set_message(pit_message(request))
                 self.sync_app_files()
-                self.speaker.say(voice.pit_phrase(request), ttl=20, key="pit")
+                self.speaker.say(voice.pit_phrase(request), ttl=20, key="pit", always=True)
                 result = {"called": True, "auto": request["auto"], "manual_reason": request["manual_reason"]}
             elif kind == "pit_cancel":
                 live = self.require_live(payload)
                 cancelled = live.pit.cancel()
                 if cancelled and self.coach:
                     self.coach.set_message("Wezwanie do boksu odwołane – jedź dalej")
-                    self.speaker.say("Wezwanie do boksu odwołane. Jedź dalej.", ttl=10, key="pit")
+                    self.speaker.say("Wezwanie do boksu odwołane. Jedź dalej.", ttl=10, key="pit", always=True)
                 result = {"cancelled": cancelled}
             elif kind == "hardware_profile":
                 if self.active or self.game != "idle" or game_running():
@@ -443,8 +443,10 @@ class Agent:
         if payload.get("tyres"):
             index = match_compound(live.compounds, payload["tyres"])
             if index is None:
-                reason = (f"Agent nie zna mieszanki {payload['tyres']} tego auta (brak data/tyres.ini – rozpakuj dane auta "
-                          "w Content Managerze); opony wybierze kursant w menu pit stopu")
+                known = ", ".join(c["short"] for c in live.compounds)
+                reason = (f"Agent nie zna mieszanki {payload['tyres']} tego auta" +
+                          (f" (z gry: {known})" if known else " – gra jeszcze nie podała listy (aplikacja RaceCoach w CSP)") +
+                          "; opony wybierze kursant w menu pit stopu")
         if not hasattr(self.launcher, "relaunch"):
             reason = reason or "Stanowisko nie obsługuje przeładowania gry"
         request.update(auto=services and not reason, tyre_index=index, manual_reason=reason)
@@ -472,7 +474,7 @@ class Agent:
             live.assists.reapply()
             live.pit.serviced(state.get("tyre_compound", ""))
             coach.set_message("Gotowe – możesz wyjeżdżać z boksu")
-            self.speaker.say(voice.PIT_SERVICED_PHRASE, ttl=20, key="pit")
+            self.speaker.say(voice.PIT_SERVICED_PHRASE, ttl=20, key="pit", always=True)
         except Exception as exc:
             log.exception("Zmiana w boksie nieudana")
             live.pit.failed(str(exc))
@@ -496,6 +498,7 @@ class Agent:
         physics, graphics = reader.physics, reader.graphics
         compound = memory_text(graphics.tyre_compound)
         live.compound = compound
+        self.read_game_compounds(live)
         live.fuel = round(float(physics.fuel), 1) if getattr(physics, "fuel", None) is not None else None
         if live.max_fuel is None and getattr(reader, "maps", None):
             try:
@@ -508,24 +511,45 @@ class Agent:
         for notice in live.pit.update(bool(graphics.in_pitlane), bool(graphics.in_pits), physics.speed, graphics.laps, compound):
             if notice == "remind":
                 coach.set_message(pit_message(live.pit.request or {}))
-                self.speaker.say(voice.PIT_REMIND_PHRASE, ttl=15, key="pit")
+                self.speaker.say(voice.PIT_REMIND_PHRASE, ttl=15, key="pit", always=True)
             elif notice == "drive_through":
-                self.speaker.say(voice.PIT_DRIVE_THROUGH_PHRASE, ttl=15, key="pit")
+                self.speaker.say(voice.PIT_DRIVE_THROUGH_PHRASE, ttl=15, key="pit", always=True)
             elif notice == "stopped":
                 coach.mark_change()
-                self.speaker.say(voice.PIT_STOPPED_PHRASE, ttl=10, key="pit")
+                self.speaker.say(voice.PIT_STOPPED_PHRASE, ttl=10, key="pit", always=True)
             elif notice == "service":
                 coach.mark_change()
                 coach.set_message("Zostań w boksie – zmieniamy opony, gra przeładuje się na chwilę")
-                self.speaker.say(voice.PIT_SERVICE_PHRASE, ttl=10, key="pit")
+                self.speaker.say(voice.PIT_SERVICE_PHRASE, ttl=10, key="pit", always=True)
                 threading.Thread(target=self.service_pit, args=(live, coach, dict(live.pit.request or {})),
                                  daemon=True, name="pit-service").start()
             elif notice == "done":
                 result = live.pit.state()["result"]
                 coach.set_message("Pit stop: inna mieszanka niż polecenie instruktora" if (result or {}).get("tyres") == "mismatch"
                                   else "Pit stop zrobiony")
-                self.speaker.say(voice.pit_done_phrase(result), ttl=15, key="pit")
+                self.speaker.say(voice.pit_done_phrase(result), ttl=15, key="pit", always=True)
         self.queue_car_events(coach, live)
+
+    def read_game_compounds(self, live):
+        """Lista mieszanek z gry (aplikacja Lua w CSP) co 2 s; zapamiętana też na następne sesje."""
+        now = time.monotonic()
+        if now - getattr(live, "compounds_checked", 0) < 2:
+            return
+        live.compounds_checked = now
+        try:
+            if getattr(self, "game_compounds", None) is None:
+                self.game_compounds = GameCompounds()
+            found = self.game_compounds.read()
+        except (OSError, RuntimeError, ValueError):
+            return
+        if found and found != live.compounds:
+            live.compounds = found
+            car = ((self.active or {}).get("scenario") or {}).get("car")
+            if car:
+                cache = CompoundCache(self.launcher.data_dir)
+                for c in found:
+                    cache.learn(car, c["index"], c["name"] if c["name"] == c["short"] else f"{c['name']} ({c['short']})")
+            log.info("Mieszanki opon z gry: %s", ", ".join(c["short"] for c in found))
 
     def queue_car_events(self, coach, live):
         events = live.take_events()
@@ -535,7 +559,7 @@ class Agent:
         for event in events:
             if event["kind"] == "assist":
                 self.speaker.say(voice.assist_phrase(event["assist"], event["action"], event["state"]), ttl=10,
-                                 key="assist-" + event["assist"])
+                                 key="assist-" + event["assist"], always=True)
             event.update(t=t, lap_no=coach.tracker.lap_no + 1, stint=coach.stint)
         self.store.queue(f"/api/agent/attempts/{coach.attempt_id}/car-events", {"events": events})
 
@@ -680,6 +704,9 @@ class Agent:
             webbrowser.open(f"http://127.0.0.1:{self.overlay_port}/stanowisko")
         while not self.shutdown.is_set():
             cycle_start = time.monotonic()
+            if self.active and hasattr(self.launcher, "keep_borderless"):
+                # AC potrafi przywrócić ramkę po wczytaniu sesji albo po Alt+Tab – pilnujemy co sekundę (tanie).
+                self.launcher.keep_borderless()
             if self.client is None:
                 # Czekamy na adres i token z formularza na http://127.0.0.1:31399/stanowisko.
                 self.shutdown.wait(1)
@@ -704,7 +731,8 @@ class Agent:
                 beat = {"version": AGENT_VERSION, "game": self.game,
                     "hardware": hardware, "capabilities": capabilities, "catalog": catalog,
                     "active_attempt": self.active["attempt_id"] if self.active else None,
-                    "telemetry": self.latest, "coach": coach, "error": self.error, "weather": self.weather_report()}
+                    "telemetry": self.latest, "coach": coach, "error": self.error, "weather": self.weather_report(),
+                    "voice": self.speaker.status()}
                 if self.live_car and self.active:
                     # Tylko w trakcie jazdy: poza nią sygnał życia jest zgodny ze starszą centralą.
                     beat["car_live"] = self.live_car.state()

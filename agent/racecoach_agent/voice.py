@@ -272,17 +272,53 @@ class Speaker:
         self.runner = runner or self._speak
         self.generation = {}          # klucz → numer najnowszego komunikatu (nowsza wskazówka zastępuje starszą)
         self.lock = threading.Lock()
+        self.engine = "unknown"      # neural / windows / none – do panelu (sygnał życia)
+        self.has_edge = False
         if runner is None and self.voice in VOICES:
             import importlib.util
-            if importlib.util.find_spec("edge_tts") is None:
+            self.has_edge = importlib.util.find_spec("edge_tts") is not None
+            if not self.has_edge:
                 log.warning("Brak pakietu edge-tts – komunikaty głosowe syntezatorem Windows. Naturalny głos: "
                             "pip install -e \"./agent[voice]\" (wymaga internetu przy pierwszym użyciu frazy)")
         threading.Thread(target=self._loop, daemon=True, name="voice").start()
+        if runner is None and os.name == "nt":
+            threading.Thread(target=self._check, daemon=True, name="voice-check").start()
 
-    def say(self, text, ttl=None, key=None):
+    def _check(self):
+        """Przy starcie: czy jest czym mówić (głos neuronowy i/lub polski głos Windows) – bez mówienia."""
+        polish = self._has_polish_sapi()
+        self.no_polish_voice = not polish
+        self.engine = "neural" if self.has_edge and self.voice in VOICES else "windows" if polish else "none"
+        if self.engine == "none":
+            log.warning("Brak głosu: nie ma pakietu edge-tts ani polskiego głosu Windows – komunikaty nie będą czytane")
+        elif self.engine == "neural" and not polish:
+            log.info("Głos neuronowy (wymaga internetu); bez internetu komunikatów nie będzie – brak polskiego głosu Windows")
+
+    @staticmethod
+    def _has_polish_sapi():
+        script = ("Add-Type -AssemblyName System.Speech; $s = New-Object System.Speech.Synthesis.SpeechSynthesizer; "
+                  "if ($s.GetInstalledVoices() | Where-Object { $_.Enabled -and $_.VoiceInfo.Culture.Name -eq 'pl-PL' }) { exit 0 } else { exit 3 }")
+        try:
+            return subprocess.run(["powershell.exe", "-NoProfile", "-NonInteractive", "-Command", script],
+                                  creationflags=0x08000000, timeout=20, check=False).returncode == 0
+        except (OSError, subprocess.SubprocessError):
+            return False
+
+    def status(self):
+        """Stan głosu dla panelu: silnik i ewentualny problem."""
+        problem = ""
+        if self.engine == "none":
+            problem = "brak głosu: zainstaluj pakiet edge-tts (START-Stanowisko.bat) albo polski głos Windows"
+        elif self._neural_paused():
+            problem = ("głos neuronowy chwilowo niedostępny (internet)" +
+                       ("" if not self.no_polish_voice else " i brak polskiego głosu Windows – komunikaty pomijane"))
+        return {"engine": self.engine, "problem": problem}
+
+    def say(self, text, ttl=None, key=None, always=False):
         """Kolejkuje komunikat. ttl – po ilu sekundach przestaje być aktualny; key – nowszy komunikat
-        o tym samym kluczu unieważnia starszy, jeszcze nieprzeczytany."""
-        if not self.enabled or not text:
+        o tym samym kluczu unieważnia starszy, jeszcze nieprzeczytany. always – polecenia instruktora
+        (wiadomość, zjazd do boksu, zmiana ABS/TC, odliczanie) są czytane także bez wskazówek głosowych sesji."""
+        if not (self.enabled or always) or not text:
             return
         with self.lock:
             number = self.generation.get(key, 0) + 1 if key else 0
@@ -299,7 +335,7 @@ class Speaker:
 
     def say_at(self, when, text, ttl=1.5):
         """Komunikat o czasie ściennym ``when`` (np. „Start!” na sygnał)."""
-        timer = threading.Timer(max(0.0, when - time.time()), self.say, args=(text,), kwargs={"ttl": ttl})
+        timer = threading.Timer(max(0.0, when - time.time()), self.say, args=(text,), kwargs={"ttl": ttl, "always": True})
         timer.daemon = True
         timer.start()
         return timer
@@ -351,6 +387,7 @@ class Speaker:
         if self.voice in VOICES and self.cache is not None and not self._neural_paused():
             try:
                 self._play_mp3(self._neural_file(text))
+                self.engine = "neural"
                 return
             except Exception as exc:
                 self.neural_failed_at = time.monotonic()

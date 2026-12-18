@@ -99,7 +99,12 @@ Potem w panelu:
 ćwiczeniu → najlepsze okrążenie bieżącej sesji. W trakcie jazdy wzorzec przesuwa się na każde szybsze
 ważne okrążenie. Okrążenie jest nieważne po wyjeździe więcej niż dwoma kołami poza tor albo z boksu.
 
-**Dwa sposoby wyświetlania** (wybierane automatycznie):
+**Tryb wyświetlania gry:** agent sam uruchamia AC jako **pełny ekran w oknie bez ramki** – na czas sesji
+ustawia w `cfg\video.ini` okno w rozdzielczości ekranu, zdejmuje ramkę z okna gry i rozciąga je na cały
+monitor, a po sesji przywraca oryginalny `video.ini`. Dzięki temu nakładki są zawsze widoczne nad grą.
+Wyłączenie: `START-Stanowisko.bat -KeepVideo`.
+
+**Dwa sposoby wyświetlania nakładek** (wybierane automatycznie):
 - **Okno nad grą** — przezroczyste okno na wierzchu, wygląd jak w panelu. Wymaga gry w **oknie** albo
   **pełnym ekranie bez ramki** (w AC: Opcje → Wideo, wyłącz pełny ekran; w Content Managerze: tryb okna bez ramki).
 - **Aplikacje RaceCoach w grze** — gdy gra ma pełny ekran wyłączny (`video.ini`: `FULLSCREEN=1`) albo
@@ -116,10 +121,12 @@ przy starcie; `--screen` otwiera go od razu). Zakładki: **Moje przejazdy**, **A
 do wspólnej analizy: obie strony widzą ten sam przejazd, okrążenie, sekcję i kursor i mogą je zmieniać.
 Stanowisko widzi przejazdy, które odbyły się na nim, wzorce ćwiczeń i to, co instruktor pokazuje.
 
-**Komunikaty głosowe** (opcja sesji „Więcej opcji → Komunikaty głosowe”): po okrążeniu krótkie polecenie
-(„Zakręt 3: hamuj później.”) i wiadomości instruktora. Głos neuronowy Microsoft (Zofia; `--voice marek`
+**Komunikaty głosowe:** wiadomości instruktora, wezwania do boksu, zmiany ABS/TC i odliczanie startu są
+czytane zawsze. Wskazówki po okrążeniu („Zakręt 3: hamuj później.”) to opcja sesji „Więcej opcji →
+Wskazówki głosowe po okrążeniu” (domyślnie włączona). Głos neuronowy Microsoft (Zofia; `--voice marek`
 dla męskiego) wymaga internetu i pakietu `edge-tts` (instalowany przez `START-Stanowisko.bat`); nagrane
-frazy są zapamiętywane. Bez internetu agent czyta syntezatorem Windows (`--voice system` wymusza go).
+frazy są zapamiętywane. Bez internetu agent czyta polskim głosem Windows (`--voice system` wymusza go).
+Gdy nie ma ani jednego, ani drugiego, karta stanowiska w panelu pokazuje ostrzeżenie „Głos: …”.
 
 **Ekran kierowcy (kiosk):** `http://127.0.0.1:31399/kiosk` na monitorze stanowiska — kursant, scenariusz,
 cel, duży czas okrążenia, delta, wskazówki i wiadomości. `START-Stanowisko.bat -Kiosk` otwiera go
@@ -171,6 +178,7 @@ Parametry dopisuje się po nazwie pliku w PowerShell/cmd, np. `.\START-Admin.bat
 | `-Hardware openffboard` / `ffbeast` `-DDControl "C:\sim_soft\wheel-control"` `-MaxStrength 25` | Zdalne profile bazy DD przez projekt `wheel-control` (zapamiętywane). Zamknij wtedy GUI DD Control/Configurator. Bez tego gra używa kierownicy normalnie. |
 | `-NoOverlayWindow` | Bez okna nakładek nad grą (i bez instalacji PySide6); zostają aplikacje RaceCoach w grze. |
 | `-Kiosk` | Przy starcie sesji otwiera ekran kierowcy w Edge na pełnym ekranie. |
+| `-KeepVideo` | Nie zmieniaj trybu wyświetlania gry (domyślnie agent uruchamia AC w oknie bez ramki na cały ekran). |
 | `-Reinstall` | Ponowna instalacja zależności agenta. |
 | `-NoBrowser` | Bez otwierania ekranu stanowiska. |
 

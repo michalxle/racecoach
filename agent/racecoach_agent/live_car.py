@@ -567,6 +567,46 @@ class CompoundCache:
         self.path.write_text(json.dumps(data, ensure_ascii=False, indent=1), encoding="utf-8")
 
 
+class GameCompounds:
+    """Mieszanki opon odczytane z gry przez aplikację Lua RaceCoach Ghost (CSP: ac.getTyresName/LongName).
+
+    Układ: int version; int count; int current; char shortName[16][16]; char longName[16][48].
+    Indeks na liście = numer mieszanki w setupie ([TYRES] VALUE), od 0.
+    """
+
+    CHANNEL = "AcTools.CSP.Limited.RaceCoachCar"
+    FORMAT = "<iii256s768s"
+
+    def __init__(self, buffer=None):
+        import mmap
+        import struct
+        self.struct = struct
+        if buffer is None:
+            if os.name != "nt":
+                raise RuntimeError("Kanał CSP wymaga Windows")
+            buffer = mmap.mmap(-1, struct.calcsize(self.FORMAT), tagname="Local\\" + self.CHANNEL)
+        self.buffer = buffer
+
+    def read(self):
+        """[{"index", "name", "short"}] albo [] (aplikacja w grze jeszcze nie odczytała auta)."""
+        version, count, _, shorts, longs = self.struct.unpack_from(self.FORMAT, self.buffer, 0)
+        if version < 1 or not 0 < count <= 16:
+            return []
+
+        def text(raw, i, size):
+            return raw[i * size:(i + 1) * size].split(b"\0", 1)[0].decode("utf-8", "replace").strip()
+        result = []
+        for i in range(count):
+            short, name = text(shorts, i, 16), text(longs, i, 48)
+            if short:
+                result.append({"index": i, "name": name or short, "short": short})
+        return result
+
+    def close(self):
+        if hasattr(self.buffer, "close"):
+            self.buffer.close()
+
+
 def compounds_for(game_dir, data_dir, car):
     found = read_compounds(game_dir, car)
     if found:

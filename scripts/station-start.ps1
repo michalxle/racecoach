@@ -21,6 +21,7 @@ param(
     [string]$DDControl = "",
     [ValidateRange(-1, 100)][int]$MaxStrength = -1,
     [switch]$NoOverlayWindow,
+    [switch]$KeepVideo,
     [switch]$Kiosk,
     [switch]$NoBrowser,
     [switch]$Reinstall
@@ -86,6 +87,7 @@ $agentArgs = @("-m", "racecoach_agent", "--game-dir", $GameDir, "--documents", $
 if (-not $NoBrowser) { $agentArgs += "--screen" }
 if ($NoOverlayWindow) { $agentArgs += "--no-overlay-window" }
 if ($Kiosk) { $agentArgs += "--kiosk" }
+if ($KeepVideo) { $agentArgs += "--keep-video" }
 if ($config.PSObject.Properties["hardware"] -and $config.hardware -and $config.hardware -ne "off") {
     if (-not ($config.PSObject.Properties["ddcontrol"] -and $config.ddcontrol)) { Stop-WithError "Baza DD wymaga -DDControl ze ścieżką do wheel-control." }
     $strength = 25

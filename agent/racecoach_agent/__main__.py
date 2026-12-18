@@ -28,6 +28,8 @@ def main():
     parser.add_argument("--voice", choices=["zofia", "marek", "system"], default="zofia",
                         help="głos komunikatów: neuronowy Zofia/Marek (internet, pakiet edge-tts) albo syntezator Windows")
     parser.add_argument("--screen", action="store_true", help="po starcie otwórz ekran stanowiska w przeglądarce")
+    parser.add_argument("--keep-video", action="store_true",
+                        help="nie zmieniaj trybu wyświetlania gry (domyślnie: okno bez ramki na cały ekran)")
     args = parser.parse_args()
     if not 0 <= args.max_strength <= 100:
         parser.error("--max-strength musi należeć do zakresu 0–100")
@@ -44,6 +46,7 @@ def main():
     except OSError:
         parser.error("Inny agent RaceCoach już działa na tym komputerze")
     launcher = Launcher(args.game_dir, args.documents, args.data)
+    launcher.borderless = not args.keep_video
     if args.restore_config:
         launcher.restore()
         return

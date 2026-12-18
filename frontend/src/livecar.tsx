@@ -279,7 +279,7 @@ export function CarLiveControls({
             30–60 s, auto zostaje w boksie; przy okazji nowy komplet opon i
             naprawa), przywraca ABS/TC i sprawdza mieszankę.
             {!live.compounds?.length &&
-              " Brak listy mieszanek tego auta na stanowisku – opony wybierze kursant w menu pit stopu (rozpakuj dane auta w Content Managerze)."}
+              " Lista mieszanek pojawi się, gdy gra wczyta auto (aplikacja RaceCoach w CSP). Do tego czasu opony wybierze kursant w menu pit stopu."}
           </p>
         </div>
       )}
