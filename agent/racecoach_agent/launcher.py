@@ -267,10 +267,12 @@ class Launcher:
 
     def keep_borderless(self):
         """Okno gry bez ramki na cały monitor (wołane w trakcie uruchamiania i co kilka sekund w jeździe)."""
-        if self.borderless and self.process is not None and self.process.poll() is None:
+        process = self.process
+        pid = getattr(process, "pid", None)
+        if self.borderless and pid and process.poll() is None:
             try:
-                return make_borderless(self.process.pid)
-            except OSError:
+                return make_borderless(pid)
+            except Exception:   # tryb okna nie może przerwać uruchamiania ani jazdy
                 return False
         return False
 

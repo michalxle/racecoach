@@ -501,6 +501,8 @@ class LiveCar:
         self.sender = sender                     # KeySender: po przeładowaniu gry nowy proces
         self.fuel = None
         self.max_fuel = None
+        self.guide = None            # droga do boksu (pitlane.pit_guide) albo None
+        self.pit_entry_m = None      # metry do wjazdu do alei po wezwaniu
 
     def set_pid(self, pid):
         if self.sender is not None:
@@ -508,6 +510,17 @@ class LiveCar:
 
     def take_events(self):
         return self.assists.take_events() + self.pit.take_events()
+
+    def pit_overlay(self):
+        """Wskazówka drogi do boksu dla nakładek (tylko w trakcie wezwania)."""
+        pit = self.pit.state()
+        if pit["status"] not in ("called", "pitlane", "service", "stopped"):
+            return None
+        out = {"active": True, "status": pit["status"], "tyres": (pit["request"] or {}).get("tyres", ""),
+               "entry_m": self.pit_entry_m if pit["status"] == "called" else None}
+        if self.guide:
+            out["path"] = self.guide["map"]
+        return out
 
     def state(self):
         return {"assists": self.assists.state(), "pit": self.pit.state(), "compound": self.compound,

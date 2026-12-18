@@ -121,6 +121,14 @@ class AppFiles:
             log.debug("Nie można zapisać %s: %s", name, exc)
             return False
 
+    def write_pitlane(self, guide):
+        """Linia alei serwisowej toru bieżącej sesji (pitlane.py) dla aplikacji Lua w grze."""
+        if guide:
+            data = {k: guide[k] for k in ("entry_progress", "length_m", "x", "y", "z")}
+        else:
+            data = {"none": True}
+        return self._write("pitlane.json", {"id": time.time(), **data})
+
     def update(self, state, reference, desktop_overlay):
         live = state.get("live") or {}
         session = state.get("session") or {}
@@ -128,7 +136,9 @@ class AppFiles:
                 "tips": state.get("tips"), "best_ms": live.get("best_ms"), "pb_ms": state.get("pb_ms"),
                 "ref_label": (state.get("ref") or {}).get("label", ""), "layout": state.get("layout") or {},
                 "screen": screen_size(self.documents), "desktop_overlay": bool(desktop_overlay),
-                "ghost": bool(state.get("ghost"))}
+                "ghost": bool(state.get("ghost")),
+                # Wezwanie do boksu: aplikacja Lua rysuje wtedy drogę do alei zamiast znacznika wzorca.
+                "pit": {k: (state.get("pit") or {}).get(k) for k in ("active", "status")} if state.get("pit") else None}
         # Pamięć podręczna zmienia się dopiero po udanym zapisie – nieudany zapis zostanie ponowiony.
         if data != self.last and self._write("overlay.json", {**data, "id": time.time()}):
             self.last = data

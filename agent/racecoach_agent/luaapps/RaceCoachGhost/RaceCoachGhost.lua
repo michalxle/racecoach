@@ -8,6 +8,8 @@
 local base = ac.getFolder(ac.FolderID.ACAppsPython) .. '/RaceCoach/'
 local ref, refId, enabled = nil, nil, true
 local reloadTimer = 0
+-- Wezwanie do boksu: linia alei z pitlane.json (agent, z ai/pit_lane.ai toru) i stan wezwania z overlay.json.
+local pit, pitId, pitStatus = nil, nil, nil
 
 local function readJson(name)
   local raw = io.load(base .. name, nil)
@@ -19,6 +21,13 @@ end
 local function reload()
   local overlay = readJson('overlay.json') or {}
   enabled = overlay.ghost ~= false
+  pitStatus = overlay.pit and overlay.pit.active and overlay.pit.status or nil
+  local lane = readJson('pitlane.json')
+  if not lane or lane.none or not lane.x then
+    pit, pitId = nil, nil
+  elseif lane.id ~= pitId then
+    pit, pitId = lane, lane.id
+  end
   local data = readJson('reference.json')
   if not data or data.none or not data.t or not data.x then
     ref, refId = nil, nil
@@ -48,9 +57,62 @@ end
 local up = vec3(0, 1, 0)
 local fill, edge = rgbm(0.35, 0.8, 1, 0.3), rgbm(0.35, 0.8, 1, 0.9)
 
+-- Droga do boksu: pomarańczowe strzałki na wjeździe do alei (gdy wjazd jest blisko) i wzdłuż alei.
+local pitColor, pitFill = rgbm(1, 0.55, 0.15, 1), rgbm(1, 0.55, 0.15, 0.25)
+local pitIndex = 1
+local APPROACH_M, ARROW_STEP, ARROWS_AHEAD = 700, 4, 14
+
+local function pitPoint(i)
+  return vec3(pit.x[i], pit.y[i] + 0.4, pit.z[i])
+end
+
+local function nearestPitIndex(pos)
+  local n, best, bestD = #pit.x, pitIndex, math.huge
+  for i = 1, n do
+    local dx, dz = pit.x[i] - pos.x, pit.z[i] - pos.z
+    local d = dx * dx + dz * dz
+    if d < bestD then best, bestD = i, d end
+  end
+  return best, math.sqrt(bestD)
+end
+
+local function arrowsFrom(first, count)
+  local n = #pit.x
+  for k = 0, count - 1 do
+    local a = first + k * ARROW_STEP
+    local b = a + ARROW_STEP - 1
+    if b > n then return end
+    render.debugArrow(pitPoint(a), pitPoint(b), 0.9, pitColor)
+  end
+end
+
+local function drawPitGuide(car)
+  if car.isInPitlane then
+    -- W alei: strzałki od bieżącej pozycji do przodu (do stanowiska gra zatrzymuje auto sama).
+    pitIndex = nearestPitIndex(car.position)
+    arrowsFrom(math.min(pitIndex + 2, #pit.x), ARROWS_AHEAD)
+    local ok, box = pcall(function () return car.pitTransform and car.pitTransform.position end)
+    if ok and box then render.circle(box + vec3(0, 0.05, 0), vec3(0, 1, 0), 2.2, pitFill, pitColor) end
+    return
+  end
+  if pitStatus ~= 'called' then return end
+  local ahead = ((pit.entry_progress or 0) - (car.splinePosition or 0)) % 1 * (pit.length_m or 0)
+  if ahead > APPROACH_M then return end
+  -- Przed wjazdem: duży znacznik na początku alei i strzałki prowadzące w nią.
+  local entry = vec3(pit.x[1], pit.y[1] + 0.05, pit.z[1])
+  render.circle(entry, vec3(0, 1, 0), 3.5, pitFill, pitColor)
+  render.debugArrow(entry + vec3(0, 6, 0), entry + vec3(0, 1.2, 0), 1.5, pitColor)
+  arrowsFrom(1, ARROWS_AHEAD)
+  pcall(render.debugText, entry + vec3(0, 7, 0), string.format('BOKS  %d m', math.floor(ahead)), pitColor, 2)
+end
+
 render.on('main.root.transparent', function ()
-  if not enabled or not ref then return end
   local car = ac.getCar(0)
+  if pitStatus and pit and car then
+    drawPitGuide(car)
+    return
+  end
+  if not enabled or not ref then return end
   if not car or car.isInPitlane then return end
   local x, z, dx, dz, progress = refPoint(car.lapTimeMs)
   if not x then return end
@@ -138,7 +200,7 @@ local compoundsTimer = 0
 function script.update(dt)
   reloadTimer = reloadTimer - dt
   if reloadTimer <= 0 then
-    reloadTimer = 2
+    reloadTimer = 1
     reload()
   end
   compoundsTimer = compoundsTimer - dt
@@ -152,4 +214,5 @@ function script.windowMain(dt)
   ui.text(ref and enabled and 'Wzorzec na torze: aktywny' or 'Wzorzec na torze: brak/wyłączony')
   ui.text(events and 'Zapis kontaktów: aktywny' or 'Zapis kontaktów: niedostępny')
   ui.text(carInfo and carInfo.count > 0 and ('Mieszanki opon: ' .. carInfo.count) or 'Mieszanki opon: brak odczytu')
+  ui.text(pit and ('Aleja serwisowa: ' .. #pit.x .. ' punktów' .. (pitStatus and ' · wezwanie aktywne' or '')) or 'Aleja serwisowa: brak (tor bez pit_lane.ai)')
 end

@@ -230,8 +230,15 @@ function renderStatic() {
     $('#w-msg').classList.add('fresh');
     setTimeout(() => $('#w-msg').classList.remove('fresh'), 8000);
   }
-  if (!session.goal && !msg) $('#msg-text').textContent = 'Brak wiadomości.';
-  $('#w-msg').style.opacity = session.goal || msg ? 1 : 0.55;
+  // Wezwanie do boksu: odległość do wjazdu do alei, potem etap.
+  const pit = st.pit;
+  $('#msg-pit').textContent = !pit ? ''
+    : pit.status === 'called' ? (pit.entry_m != null ? `BOKS → ${pit.entry_m} m` : 'ZJEDŹ DO BOKSU')
+    : pit.status === 'pitlane' ? 'ALEJA – JEDŹ DO SWOJEGO STANOWISKA'
+    : pit.status === 'service' ? 'ZMIANA W BOKSIE…'
+    : 'BOKS – CZEKAJ NA SYGNAŁ';
+  if (!session.goal && !msg && !pit) $('#msg-text').textContent = 'Brak wiadomości.';
+  $('#w-msg').style.opacity = session.goal || msg || pit ? 1 : 0.55;
   const tips = st.tips;
   if (tips) {
     $('#tips-lap').textContent = `po okrążeniu ${tips.lap_no}`;
@@ -413,10 +420,39 @@ function drawGameMap() {
       drawCornerBadge(x, y, c.n);
     }
   }
+  drawPitPath(px, pz, ini, rot, k, ox, oy);
   drawRivals(px, pz, ini, rot, k, ox, oy, W, H);
   drawCar(ox, oy);
   ctx.restore();
   return true;
+}
+// Aleja serwisowa na minimapie w trakcie wezwania do boksu (linia z ai/pit_lane.ai toru).
+function drawPitPath(px, pz, ini, rot, k, ox, oy) {
+  const path = st && st.pit && st.pit.path;
+  if (!path || !path.x || path.x.length < 2) return;
+  const sf = ini.SCALE_FACTOR || 1;
+  const c0 = Math.cos(rot), s0 = Math.sin(rot);
+  const at = (i) => {
+    const mx = (path.x[i] + ini.X_OFFSET) / sf - px, mz = (path.z[i] + ini.Z_OFFSET) / sf - pz;
+    return [ox + (mx * c0 - mz * s0) * k, oy + (mx * s0 + mz * c0) * k];
+  };
+  ctx.save();
+  ctx.strokeStyle = '#ff8c26';
+  ctx.lineWidth = 4;
+  ctx.lineCap = 'round';
+  ctx.lineJoin = 'round';
+  ctx.setLineDash([8, 6]);
+  ctx.beginPath();
+  for (let i = 0; i < path.x.length; i++) {
+    const [x, y] = at(i);
+    if (i === 0) ctx.moveTo(x, y); else ctx.lineTo(x, y);
+  }
+  ctx.stroke();
+  ctx.setLineDash([]);
+  const [ex, ey] = at(0);
+  ctx.fillStyle = '#ff8c26';
+  ctx.beginPath(); ctx.arc(ex, ey, 6, 0, Math.PI * 2); ctx.fill();
+  ctx.restore();
 }
 // Pozostali uczestnicy sesji grupowej (pozycje z centrali, ok. 1 raz/s).
 function drawRivals(px, pz, ini, rot, k, ox, oy, W, H) {
@@ -535,6 +571,19 @@ function drawRefMap(s) {
     if (k < from + 4 || k > to - 4) continue;
     const p = at(k);
     drawCornerBadge(p[0], p[1], c.n);
+  }
+  const pitPath = st && st.pit && st.pit.path;
+  if (pitPath && pitPath.x && pitPath.x.length > 1) {
+    ctx.strokeStyle = '#ff8c26';
+    ctx.lineWidth = 4;
+    ctx.setLineDash([8, 6]);
+    ctx.beginPath();
+    for (let i = 0; i < pitPath.x.length; i++) {
+      const p = tx(pitPath.x[i], pitPath.z[i]);
+      if (i === 0) ctx.moveTo(p[0], p[1]); else ctx.lineTo(p[0], p[1]);
+    }
+    ctx.stroke();
+    ctx.setLineDash([]);
   }
   drawCar(ox, oy);
   ctx.restore();

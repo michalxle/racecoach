@@ -68,7 +68,8 @@ body.game .widget { cursor: default; pointer-events: none; }
 #w-msg { width: 320px; }
 .msg-goal { font-size: 13px; color: #c4c9d0; }
 .msg-text { font-size: 17px; line-height: 1.4; margin-top: 4px; }
-.msg-text:empty, .msg-goal:empty { display: none; }
+.msg-text:empty, .msg-goal:empty, .msg-pit:empty { display: none; }
+.msg-pit { font-size: 24px; font-weight: 800; color: var(--accent); letter-spacing: .04em; margin: 2px 0 6px; }
 
 /* Odliczanie startu wyścigu */
 .countdown { position: fixed; left: 50%; top: 28%; transform: translate(-50%, -50%); pointer-events: none;

@@ -283,6 +283,15 @@ odszyfrowywany). Bez listy panel pozwala wpisać skrót, a opony wybiera kursant
 przyjmuje tylko mieszankę dozwoloną na serwerze (`LEGAL_TYRES`), a przeładowanie to ponowne dołączenie
 stanowiska do serwera. Wezwanie można odwołać (poza samym przeładowaniem).
 
+**Droga do boksu.** Po wezwaniu aplikacja Lua RaceCoach Ghost zamiast znacznika wzorca rysuje drogę do boksu
+z linii alei serwisowej toru (`ai/pit_lane.ai`; agent zapisuje ją w `apps/python/RaceCoach/pitlane.json`):
+na 700 m przed wjazdem duży pomarańczowy znacznik na początku alei ze strzałkami w nią i napisem
+„BOKS … m”, a w alei strzałki od bieżącej pozycji do przodu (pozycję stanowiska rysuje, jeśli CSP podaje
+`pitTransform`; zatrzymanie przy stanowisku robi gra). W nakładkach okienko „Instruktor” pokazuje
+„BOKS → 350 m”, potem etap („ALEJA…”, „ZMIANA W BOKSIE…”), a minimapa – aleję przerywaną linią.
+Odległość liczona jest po linii toru do najbliższego punktu `fast_lane.ai` przy wjeździe. Tor bez
+`pit_lane.ai` – zostaje komunikat bez strzałek (okno aplikacji w grze pokazuje „Aleja serwisowa: brak”).
+
 **Odcinki jazdy i analiza.** Zmiana mieszanki, ABS albo TC (przez instruktora albo kursanta) i postój w
 boksie zaczynają nowy odcinek (`stint`); okrążenie, w którym coś się zmieniło, jest oznaczone jako
 mieszane. W szczegółach próby lista okrążeń jest podzielona na odcinki z opisem auta, a nad nią jest

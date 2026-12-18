@@ -23,6 +23,7 @@ from .contacts import ContactFilter
 from .launcher import game_running
 from .live_car import (AssistController, CompoundCache, GameCompounds, KeySender, LiveCar, compounds_for,
                        locked_assists, match_compound, pit_message)
+from .pitlane import entry_distance, pit_guide
 from .overlay import files as overlay_files
 from .overlay import window as overlay_window
 from .overlay.server import OverlayServer
@@ -142,6 +143,7 @@ class Agent:
         else:
             state = {"active": False, "state": self.game, "session": {}, "live": {}, "message": self.idle_message}
         state["layout"] = self.overlay_layout
+        state["pit"] = self.live_car.pit_overlay() if self.live_car and self.active else None
         scenario = (self.active or {}).get("scenario") or {}
         state["ghost"] = bool(coach) and scenario.get("ghost", True) is not False
         # Pozostali kierowcy sesji (z centrali, ok. 1 raz/s) - kropki na minimapie.
@@ -433,7 +435,17 @@ class Agent:
         compounds = []
         if hasattr(self.launcher, "game_dir") and scenario.get("car"):
             compounds = compounds_for(self.launcher.game_dir, self.launcher.data_dir, scenario["car"])
-        return LiveCar(controller, compounds=compounds, sender=press.__self__ if press else None)
+        live = LiveCar(controller, compounds=compounds, sender=press.__self__ if press else None)
+        if hasattr(self.launcher, "game_dir") and scenario.get("track_id"):
+            try:
+                live.guide = pit_guide(self.launcher.game_dir, scenario["track_id"], scenario.get("layout", ""))
+            except Exception:
+                log.exception("Nie udało się odczytać alei serwisowej toru")
+            if self.app_files is not None:
+                self.app_files.write_pitlane(live.guide)
+            if live.guide is None:
+                log.info("Tor bez ai/pit_lane.ai – wezwanie do boksu bez strzałek na torze")
+        return live
 
     def plan_pit(self, live, payload):
         """Czy obsługę w boksie zrobi agent (przeładowanie gry z nowym setupem), czy kursant w menu gry."""
@@ -499,6 +511,7 @@ class Agent:
         compound = memory_text(graphics.tyre_compound)
         live.compound = compound
         self.read_game_compounds(live)
+        live.pit_entry_m = entry_distance(live.guide, getattr(graphics, "progress", 0.0))
         live.fuel = round(float(physics.fuel), 1) if getattr(physics, "fuel", None) is not None else None
         if live.max_fuel is None and getattr(reader, "maps", None):
             try:
@@ -728,6 +741,7 @@ class Agent:
                     coach.pop("layout", None)
                     coach.pop("map", None)
                     coach.pop("rivals", None)
+                    coach.pop("pit", None)
                 beat = {"version": AGENT_VERSION, "game": self.game,
                     "hardware": hardware, "capabilities": capabilities, "catalog": catalog,
                     "active_attempt": self.active["attempt_id"] if self.active else None,
