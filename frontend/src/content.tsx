@@ -2,6 +2,7 @@ import { useEffect, useId, useMemo, useRef, useState } from "react";
 import type { FormEvent, KeyboardEvent, ReactNode } from "react";
 import { Check, ChevronDown, Search } from "lucide-react";
 import { api, post } from "./api";
+import { Tip } from "./dialogs";
 import type { CarSettings, Data, Exercise } from "./types";
 
 export type ContentCar = {
@@ -415,8 +416,8 @@ function trackDetail(t: ContentTrack) {
   const map = t.track_id
     ? "mapa w systemie"
     : t.has_ai
-      ? "mapa zostanie pobrana"
-      : "brak linii AI – niedostępny";
+      ? "mapa pobierze się sama"
+      : "niedostępny – tor nie ma zapisanej linii jazdy";
   return [
     t.country,
     t.length_m ? `${(t.length_m / 1000).toFixed(2)} km` : "",
@@ -431,6 +432,9 @@ function trackDetail(t: ContentTrack) {
  * `initial` - edycja istniejącego scenariusza; `quick` - szybki przejazd (bez nazwy, trybu i profilu DD,
  * a `extra` dokłada uczestników sesji).
  */
+/** Wyższe temperatury gra po cichu obcina (backend: TEMP_MAX_C). */
+const TEMP_MAX = 36;
+
 export function ExerciseForm({
   data,
   onSubmit,
@@ -440,6 +444,7 @@ export function ExerciseForm({
   extra,
   submitLabel,
   note,
+  rainBlocked = "",
 }: {
   data: Data;
   onSubmit: (body: ScenarioBody) => Promise<unknown>;
@@ -449,6 +454,8 @@ export function ExerciseForm({
   extra?: ReactNode;
   submitLabel?: string;
   note?: ReactNode;
+  /** Powód, dla którego wybrane stanowisko nie pokaże deszczu (pusty = pokaże). */
+  rainBlocked?: string;
 }) {
   const { content, error: loadError } = useContent();
   const [v, setV] = useState({
@@ -458,8 +465,8 @@ export function ExerciseForm({
     weather: initial?.conditions.weather ?? "3_clear",
     time: initial?.conditions.time ?? "13:00",
     duration: String(initial?.duration ?? (quick ? 20 : 15)),
-    air_temp: String(initial?.conditions.air_temp ?? 22),
-    road_temp: String(initial?.conditions.road_temp ?? 29),
+    air_temp: String(Math.min(TEMP_MAX, initial?.conditions.air_temp ?? 22)),
+    road_temp: String(Math.min(TEMP_MAX, initial?.conditions.road_temp ?? 29)),
     grip: String(Math.round((initial?.conditions.grip ?? 1) * 100)),
     rain: String(Math.round((initial?.conditions.rain ?? 0) * 100)),
     mode: initial?.mode ?? "either",
@@ -517,7 +524,8 @@ export function ExerciseForm({
   }));
   const pickedTrack = trackOptions.find((o) => o.value === v.track);
   const pickedCar = cars.find((c) => c.id === v.car);
-  const rain = Number(v.rain);
+  // Stanowisko bez deszczu: pole jest zablokowane, więc liczy się jak 0%.
+  const rain = rainBlocked ? 0 : Number(v.rain);
   const suggested = [
     pickedTrack?.label,
     pickedCar?.name ?? v.car,
@@ -586,20 +594,19 @@ export function ExerciseForm({
     min: number,
     max: number,
     type = "number",
+    tip?: string,
   ) => (
     <label>
-      {label}
+      <span>
+        {label} {tip && <Tip>{tip}</Tip>}
+      </span>
       <input
         type={type}
         min={type === "number" ? min : type === "time" ? "08:00" : undefined}
         max={type === "number" ? max : type === "time" ? "18:00" : undefined}
-        title={
-          type === "time"
-            ? "Assetto Corsa na stanowisku uruchamia jazdę w godzinach 08:00–18:00"
-            : undefined
-        }
         required
-        value={v[key]}
+        disabled={key === "rain" && !!rainBlocked}
+        value={key === "rain" && rainBlocked ? "0" : v[key]}
         onChange={(e) => set(key, e.target.value)}
       />
     </label>
@@ -662,12 +669,41 @@ export function ExerciseForm({
           options={weather}
           onChange={(value) => set("weather", value)}
         />
-        {num("rain", "Deszcz na starcie (%)", 0, 100)}
-        {num("time", "Pora dnia (08:00–18:00)", 0, 0, "time")}
+        {num(
+          "rain",
+          "Deszcz na starcie (%)",
+          0,
+          100,
+          "number",
+          rainBlocked ||
+            "Deszcz zobaczą tylko stanowiska z modułem RainFX w Custom Shaders Patch. Pozostałe odmówią startu z deszczem.",
+        )}
+        {num(
+          "time",
+          "Pora dnia",
+          0,
+          0,
+          "time",
+          "Od 08:00 do 18:00 – w innych godzinach gra nie uruchomi jazdy.",
+        )}
         {num("duration", "Długość sesji (min)", 1, 180)}
-        {num("air_temp", "Temperatura powietrza (°C)", -10, 50)}
-        {num("road_temp", "Temperatura toru (°C)", -10, 80)}
-        {num("grip", "Przyczepność (%)", 50, 100)}
+        {num("air_temp", "Temperatura powietrza (°C)", 0, TEMP_MAX)}
+        {num(
+          "road_temp",
+          "Temperatura toru (°C)",
+          0,
+          TEMP_MAX,
+          "number",
+          "Cieplejszy asfalt szybciej rozgrzewa opony. Gra ustawia od 0 do 36°C.",
+        )}
+        {num(
+          "grip",
+          "Przyczepność (%)",
+          50,
+          100,
+          "number",
+          "100% to nagumowany, czysty tor. Niższa wartość uczy delikatności.",
+        )}
         {!quick && (
           <label>
             Tryb
@@ -682,19 +718,24 @@ export function ExerciseForm({
           </label>
         )}
       </div>
-      <p className="muted">
-        Deszcz na starcie i zmiany pogody podczas jazdy wymagają na stanowisku
-        Custom Shaders Patch z WeatherFX. Godzina 08:00–18:00.
-      </p>
+      {rainBlocked && (
+        <p className="muted">Deszcz wyłączony – {rainBlocked}.</p>
+      )}
       {!quick && (
         <label>
-          Profil bazy wymagany w ćwiczeniu
+          <span>
+            Siła i kąt kierownicy{" "}
+            <Tip>
+              Zwykle każdy jeździ na swoich ustawieniach. Wymuś je tylko wtedy,
+              gdy wszyscy mają ćwiczyć na identycznej kierownicy.
+            </Tip>
+          </span>
           <select
             value={v.profile}
             onChange={(e) => set("profile", e.target.value)}
           >
-            <option value="off">Zachowaj bieżący profil stanowiska</option>
-            <option value="on">Zastosuj i potwierdź wskazany profil</option>
+            <option value="off">Jak ustawił kursant lub stanowisko</option>
+            <option value="on">Takie same dla wszystkich</option>
           </select>
         </label>
       )}

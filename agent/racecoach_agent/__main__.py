@@ -11,6 +11,7 @@ from .hardware import Hardware
 from .launcher import Launcher
 from .runtime import Agent
 from .storage import AgentStore
+from .updater import RESTART
 
 
 def main():
@@ -84,6 +85,10 @@ def main():
         agent.close()
         store.close()
         lock.close()
+    if agent.restart:
+        if os.getenv("RACECOACH_SUPERVISED") == "1":
+            sys.exit(RESTART)       # START-Stanowisko.bat uruchomi nową wersję (i doinstaluje nowe biblioteki)
+        os.execv(sys.executable, [sys.executable, "-m", "racecoach_agent", *sys.argv[1:]])
 
 
 if __name__ == "__main__":

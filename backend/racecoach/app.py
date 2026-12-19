@@ -370,12 +370,14 @@ def create_app(data_dir: str | Path | None = None, demo=False, bootstrap_admin=T
 
     @app.get("/api/stations")
     def list_stations(actor=Depends(instructor)):
+        from .agent_update import version_state
         records = db.all("SELECT id,name,description,simulated,last_seen,state,max_strength,token_secret IS NOT NULL AS token_stored "
                          "FROM stations WHERE archived=0 ORDER BY name")
         for row in records:
             row["token_stored"] = bool(row["token_stored"])
             row["state"] = json.loads(row["state"])
             row["online"] = row["last_seen"] is not None and time.time() - row["last_seen"] < 12
+            row["version"] = "" if row["simulated"] else version_state(row["state"], app.state.agent_build)
             row["attempt"] = db.one("SELECT a.id,a.trainee_id,u.name AS trainee_name,a.run_id FROM attempts a JOIN users u ON u.id=a.trainee_id WHERE a.station_id=? AND a.status IN ('preparing','ready','running','stopping','attention') ORDER BY a.created DESC LIMIT 1", (row["id"],))
             queue_of = getattr(app.state, "queue_of", None)
             row["queue"] = queue_of(row["id"]) if queue_of else []

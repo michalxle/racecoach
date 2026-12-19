@@ -48,12 +48,13 @@ def central_path(method, path):
 
 
 class OverlayServer:
-    def __init__(self, state, reference, map_file, port=31399, proxy=None, connection=None):
+    def __init__(self, state, reference, map_file, port=31399, proxy=None, connection=None, backdrop=None):
         """state(), reference() → dict; map_file() → ścieżka map.png bieżącego toru albo None;
         proxy(method, path, query, body) → (status, bytes, content_type) – zapytanie do centrali z tokenem;
         connection = (stan(), połącz(adres, token)) – formularz połączenia z centralą (/ustawienia)."""
         self.state, self.reference, self.map_file, self.port = state, reference, map_file, port
         self.proxy = proxy
+        self.backdrop = backdrop or (lambda: None)   # zdjęcie toru (tło zasłony)
         self.connection = connection
         self.assets = {}
         self.httpd = None
@@ -113,8 +114,8 @@ class OverlayServer:
                         return self.send(200, json.dumps(outer.state(), ensure_ascii=False).encode(), "application/json")
                     if path == "/reference":
                         return self.send(200, json.dumps(outer.reference()).encode(), "application/json")
-                    if path == "/map.png":
-                        file = outer.map_file()
+                    if path in ("/map.png", "/tlo.png"):
+                        file = outer.map_file() if path == "/map.png" else outer.backdrop()
                         if file:
                             return self.send(200, Path(file).read_bytes(), "image/png")
                         return self.send(404, b"Nie znaleziono", "text/plain; charset=utf-8")

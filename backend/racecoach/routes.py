@@ -85,6 +85,10 @@ def register_routes(app, db):
     from .coaching import register_coaching_routes, register_overlay_routes
     register_coaching_routes(app, db)
     register_overlay_routes(app, db)
+    from .lap_rules import register_lap_rules
+    register_lap_rules(app, db)
+    from .agent_update import register_agent_update
+    register_agent_update(app, db)
     from .extras import register_extras
     register_extras(app, db)
     from .station_screen import register_station_screen

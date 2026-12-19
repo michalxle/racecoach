@@ -26,6 +26,23 @@ def game_running():
 STEAM_APP = "244210"
 
 
+# Gra sama obcina temperatury powietrza i asfaltu: 45 °C daje 36 °C, a −10 °C daje 0 °C.
+TEMP_MAX_C = 36
+
+
+def conditions_check(requested, physics, graphics):
+    """Warunki odczytane z gry i różnice względem scenariusza (puste = zgodne)."""
+    actual = {"air_temp": round(float(physics.air_temp), 1), "road_temp": round(float(physics.road_temp), 1),
+              "grip": round(float(graphics.grip), 3)}
+    issues = []
+    for key, label, unit, scale, tolerance in (("air_temp", "temperatura powietrza", "°C", 1, 1.5),
+                                               ("road_temp", "temperatura toru", "°C", 1, 1.5), ("grip", "przyczepność", "%", 100, .02)):
+        wanted = requested.get(key)
+        if wanted is not None and abs(actual[key] - wanted) > tolerance:
+            issues.append(f"{label}: w grze {actual[key] * scale:.0f}{unit}, w scenariuszu {wanted * scale:.0f}{unit}")
+    return {"actual": actual, "issues": issues}
+
+
 def steam_env():
     """Środowisko procesu gry. Bez identyfikatora aplikacji acs.exe uruchomiony bezpośrednio zamyka się
     i prosi Steam o ponowny start, a ten otwiera zwykły launcher zamiast przygotowanej sesji."""
@@ -100,6 +117,9 @@ class Launcher:
         live_weather = scenario["mode"] != "multiplayer" and self.weather.available()
         # W sesji grupowej deszcz przychodzi z AssettoServer przez CSP; lokalnego kontrolera nie instalujemy.
         server_weather = scenario["mode"] == "multiplayer" and bool((scenario.get("connection") or {}).get("csp_weather"))
+        if scenario["conditions"].get("rain", 0) and self.weather.available() and not self.weather.rain_available():
+            raise RuntimeError("Gra na tym stanowisku nie pokazuje deszczu: zainstalowany Custom Shaders Patch nie ma modułu RainFX. "
+                               "Wybierz scenariusz bez deszczu albo inne stanowisko")
         if scenario["conditions"].get("rain", 0) and not live_weather:
             if scenario["mode"] == "multiplayer" and not server_weather:
                 raise RuntimeError("Deszcz w sesji grupowej wymaga AssettoServer z CSP WeatherFX na komputerze centrali; nie zostanie uruchomiony jako suchy")
@@ -139,7 +159,7 @@ class Launcher:
         conditions = scenario["conditions"]
         hour, minute = map(int, conditions["time"].split(":"))
         config["LIGHTING"] = {"SUN_ANGLE": str((hour + minute / 60 - 13) * 16), "TIME_MULT": "1", "CLOUD_SPEED": "0.2"}
-        config["TEMPERATURE"] = {"AMBIENT": str(conditions["air_temp"]), "ROAD": str(conditions["road_temp"])}
+        config["TEMPERATURE"] = {"AMBIENT": str(min(conditions["air_temp"], TEMP_MAX_C)), "ROAD": str(min(conditions["road_temp"], TEMP_MAX_C))}
         config["WEATHER"] = {"NAME": conditions["weather"]}
         config["WIND"] = {"SPEED_KMH_MIN": "0", "SPEED_KMH_MAX": "0", "DIRECTION_DEG": "0"}
         config["DYNAMIC_TRACK"] = {"SESSION_START": str(conditions["grip"] * 100), "RANDOMNESS": "0", "LAP_GAIN": "0", "SESSION_TRANSFER": "100"}

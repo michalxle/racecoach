@@ -76,6 +76,7 @@ def make_game(tmp_path, csp=True):
     if csp:
         (game / "extension/config").mkdir(parents=True)
         (game / "extension/config/weather_fx.ini").write_text("[BASIC]\nCONTROLLER=sol\n")
+        (game / "extension/config/rain_fx.ini").write_text("[BASIC]\nENABLED=1\n")
     return game
 
 

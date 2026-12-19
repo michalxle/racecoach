@@ -180,7 +180,7 @@ wymaga internetu i pakietu `edge-tts` (instalowany przez `START-Stanowisko.bat`)
 frazy są zapamiętywane. Bez internetu agent czyta polskim głosem Windows (`--voice system` wymusza go).
 Do wyboru: `william` (domyślny, męski, lekko głębszy, wielojęzyczny), `zofia` (polski, kobiecy, spokojny),
 `marek` (polski, męski), `ava` i `andrew` (wielojęzyczne – płynniejsza intonacja, lekki obcy akcent). Wybór na stanowisku
-(zapamiętywany): `START-Stanowisko.bat -Voice ava`. Próbki: `glos-probki` w folderze analizy.
+(zapamiętywany): `START-Stanowisko.bat -Voice ava`. Próbka domyślnego głosu: `docs/probki-glosow`.
 Gdy nie ma ani jednego, ani drugiego, karta stanowiska w panelu pokazuje ostrzeżenie „Głos: …”.
 Na czas komunikatu agent **ścisza samą grę** (proces `acs.exe` w mikserze Windows) do 25% i płynnie
 przywraca głośność po komunikacie – głos przebija się przez silnik, a inne programy się nie zmieniają.

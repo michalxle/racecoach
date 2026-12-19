@@ -400,6 +400,7 @@ class PitCall:
         self.laps_at_call = None
         self.reminders = 0
         self.result = None
+        self.ready, self.problem = False, ""   # obsługa skończona – można wyjeżdżać
         self.events = []
         self.updated = None
 
@@ -413,6 +414,7 @@ class PitCall:
                             "auto": bool(request.get("auto")), "tyre_index": request.get("tyre_index"),
                             "manual_reason": request.get("manual_reason") or ""}
             self.status, self.laps_at_call, self.reminders, self.result = "called", None, 0, None
+            self.ready, self.problem = False, ""
             self._event("called")
 
     def cancel(self):
@@ -460,18 +462,22 @@ class PitCall:
                     match = compound_matches(compound, tyres) if tyres else None
                     check = "none" if not tyres else {True: "verified", False: "mismatch", None: "unverified"}[match]
                     self.result = {"tyres": check, "compound": compound}
+                    if self.problem:
+                        self.result["reason"] = self.problem
                     self.status = "done"
                     self._event("done", **self.result)
                     notices.append("done")
         return notices
 
-    def serviced(self, compound=""):
-        """Gra wczytana z nowymi ustawieniami; auto stoi w boksie – wyjazd zamknie pit stop."""
+    def serviced(self, compound="", problem=""):
+        """Gra wczytana z nowymi ustawieniami; auto stoi w boksie – wyjazd zamknie pit stop.
+
+        ``problem``: gra wczytała się, ale nie przyjęła części ustawień – kursant i tak może jechać."""
         with self.lock:
             if self.status != "service":
                 return
-            self.status = "stopped"
-            self._event("serviced", compound=compound)
+            self.status, self.ready, self.problem = "stopped", True, problem
+            self._event("serviced", compound=compound, reason=problem)
 
     def failed(self, reason):
         with self.lock:
@@ -492,7 +498,8 @@ class PitCall:
     def state(self):
         with self.lock:
             return {"status": self.status, "request": dict(self.request) if self.request else None,
-                    "reminders": self.reminders, "result": self.result, "updated": self.updated}
+                    "reminders": self.reminders, "result": self.result, "updated": self.updated,
+                    "ready": self.ready, "problem": self.problem}
 
 
 def pit_message(request):
@@ -505,7 +512,8 @@ def pit_message(request):
     if request.get("fuel"):
         parts.append(f"paliwo {request['fuel']} l")
     if request.get("setup"):
-        parts.append("ustawienia auta")
+        from .voice import setup_words
+        parts.append(", ".join(setup_words(request["setup"])))
     if request.get("repair"):
         parts.append("naprawa")
     if request.get("auto"):
@@ -543,7 +551,7 @@ class LiveCar:
         pit = self.pit.state()
         if pit["status"] not in ("called", "pitlane", "service", "stopped"):
             return None
-        out = {"active": True, "status": pit["status"], "tyres": (pit["request"] or {}).get("tyres", ""),
+        out = {"active": True, "status": pit["status"], "ready": pit["ready"], "tyres": (pit["request"] or {}).get("tyres", ""),
                "entry_m": self.pit_entry_m if pit["status"] == "called" else None}
         if self.guide:
             out["path"] = self.guide["map"]
@@ -552,7 +560,8 @@ class LiveCar:
 
     def state(self):
         return {"assists": self.assists.state(), "pit": self.pit.state(), "compound": self.compound,
-                "compounds": [{"short": c["short"], "name": c["name"]} for c in self.compounds], "setup": self.setup}
+                "compounds": [{"short": c["short"], "name": c["name"]} for c in self.compounds], "setup": self.setup,
+                "fuel": self.fuel, "max_fuel": self.max_fuel}
 
 
 # ------------------------------------------------------------------ automatyczna zmiana opon w boksie

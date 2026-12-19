@@ -90,7 +90,15 @@ if (-not $NoFirewall) {
 Write-Step "Centrala (panel instruktora)"
 $central = Start-Process -FilePath $Python -ArgumentList @("-m", "racecoach", "--host", "0.0.0.0", "--port", "$Port") -NoNewWindow -PassThru
 try {
-    if (-not (Wait-Server $baseUrl 60)) { Stop-WithError "Centrala nie odpowiada po 60 s - sprawdź komunikaty powyżej (np. zajęty port: -Port 8002)." }
+    if (-not (Wait-Server $baseUrl 60 $central)) {
+        if ($central.HasExited) {
+            if (Get-NetTCPConnection -LocalPort $Port -State Listen -ErrorAction SilentlyContinue) {
+                Stop-WithError "Port $Port jest zajęty przez inny program. Uruchom z innym portem, np. START-Admin.bat -Port 8002."
+            }
+            Stop-WithError "Centrala nie wystartowała. Najczęściej działa już druga centrala na tych samych danych - zamknij jej okno (Ctrl+C) i spróbuj ponownie. Dokładna przyczyna jest w ostatnich liniach powyżej."
+        }
+        Stop-WithError "Centrala nie odpowiada po 60 s - sprawdź komunikaty powyżej."
+    }
     # Dane startowe tylko do wyświetlenia. Hasło można zmienić w panelu, więc logowanie nim nie może być warunkiem startu.
     $bootstrap = Join-Path $LiveDir "bootstrap.json"
     $panel = $null

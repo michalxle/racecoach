@@ -10,7 +10,7 @@ SLOTS = 8
 # int version; int counter; int kind[8]; float x[8]; float z[8]; float speed[8]; float progress[8]; int lap[8]; int other[8];
 FORMAT = "<ii" + f"{SLOTS}i" + f"{SLOTS}f" * 4 + f"{SLOTS}i" * 2
 SIZE = struct.calcsize(FORMAT)
-KINDS = {1: "contact_car", 2: "contact_wall"}
+KINDS = {1: "contact_car", 2: "contact_wall", 3: "kerb"}
 
 
 class EventsChannel:

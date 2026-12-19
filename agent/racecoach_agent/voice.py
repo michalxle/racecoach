@@ -132,6 +132,9 @@ HINTS = [
 FIRST_LAP = "Pierwsze okrążenie zapisane. Od następnego podpowiem, gdzie szukać czasu."
 INVALID_LAP = ("To okrążenie się nie liczy, auto wyjechało poza tor. Następne będzie lepsze.",
                "Okrążenie nieważne, było poza torem. Spokojnie, jedziemy dalej.")
+VOID_LAP = {"uderzenie w barierę": "To okrążenie się nie liczy, był kontakt z barierą.",
+            "kontakt z autem": "To okrążenie się nie liczy, był kontakt z innym autem.",
+            "jazda po tarce": "To okrążenie się nie liczy, było za dużo jazdy po tarkach."}
 BETTER = {
     "session": ("Świetnie, najlepsze okrążenie sesji! Szybciej o {d}.", "Brawo, nowy najlepszy czas sesji! Szybciej o {d}."),
     "pb": ("Brawo, nowy rekord osobisty! Szybciej o {d}.", "Rekord osobisty poprawiony o {d}. Tak trzymaj!"),
@@ -175,7 +178,8 @@ def lap_phrase(tips):
     variant = int(tips.get("lap_no") or 0)
     summary = str(tips.get("summary", ""))
     if tips.get("valid") is False or "Okrążenie nieważne" in summary:
-        return INVALID_LAP[variant % 2] if tips.get("reason", "poza torem") == "poza torem" else None
+        reason = tips.get("reason", "poza torem")
+        return INVALID_LAP[variant % 2] if reason == "poza torem" else VOID_LAP.get(reason)
     delta = tips.get("delta_ms")
     if summary.startswith("Lepiej") and delta is not None:
         source = SOURCE_BY_LABEL.get(str(tips.get("vs", "")), "exercise")
@@ -202,7 +206,7 @@ PIT_DRIVE_THROUGH_PHRASE = "Nie było postoju w boksie. Przy następnym zjeździ
 PIT_STOPPED_PHRASE = "Jesteś w boksie. Wybierz w menu to, o co prosił instruktor."
 PIT_DONE_PHRASE = "Pit stop zrobiony. Na wyjeździe spokojnie rozgrzej opony."
 PIT_MISMATCH_PHRASE = "Uwaga: w aucie jest inna mieszanka opon, niż prosił instruktor."
-PIT_SERVICE_PHRASE = "Świetnie, zostań w boksie. Resztą zajmiemy się my, gra na chwilę się przeładuje."
+PIT_SERVICE_PHRASE = "Świetnie, zostań w boksie. Za kilkanaście sekund ruszysz dalej."
 PIT_SERVICED_PHRASE = "Gotowe, wszystko zrobione. Możesz spokojnie wyjeżdżać z boksu."
 
 
@@ -214,16 +218,57 @@ def assist_phrase(assist, action, state):
     return f"{name} {dict(off=off, up=up, down=down).get(action, '')}.".replace(" .", ".")
 
 
+# Grupy ustawień auta: do powiedzenia jednym słowem, niezależnie od liczby kół i pozycji w menu gry.
+SETUP_WORDS = [(r"^PRESSURE", "ciśnienie opon"), (r"^CAMBER", "pochylenie kół"), (r"^TOE", "zbieżność"),
+               (r"^WING", "skrzydła"), (r"^ARB", "stabilizatory"), (r"^SPRING|^PROGRESSIVE|^HELPER", "sprężyny"),
+               (r"^ROD_LENGTH|^RIDE|HEIGHT", "wysokość auta"), (r"^DAMP|^BUMP|^REBOUND|^PACKER", "amortyzatory"),
+               (r"BIAS|BRAKE", "hamulce"), (r"^DIFF", "dyferencjał"), (r"GEAR|FINAL", "przełożenia"),
+               (r"^ENGINE_LIMITER", "ogranicznik obrotów")]
+
+
+def setup_words(names):
+    """Zmieniane grupy ustawień, bez powtórzeń („ciśnienie opon” dla czterech kół)."""
+    words = []
+    for name in names:
+        word = next((text for pattern, text in SETUP_WORDS if re.search(pattern, name)), "inne ustawienia auta")
+        if word not in words:
+            words.append(word)
+    return words
+
+
+def and_list(parts):
+    return parts[0] if len(parts) == 1 else ", ".join(parts[:-1]) + " i " + parts[-1]
+
+
+def litres(n):
+    return f"{n} {'litra' if int(n) == 1 else 'litrów'}"   # „zatankujemy do 36 litrów” (dopełniacz)
+
+
+def pit_work(request):
+    """Co zrobi obsługa: najpierw opony i paliwo, potem najwyżej dwie grupy ustawień z nazwy."""
+    parts = []
+    if request.get("tyres"):
+        parts.append(f"założymy opony {request['tyres']}")
+    if request.get("refuel"):
+        parts.append("zatankujemy do pełna")
+    elif request.get("fuel"):
+        parts.append(f"zatankujemy do {litres(request['fuel'])}")
+    words = setup_words(request.get("setup") or {})
+    if words:
+        parts.append("zmienimy " + (and_list(words) if len(words) <= 2 else "kilka ustawień auta"))
+    if request.get("repair"):
+        parts.append("naprawimy auto")
+    return parts
+
+
 def pit_phrase(request):
     if request.get("auto"):
         # Obsługę robi agent: kursant tylko zjeżdża i staje, niczego nie wybiera.
         parts = ["Zapraszamy do boksu na tym okrążeniu. Zatrzymaj się na swoim stanowisku, resztą zajmiemy się my."]
-        if request.get("tyres"):
-            parts.append(f"Założymy opony {request['tyres']}.")
-        if request.get("refuel"):
-            parts.append("Zatankujemy auto.")
-        if request.get("repair"):
-            parts.append("Naprawimy też auto.")
+        work = pit_work(request)
+        if work:
+            text = and_list(work)
+            parts.append(text[0].upper() + text[1:] + ".")
         note = " ".join(str(request.get("note") or "").split()).rstrip(".!")
         if note:
             parts.append(note[0].upper() + note[1:] + ".")

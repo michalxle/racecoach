@@ -134,6 +134,9 @@ export type PitState = {
     manual_reason?: string;
   };
   reminders: number;
+  /** Obsługa skończona – kursant może wyjeżdżać */
+  ready?: boolean;
+  problem?: string;
   result: null | { tyres: string; compound: string; reason?: string };
 };
 /** Ustawienie z menu setupu auta podane przez grę (zakres i bieżąca wartość). */
@@ -152,6 +155,10 @@ export type SetupItem = {
 export type CarLive = {
   setup?: SetupItem[];
   simulated?: boolean;
+  fuel?: number | null;
+  max_fuel?: number | null;
+  focus_lost?: boolean;
+  conditions?: { issues: string[] } | null;
   compound: string;
   compounds?: { short: string; name: string }[];
   assists: {
@@ -176,6 +183,8 @@ export type Station = {
   /** Limit mocy bazy ustawiony w panelu; null = limit podany przy starcie stanowiska. */
   max_strength?: number | null;
   online: boolean;
+  /** Wersja agenta względem centrali ("" = nieznana) */
+  version?: "" | "current" | "different";
   simulated: number;
   last_seen: number | null;
   state: {
@@ -217,6 +226,7 @@ export type Scenario = {
   voice?: boolean;
   grid_start?: boolean;
   auto_start?: boolean;
+  pit_time_s?: number;
 };
 export type QueueEntry = {
   id: string;
@@ -240,6 +250,8 @@ export type Standing = {
 export type Incident = {
   kind: "offtrack" | "contact_car" | "contact_wall";
   lap_no: number;
+  /** Numer okrążenia w telemetrii (od 0) */
+  lap: number;
   progress: number;
   x: number;
   z: number;
@@ -269,7 +281,16 @@ export type SessionTemplate = {
   }[];
   options: Record<string, unknown>;
 };
+/** Okrążenie zmierzone przez grę: zaliczone albo najszybsze niezaliczone (z powodem). */
+export type LapTimeRow = {
+  lap: number;
+  lap_no: number;
+  time_ms: number;
+  reason?: string;
+};
 export type Attempt = {
+  best?: LapTimeRow | null;
+  void?: LapTimeRow | null;
   id: string;
   run_id: string;
   trainee_id: string;
@@ -314,7 +335,14 @@ export type Run = {
   created: number;
   scenario: Scenario;
   weather_control?: boolean;
-  weather?: { current: WeatherValues; changes: WeatherChangeState[] };
+  weather?: {
+    /** Co pokazuje gra; bez odczytu – wartości zlecone */
+    current: WeatherValues;
+    requested?: WeatherValues;
+    confirmed?: boolean;
+    readings?: { name: string; sim: WeatherValues }[];
+    changes: WeatherChangeState[];
+  };
   server?: {
     alive: boolean;
     kind: string;
@@ -347,6 +375,10 @@ export type Lap = {
   duration: number;
   complete: boolean;
   usable: boolean;
+  /** Zaliczone według zasad instruktora */
+  counted: boolean;
+  outlap: boolean;
+  reason: string;
   /** "game" – oficjalny czas z gry (iLastTime), "telemetry" – przybliżony z telemetrii */
   time_source?: "game" | "telemetry";
   samples: number;
@@ -385,6 +417,8 @@ export type Analysis = {
   single?: boolean;
   partial?: boolean;
   valid?: boolean;
+  outlap?: boolean;
+  reason?: string;
   coverage?: [number, number];
   quality: {
     current_samples: number;

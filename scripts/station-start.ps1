@@ -118,5 +118,13 @@ Write-Host "  Ekran stanowiska: http://127.0.0.1:31399/stanowisko"
 Write-Host "  Pierwsze uruchomienie: wpisz tam adres IP centrali i token stanowiska."
 Write-Host "  Zatrzymanie: Ctrl+C w tym oknie (nie krzyżykiem - agent przywraca konfigurację AC)."
 Write-Host "==============================================================" -ForegroundColor Green
-& $Python @agentArgs
+# Kod 75: agent pobrał z centrali nową wersję (przycisk w panelu instruktora) – uruchamiamy ją w tym samym oknie.
+$env:RACECOACH_SUPERVISED = "1"
+while ($true) {
+    & $Python @agentArgs
+    if ($LASTEXITCODE -ne 75) { break }
+    Write-Host "Nowa wersja agenta - uruchamiam ponownie..." -ForegroundColor Green
+    Initialize-Agent
+    $agentArgs = @($agentArgs | Where-Object { $_ -ne "--screen" })
+}
 Write-Host "Agent zatrzymany. Możesz zamknąć to okno." -ForegroundColor Yellow

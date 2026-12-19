@@ -19,6 +19,7 @@ from fastapi import Depends, HTTPException
 
 from .app import instructor, require_row, station
 from .db import LIGHT_SCENARIO, dump
+from .lap_rules import best_times
 from .models import OverlayLayout, ReviewUpdate
 
 PSEUDO = {"id": "station-screen", "role": "instructor"}
@@ -84,6 +85,7 @@ def register_station_screen(app, db):
             row["scenario"].pop("connection", None)
             row["sample_count"] = db.one("SELECT COALESCE(SUM(count),0) AS n FROM telemetry_chunks WHERE attempt_id=?",
                                          (row["id"],))["n"]
+            row["best"], row["void"] = best_times(db, row["id"])
         current = db.one("SELECT a.trainee_id,u.name FROM attempts a JOIN users u ON u.id=a.trainee_id WHERE a.station_id=? "
                          "ORDER BY a.created DESC LIMIT 1", (source["id"],))
         active = db.one("SELECT id FROM attempts WHERE station_id=? AND status IN ('preparing','ready','running','stopping') "

@@ -8,6 +8,12 @@ class Model(BaseModel):
     model_config = ConfigDict(extra="forbid", allow_inf_nan=False)
 
 
+class AgentModel(Model):
+    """Dane od stanowiska. Nowszy agent może przysłać pola, których ta centrala nie zna: pomijamy je, zamiast
+    odrzucać całą wiadomość (stanowisko wyglądałoby wtedy na offline). Różnicę wersji pokazuje panel."""
+    model_config = ConfigDict(extra="ignore", allow_inf_nan=False)
+
+
 class Login(Model):
     email: str = Field(max_length=200)
     password: str = Field(max_length=200)
@@ -87,10 +93,13 @@ class PlanItemUpdate(Model):
     note: str = Field(default="", max_length=4000)
 
 
+TEMP_MAX_C = 36   # gra po cichu obcina wyższe temperatury powietrza i asfaltu, a ujemne zamienia na 0
+
+
 class Conditions(Model):
     weather: str = Field(default="3_clear", min_length=1, max_length=100, pattern=r"^[A-Za-z0-9_.-]+$")
-    air_temp: float = Field(default=22, ge=-10, le=50)
-    road_temp: float = Field(default=29, ge=-10, le=80)
+    air_temp: float = Field(default=22, ge=0, le=TEMP_MAX_C)
+    road_temp: float = Field(default=29, ge=0, le=TEMP_MAX_C)
     grip: float = Field(default=1, ge=0.5, le=1)
     rain: float = Field(default=0, ge=0, le=1)
     time: str = Field(default="13:00", pattern=r"^(?:[01]\d|2[0-3]):[0-5]\d$")
@@ -193,6 +202,8 @@ class SessionOptions(Model):
     grid_start: bool = False
     # Start gry od razu po potwierdzeniu gotowości wszystkich stanowisk (bez drugiego kliknięcia).
     auto_start: bool = False
+    # Wyścig: stały czas każdej obsługi w boksie doliczany do wyniku. Samo przeładowanie gry zależy od komputera.
+    pit_time_s: int = Field(default=15, ge=0, le=120)
 
     @model_validator(mode="after")
     def unique_participants(self):
@@ -219,8 +230,9 @@ class QuickRunCreate(SessionOptions):
     car_settings: CarSettings | None = None
 
 
-class Heartbeat(Model):
+class Heartbeat(AgentModel):
     version: str = Field(max_length=40)
+    build: str = Field(default="", max_length=64)   # skrót plików agenta – do wykrywania innej wersji
     game: Literal["idle", "starting", "live", "paused", "error"] = "idle"
     hardware: dict = Field(default_factory=dict)
     capabilities: list[str] = Field(default_factory=list, max_length=30)
@@ -237,12 +249,12 @@ class Heartbeat(Model):
     error: str | None = Field(default=None, max_length=2000)
 
 
-class CommandResult(Model):
+class CommandResult(AgentModel):
     status: Literal["accepted", "running", "succeeded", "failed", "rejected", "unknown"]
     result: dict = Field(default_factory=dict)
 
 
-class Sample(Model):
+class Sample(AgentModel):
     seq: int = Field(ge=0)
     t: float = Field(ge=0)
     lap: int = Field(ge=0)
@@ -263,7 +275,7 @@ class Sample(Model):
     r: float | None = Field(default=None, ge=-100, le=100)
 
 
-class TelemetryBatch(Model):
+class TelemetryBatch(AgentModel):
     chunk_id: str = Field(min_length=1, max_length=100)
     samples: list[Sample] = Field(min_length=1, max_length=1000)
 
@@ -275,7 +287,7 @@ class TelemetryBatch(Model):
         return self
 
 
-class AttemptFinish(Model):
+class AttemptFinish(AgentModel):
     status: Literal["completed", "interrupted", "failed"]
     config: dict = Field(default_factory=dict)
     note: str = Field(default="", max_length=4000)
@@ -299,7 +311,7 @@ class Section(Model):
         return self
 
 
-class LapEvent(Model):
+class LapEvent(AgentModel):
     lap_no: int = Field(ge=1, le=100000)
     lap: int = Field(ge=0, le=100000)
     time_ms: int = Field(gt=0, le=24 * 3600 * 1000)
@@ -311,10 +323,22 @@ class LapEvent(Model):
     race_lap: bool | None = None
     tips: dict = Field(default_factory=dict)
     trace: dict | None = None
+    # Co się wydarzyło na okrążeniu (koła poza torem, tarki, kontakty, boks) – do oceny według zasad instruktora.
+    facts: dict | None = None
     # Odcinek jazdy (nowy po pit stopie albo zmianie opon/ABS/TC); mixed = zmiana w trakcie tego okrążenia.
     stint: int = Field(default=1, ge=1, le=1000)
     mixed: bool = False
     car: dict | None = None
+
+
+class LapRules(Model):
+    """Kiedy okrążenie się liczy (ranking, rekordy, najlepszy czas). Okrążenia z boksem nie liczą się nigdy."""
+    offtrack: bool = True                              # wyjazd poza tor…
+    tyres_out: int = Field(default=2, ge=0, le=3)      # …czyli więcej niż tyle kół poza linią naraz
+    wall: bool = False                                 # uderzenie w barierę
+    car: bool = False                                  # kontakt z innym autem
+    kerb: bool = False                                 # jazda po tarkach…
+    kerb_limit: int = Field(default=0, ge=0, le=200)   # …więcej niż tyle najazdów na okrążenie
 
 
 class AssistChange(Model):
@@ -335,9 +359,11 @@ class PitCallIn(Model):
 class ReplayStart(Model):
     station_id: str
     lap: int | None = Field(default=None, ge=0)
+    # Początek odtwarzania w sekundach nagrania, np. chwilę przed incydentem.
+    start_s: float | None = Field(default=None, ge=0, le=7 * 24 * 3600)
 
 
-class CarEvent(Model):
+class CarEvent(AgentModel):
     kind: Literal["assist", "assist_manual", "assist_manual_cleared", "pit"]
     t: float = Field(default=0, ge=0, le=7 * 24 * 3600)
     lap_no: int = Field(default=0, ge=0, le=100000)
@@ -347,7 +373,7 @@ class CarEvent(Model):
     detail: dict = Field(default_factory=dict)
 
 
-class CarEvents(Model):
+class CarEvents(AgentModel):
     events: list[dict] = Field(min_length=1, max_length=200)
 
 
@@ -360,7 +386,7 @@ class OverlayLayout(Model):
     off: dict[str, bool] = Field(default_factory=dict)
 
 
-class StationContent(Model):
+class StationContent(AgentModel):
     cars: list[dict] = Field(default_factory=list, max_length=5000)
     tracks: list[dict] = Field(default_factory=list, max_length=5000)
     weather: list[dict] = Field(default_factory=list, max_length=500)
@@ -440,7 +466,7 @@ class KeepQuick(Model):
     title: str = Field(min_length=2, max_length=150)
 
 
-class Incident(Model):
+class Incident(AgentModel):
     kind: Literal["offtrack", "contact_car", "contact_wall"]
     lap_no: int = Field(default=0, ge=0, le=100000)
     progress: float = Field(default=0, ge=0, le=1)
@@ -451,7 +477,7 @@ class Incident(Model):
     t: float = Field(default=0, ge=0)
 
 
-class IncidentBatch(Model):
+class IncidentBatch(AgentModel):
     incidents: list[Incident] = Field(min_length=1, max_length=200)
 
 

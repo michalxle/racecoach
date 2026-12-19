@@ -10,6 +10,7 @@ import configparser
 import hashlib
 import json
 import re
+import struct
 from pathlib import Path
 
 
@@ -55,6 +56,20 @@ def _has_data(folder):
     return (folder / "data").is_dir() or (folder / "data.acd").is_file()
 
 
+def has_racing_line(path):
+    """Czy plik linii jazdy da się odczytać. Tory do driftu i parkingi mają sam pusty nagłówek zamiast linii."""
+    try:
+        with open(path, "rb") as f:
+            header = f.read(16)
+            size = path.stat().st_size
+    except OSError:
+        return False
+    if len(header) < 16:
+        return False
+    version, count = struct.unpack_from("<2i", header)
+    return version == 7 and 3 <= count <= 1_000_000 and size >= 16 + count * 20
+
+
 def scan(game_dir):
     game_dir = Path(game_dir)
     cars, tracks, weather = [], [], []
@@ -80,7 +95,7 @@ def scan(game_dir):
             tracks.append({"id": folder.name, "layout": layout, "name": name,
                            "track_name": _text(base.get("name"), name.split(" - ")[0]),
                            "length_m": _length(ui.get("length")), "country": _text(ui.get("country")),
-                           "has_ai": (path / "ai/fast_lane.ai").is_file(), "has_map": (path / "map.png").is_file()})
+                           "has_ai": has_racing_line(path / "ai/fast_lane.ai"), "has_map": (path / "map.png").is_file()})
     root = game_dir / "content/weather"
     for folder in sorted((p for p in root.iterdir() if p.is_dir()), key=lambda p: p.name.lower()) if root.is_dir() else []:
         weather.append({"id": folder.name, "name": weather_name(folder)})

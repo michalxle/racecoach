@@ -2,6 +2,8 @@ import { Fragment, useEffect, useMemo, useState } from "react";
 import { Award, Medal, Timer, Trophy } from "lucide-react";
 import { api, date } from "./api";
 import { SearchSelect } from "./content";
+import { LapRulesPanel, reasonText } from "./laprules";
+import { Tip } from "./dialogs";
 import type { Data } from "./types";
 import { assistValue } from "./livecar";
 
@@ -19,6 +21,8 @@ export type CoachState = {
     last_ms?: number | null;
     last_valid?: boolean;
     best_ms?: number | null;
+    void?: { time_ms: number; reason: string } | null;
+    last_reason?: string;
   };
   pb_ms?: number | null;
   ref?: { label: string } | null;
@@ -36,6 +40,7 @@ export type ClassRow = {
   total_ms: number;
   best_ms: number | null;
   gap_ms: number | null;
+  pit_stops?: number;
   finished: boolean;
 };
 
@@ -76,7 +81,12 @@ export function CoachLive({ coach }: { coach: CoachState }) {
         <div>
           <span>Ostatnie</span>
           <strong
-            className={`mono ${live.last_ms && live.last_valid === false ? "bad" : ""}`}
+            className={`mono ${live.last_ms && live.last_valid === false ? "uncounted" : ""}`}
+            title={
+              live.last_valid === false
+                ? `Niezaliczone: ${reasonText(live.last_reason)}`
+                : undefined
+            }
           >
             {ms(live.last_ms)}
           </strong>
@@ -86,6 +96,11 @@ export function CoachLive({ coach }: { coach: CoachState }) {
           <strong className="mono">
             {ms(live.best_ms)} <small>/ {ms(coach.pb_ms)}</small>
           </strong>
+          {live.void && (!live.best_ms || live.void.time_ms < live.best_ms) && (
+            <small className="uncounted">
+              {ms(live.void.time_ms)} – {reasonText(live.void.reason)}
+            </small>
+          )}
         </div>
       </div>
       {coach.tips && (
@@ -123,7 +138,11 @@ export function Classification({ rows }: { rows: ClassRow[] }) {
             <td>{r.position}</td>
             <td>
               {r.trainee_name}
-              <small> · {r.station_name}</small>
+              <small>
+                {" "}
+                · {r.station_name}
+                {r.pit_stops ? ` · boks: ${r.pit_stops}` : ""}
+              </small>
             </td>
             <td>{r.laps}</td>
             <td className="mono">{ms(r.total_ms)}</td>
@@ -146,6 +165,7 @@ type LapRow = {
   lap_no: number;
   time_ms: number;
   valid: boolean;
+  outlap?: boolean;
   offtracks: number;
   reason: string;
   tips: Partial<CoachTips>;
@@ -268,16 +288,22 @@ export function AttemptCoach({ attemptId }: { attemptId: string }) {
                 <b>Okrążenie {l.lap_no}</b>
                 <span
                   className={`mono ${l.time_ms === best ? "best" : ""}`}
-                  title={l.valid ? undefined : `Nieważne: ${l.reason}`}
+                  title={
+                    l.valid
+                      ? undefined
+                      : `Nie liczy się: ${reasonText(l.reason)}`
+                  }
                 >
                   {ms(l.time_ms)}
                 </span>
                 <span className="muted">
                   {l.valid
                     ? l.offtracks
-                      ? `${l.offtracks} wyjazdów`
-                      : "czyste"
-                    : `nieważne (${l.reason || "poza torem"})`}
+                      ? `zaliczone, wyjazdy poza tor: ${l.offtracks}`
+                      : "zaliczone"
+                    : l.outlap
+                      ? "wyjazdowe z boksu – nie liczy się"
+                      : `niezaliczone: ${reasonText(l.reason)}`}
                 </span>
               </div>
               {l.mixed && (
@@ -340,6 +366,16 @@ type Profile = {
     rank: number | null;
     drivers: number;
     progress: { date: number; time_ms: number }[];
+    void?: { time_ms: number; reason: string } | null;
+  }[];
+  uncounted: {
+    track: string;
+    layout: string;
+    car: string;
+    cond: string;
+    track_name: string;
+    time_ms: number;
+    reason: string;
   }[];
   races: {
     run_id: string;
@@ -386,11 +422,15 @@ export function Rankings({
   data,
   privileged,
   selfId,
+  notify,
 }: {
   data: Data;
   privileged: boolean;
   selfId: string;
+  notify: (text: string, error?: boolean) => void;
 }) {
+  // Zmiana zasad przelicza okrążenia, więc tabele trzeba wczytać od nowa.
+  const [version, setVersion] = useState(0);
   const [combos, setCombos] = useState<Combo[]>([]),
     [combo, setCombo] = useState(""),
     [board, setBoard] = useState<BoardRow[]>([]),
@@ -400,22 +440,22 @@ export function Rankings({
     api<Combo[]>("/combos")
       .then((list) => {
         setCombos(list);
-        if (list[0])
-          setCombo(
-            `${list[0].track}|${list[0].layout}|${list[0].car}|${list[0].cond}`,
-          );
+        const keys = list.map(
+          (c) => `${c.track}|${c.layout}|${c.car}|${c.cond}`,
+        );
+        setCombo((old) => (keys.includes(old) ? old : (keys[0] ?? "")));
       })
       .catch(() => setCombos([]));
-  }, []);
+  }, [version]);
   useEffect(() => {
-    if (!combo) return;
+    if (!combo) return setBoard([]);
     const [track, layout, car, cond] = combo.split("|");
     api<BoardRow[]>(
       `/leaderboard?${new URLSearchParams({ track, layout, car, cond })}`,
     )
       .then(setBoard)
       .catch(() => setBoard([]));
-  }, [combo]);
+  }, [combo, version]);
   useEffect(() => {
     if (!trainee && privileged && data.trainees[0])
       setTrainee(data.trainees[0].id);
@@ -425,14 +465,14 @@ export function Rankings({
     api<Profile>(`/trainees/${trainee}/profile`)
       .then(setProfile)
       .catch(() => setProfile(null));
-  }, [trainee]);
+  }, [trainee, version]);
   const options = useMemo(
     () =>
       combos.map((c) => ({
         value: `${c.track}|${c.layout}|${c.car}|${c.cond}`,
         // Mokre i suche okrążenia nie są porównywalne – osobne rankingi.
         label: `${c.track_name || c.track} · ${data.carNames[c.car] ?? c.car} · ${c.cond === "wet" ? "mokro" : "sucho"}`,
-        detail: `rekord ${ms(c.record_ms)} · ${c.drivers} kursantów · ${c.valid_laps} ważnych okrążeń`,
+        detail: `rekord ${ms(c.record_ms)} · kursanci: ${c.drivers} · zaliczone okrążenia: ${c.valid_laps}`,
       })),
     [combos, data.carNames],
   );
@@ -443,11 +483,18 @@ export function Rankings({
           <div className="eyebrow">WYNIKI</div>
           <h1>Rankingi i rekordy.</h1>
           <p>
-            Najlepsze ważne okrążenia na każdej kombinacji auta i toru, rekordy
-            osobiste, postęp i osiągnięcia kursantów.
+            Najlepsze zaliczone okrążenia dla każdego auta i toru, rekordy
+            osobiste i postęp.
           </p>
         </div>
       </div>
+      <LapRulesPanel
+        privileged={privileged}
+        onSaved={(text) => {
+          notify(text);
+          setVersion((v) => v + 1);
+        }}
+      />
       <div className="rankings-grid">
         <section className="panel">
           <div className="panel-heading">
@@ -466,8 +513,8 @@ export function Rankings({
               />
             ) : (
               <p className="muted">
-                Ranking pojawi się po pierwszych okrążeniach zmierzonych przez
-                trenera na stanowisku.
+                Ranking pojawi się po pierwszym zaliczonym okrążeniu. Okrążenie
+                z wyjazdem z boksu się nie liczy.
               </p>
             )}
             {board.length > 0 && (
@@ -531,7 +578,7 @@ export function Rankings({
                     <b>{profile.stats.laps}</b> okrążeń
                   </div>
                   <div>
-                    <b>{profile.stats.valid_laps}</b> ważnych
+                    <b>{profile.stats.valid_laps}</b> zaliczonych
                   </div>
                   <div>
                     <b>{profile.stats.distance_km}</b> km
@@ -555,6 +602,12 @@ export function Rankings({
                         <Sparkline points={r.progress.map((p) => p.time_ms)} />
                         <div className="record-time">
                           <span className="mono">{ms(r.best_ms)}</span>
+                          {r.void && r.void.time_ms < r.best_ms && (
+                            <small className="uncounted">
+                              {ms(r.void.time_ms)} niezaliczone:{" "}
+                              {reasonText(r.void.reason)}
+                            </small>
+                          )}
                           <small>
                             {r.rank ? `${r.rank}. z ${r.drivers}` : ""}
                           </small>
@@ -563,7 +616,35 @@ export function Rankings({
                     ))}
                   </ul>
                 ) : (
-                  <p className="muted">Brak ważnych okrążeń.</p>
+                  <p className="muted">Brak zaliczonych okrążeń.</p>
+                )}
+                {profile.uncounted.length > 0 && (
+                  <>
+                    <h3>
+                      Jeszcze bez zaliczonego okrążenia{" "}
+                      <Tip>
+                        Na tych torach jest już czas, ale każde okrążenie
+                        złamało zasady zaliczania. Przejedź jedno czysto, a
+                        trafi do rankingu.
+                      </Tip>
+                    </h3>
+                    <ul className="records">
+                      {profile.uncounted.map((r) => (
+                        <li key={`${r.track}|${r.layout}|${r.car}|${r.cond}`}>
+                          <div>
+                            <b>{r.track_name || r.track}</b>
+                            <small>{data.carNames[r.car] ?? r.car}</small>
+                          </div>
+                          <div className="record-time">
+                            <span className="mono uncounted">
+                              {ms(r.time_ms)}
+                            </span>
+                            <small>{reasonText(r.reason)}</small>
+                          </div>
+                        </li>
+                      ))}
+                    </ul>
+                  </>
                 )}
                 {profile.races.length > 0 && (
                   <>

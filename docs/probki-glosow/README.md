@@ -1,17 +1,10 @@
-# Próbki głosów RaceCoach
+# Głos trenera RaceCoach
 
-Każdy folder to jeden głos (`START-Stanowisko.bat -Voice <nazwa>`), a w nim te same komunikaty:
+Domyślny głos to `william` (wielojęzyczny, męski, lekko głębszy). Próbki w folderze `william`:
 
-- `1-wskazowka.mp3` – „W trzecim zakręcie spróbuj zahamować odrobinę później, tam jest jeszcze czas.”
-- `2-rekord.mp3` – „Świetnie, najlepsze okrążenie sesji! Szybciej o trzy dziesiąte sekundy.”
-- `3-wezwanie-do-boksu.mp3` – „Zapraszamy do boksu na tym okrążeniu. Zatrzymaj się na swoim stanowisku, resztą zajmiemy się my. Założymy opony H.”
-- `4-po-zmianie-opon.mp3` – „Gotowe, wszystko zrobione. Możesz spokojnie wyjeżdżać z boksu.”
-- `5-wiadomosc-instruktora.mp3` – „Instruktor mówi: świetnie, utrzymaj to tempo jeszcze przez dwa okrążenia.”
-- `6-abs.mp3` – „ABS zmniejszony.”
+- `1-wskazowka.mp3` – wskazówka po okrążeniu,
+- `2-wezwanie-do-boksu.mp3` – wezwanie do boksu,
+- `3-wiadomosc-instruktora.mp3` – wiadomość od instruktora.
 
-| Folder | Głos |
-|---|---|
-| `zofia` | polski, kobiecy, wolniej i łagodniej (domyślny) |
-| `marek` | polski, męski, spokojniej |
-| `ava` | wielojęzyczny, kobiecy, płynniejsza intonacja |
-| `andrew` | wielojęzyczny, męski, ciepły |
+Inny głos na stanowisku: `START-Stanowisko.bat -Voice zofia` (albo `marek`, `ava`, `andrew`, `system`). Próbki pozostałych głosów
+są na gałęzi `usuniete-rzeczy`.

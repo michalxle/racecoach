@@ -20,6 +20,7 @@ import sys
 log = logging.getLogger(__name__)
 
 GAME_TITLE = "Assetto Corsa"
+CURTAIN_TITLE = "RaceCoach – przerwa w boksie"   # tytuł strony nakładek, gdy pokazuje zasłonę (overlay.js)
 
 
 def _game_client_rect() -> tuple[int, int, int, int] | None:
@@ -103,6 +104,8 @@ def run_overlay_window(url: str, follow_game: bool = True) -> int:
         rect = _game_client_rect() if follow_game else None
         if rect is None and follow_game and sys.platform == "win32":
             # Chowamy dopiero po 3 s bez okna gry (zmiana trybu, ładowanie), nie przy jednym nieudanym odczycie.
+            if view.title() == CURTAIN_TITLE:
+                return      # przeładowanie w boksie: zasłona zostaje na ekranie, choć okna gry chwilowo nie ma
             last["missing"] += 1
             if last["missing"] >= 3 and view.isVisible():
                 view.hide()
@@ -120,6 +123,8 @@ def run_overlay_window(url: str, follow_game: bool = True) -> int:
                 g = QRect(round(x / ratio), round(y / ratio), round(w / ratio), round(h / ratio))
             view.setGeometry(g)
             last["rect"] = key
+            if view.isVisible():
+                _keep_on_top(int(view.winId()))     # nowe okno gry po przeładowaniu nie może przykryć zasłony
         if not view.isVisible():
             view.show()
             _make_click_through(int(view.winId()))

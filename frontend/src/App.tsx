@@ -13,6 +13,7 @@ import {
 import { ApiError, api, post } from "./api";
 import { Rankings } from "./coaching";
 import { ControlsPage } from "./controlspage";
+import { confirmDialog, DialogHost } from "./dialogs";
 import type { Content } from "./content";
 import type {
   Attempt,
@@ -61,15 +62,22 @@ export default function App() {
   const onDirty = useCallback((dirty: boolean) => {
     unsaved.current = dirty;
   }, []);
-  const setPage = (next: Page) => {
+  const setPage = async (next: Page) => {
     if (
       unsaved.current &&
       next !== page &&
-      !window.confirm("Masz niezapisane zmiany sterowania. Porzucić je?")
+      !(await confirmDialog({
+        title: "Porzucić zmiany sterowania?",
+        text: "Zmian w zakładce Sterowanie jeszcze nie zapisano.",
+        confirm: "Porzuć zmiany",
+        cancel: "Wróć do sterowania",
+        danger: true,
+      }))
     )
       return;
     unsaved.current = false;
     showPage(next);
+    window.scrollTo(0, 0);
   };
   useEffect(() => {
     const warn = (e: BeforeUnloadEvent) => {
@@ -178,7 +186,7 @@ export default function App() {
   );
   function openAnalysis(id: string) {
     setAttemptId(id);
-    setPage("analysis");
+    void setPage("analysis");
   }
   async function action(
     path: string,
@@ -257,7 +265,7 @@ export default function App() {
     );
     if (kind === "pair") setSecret(result as { name: string; token: string });
     const warning = (result as { warning?: string | null })?.warning;
-    if (kind === "run" || kind === "quick") setPage("stations");
+    if (kind === "run" || kind === "quick") void setPage("stations");
     await refresh();
     setModal(null);
     setToast({
@@ -310,7 +318,7 @@ export default function App() {
           href="#"
           onClick={(e) => {
             e.preventDefault();
-            setPage("overview");
+            void setPage("overview");
           }}
         >
           <div className="brand-mark">
@@ -326,7 +334,7 @@ export default function App() {
             <button
               key={n.id}
               className={current === n.id ? "nav-item active" : "nav-item"}
-              onClick={() => setPage(n.id)}
+              onClick={() => void setPage(n.id)}
             >
               <n.icon size={18} />
               {n.name}
@@ -444,6 +452,7 @@ export default function App() {
                 ride={ride}
                 reload={reloadRide}
                 notify={notify}
+                onPage={(p) => void setPage(p)}
               />
             )
           )}
@@ -452,7 +461,7 @@ export default function App() {
               data={data}
               privileged={privileged}
               onModal={setModal}
-              onPage={setPage}
+              onPage={(p) => void setPage(p)}
               onAnalysis={openAnalysis}
             />
           )}
@@ -471,7 +480,7 @@ export default function App() {
               <Trainees
                 data={data}
                 onModal={setModal}
-                onPage={setPage}
+                onPage={(p) => void setPage(p)}
                 onAnalysis={openAnalysis}
                 refresh={refresh}
                 notify={notify}
@@ -533,7 +542,12 @@ export default function App() {
             />
           )}
           {current === "rankings" && (
-            <Rankings data={data} privileged={privileged} selfId={session.id} />
+            <Rankings
+              data={data}
+              privileged={privileged}
+              selfId={session.id}
+              notify={notify}
+            />
           )}
           {current === "controls" && (
             <ControlsPage
@@ -552,6 +566,7 @@ export default function App() {
           RaceCoach <span>System szkolenia techniki jazdy · v0.1</span>
         </footer>
       </div>
+      <DialogHost />
       {account && (
         <MyAccount
           user={session}

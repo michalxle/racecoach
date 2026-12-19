@@ -42,7 +42,7 @@ const STEP: Record<string, number> = {
 
 /** Stan kursanta na stanowisku zwykłymi słowami. */
 export const participantText: Record<string, string> = {
-  preparing: "agent sprawdza grę, auto i tor",
+  preparing: "stanowisko sprawdza grę, auto i tor",
   ready: "gotowe – czeka na start",
   starting: "uruchamianie gry…",
   running: "jedzie",
@@ -178,8 +178,8 @@ export function RunCard({
                 weatherOk
                   ? undefined
                   : run.mode === "individual"
-                    ? "Stanowisko nie zgłasza Custom Shaders Patch z WeatherFX; zmiana pogody podczas jazdy jest niedostępna."
-                    : "Sesja grupowa: zmiana pogody podczas jazdy wymaga AssettoServer (START-Admin.bat -AcServer) albo mostu pogodowego."
+                    ? "To stanowisko nie zmienia pogody w trakcie jazdy – w grze brakuje Custom Shaders Patch."
+                    : "Pogodę w sesji grupowej zmienia AssettoServer. Uruchom centralę z opcją -AcServer (opis w URUCHOMIENIE-LOKALNE.md)."
               }
             >
               Zmień warunki

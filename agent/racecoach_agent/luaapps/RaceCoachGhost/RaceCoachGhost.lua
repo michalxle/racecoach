@@ -22,8 +22,16 @@ local function readJson(name)
   return ok and data or nil
 end
 
+-- Po obsłudze w boksie gra wraca do menu; kursant już siedzi w aucie, więc naciskamy „Jedź” za niego.
+local enterId, enterUntil = nil, 0
+
 local function reload()
   local overlay = readJson('overlay.json') or {}
+  if overlay.enter_car and overlay.enter_car ~= enterId then
+    enterId = overlay.enter_car
+    -- Stary znacznik (z poprzedniej obsługi) nie może ruszyć auta przy kolejnym starcie gry.
+    if os.time() - enterId < 30 then enterUntil = os.clock() + 10 end
+  end
   enabled = overlay.ghost ~= false
   pitStatus = overlay.pit and overlay.pit.active and overlay.pit.status or nil
   local lane = readJson('pitlane.json')
@@ -196,11 +204,37 @@ local function exportSetup()
   if text ~= setupId and io.save(base .. 'setup.json', text) then setupId = text end
 end
 
+-- Najazd na tarkę: nawierzchnia toru, która trzęsie kierownicą. Jeden zapis na jeden najazd.
+local onKerb = false
+
+local function watchKerbs()
+  local car = ac.getCar(0)
+  if not events or not car or car.isInPitlane then return end
+  local now = false
+  for i = 0, 3 do
+    local wheel = car.wheels[i]
+    if wheel.surfaceValidTrack and wheel.surfaceVibrationGain > 0 then now = true end
+  end
+  if now and not onKerb and car.speedKmh > 20 then
+    local slot = events.counter % 8
+    events.kind[slot] = 3
+    events.x[slot], events.z[slot] = car.position.x, car.position.z
+    events.speed[slot], events.progress[slot] = car.speedKmh, car.splinePosition
+    events.lap[slot], events.other[slot] = car.lapCount, 0
+    events.counter = events.counter + 1
+  end
+  onKerb = now
+end
+
 local compoundsTimer = 0
 
 function script.update(dt)
   updateGhost(ac.getCar(0), dt)
   replay.update(dt)
+  watchKerbs()
+  if enterUntil > 0 then
+    if os.clock() > enterUntil or not ac.getSim().isInMainMenu then enterUntil = 0 else ac.tryToStart() end
+  end
   reloadTimer = reloadTimer - dt
   if reloadTimer <= 0 then
     reloadTimer = 1

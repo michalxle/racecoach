@@ -23,8 +23,8 @@ COLUMNS = {"x": "x", "y": "y", "z": "z", "v": "speed", "s": "steer", "g": "throt
 ATTITUDE = ("h", "p", "r")
 
 
-def replay_data(samples, lap=None):
-    """Kolumny próbek dla gry, przerzedzone do 25 na sekundę."""
+def replay_data(samples, lap=None, start_s=None):
+    """Kolumny próbek dla gry, przerzedzone do 25 na sekundę. ``start_s``: od której sekundy nagrania zacząć."""
     if lap is not None:
         samples = [s for s in samples if s["lap"] == lap]
     # Postój przed wyjazdem z boksu i po jeździe nie ma czego pokazać; zostają 2 s przed ruszeniem.
@@ -47,6 +47,8 @@ def replay_data(samples, lap=None):
         data[key] = [round(s.get(name) or 0, 4) for s in chosen]
     if all(key in s for s in chosen for key in ATTITUDE):
         data.update({key: [s[key] for s in chosen] for key in ATTITUDE})
+    if start_s is not None:
+        data["from"] = round(min(max(0.0, start_s - start), max(0.0, data["t"][-1] - 1)), 2)
     return data
 
 
@@ -56,7 +58,7 @@ def register_replays(app, db):
     def state_of(source):
         return json.loads(source["state"] or "{}")
 
-    def blocked(source):
+    def blocked(source, actor):
         """Powód, dla którego stanowisko nie może teraz odtworzyć przejazdu (pusty = może)."""
         if not source["last_seen"] or time.time() - source["last_seen"] > 12:
             return "offline"
@@ -67,7 +69,11 @@ def register_replays(app, db):
             return "odtwarza przejazd"
         if state.get("game") != "idle":
             return "zajęte"
-        return "" if "replay.csp" in state.get("capabilities", []) else "brak Custom Shaders Patch"
+        if "replay.csp" not in state.get("capabilities", []):
+            return "brak Custom Shaders Patch"
+        # Stanowisko zarezerwowane w kolejce należy do następnej osoby; instruktor decyduje sam.
+        first = db.one("SELECT trainee_id FROM station_queue WHERE station_id=? ORDER BY created LIMIT 1", (source["id"],))
+        return "czeka kolejka" if first and actor["role"] != "instructor" and first["trainee_id"] != actor["id"] else ""
 
     def can_stop(source, actor):
         replay = state_of(source).get("replay")
@@ -79,7 +85,7 @@ def register_replays(app, db):
     @app.get("/api/replay/stations")
     def replay_stations(actor=Depends(user)):
         rows = db.all("SELECT * FROM stations WHERE archived=0 AND simulated=0 ORDER BY name")
-        return [{"id": s["id"], "name": s["name"], "blocked": blocked(s), "can_stop": can_stop(s, actor),
+        return [{"id": s["id"], "name": s["name"], "blocked": blocked(s, actor), "can_stop": can_stop(s, actor),
                  "attempt_id": (state_of(s).get("replay") or {}).get("attempt_id") if can_stop(s, actor) else None} for s in rows]
 
     @app.post("/api/attempts/{attempt_id}/replay", status_code=202)
@@ -90,10 +96,10 @@ def register_replays(app, db):
         source = db.one("SELECT * FROM stations WHERE id=? AND archived=0", (body.station_id,))
         if not source:
             raise HTTPException(404, "Nie znaleziono stanowiska")
-        reason = blocked(source)
+        reason = blocked(source, actor)
         if reason:
             raise HTTPException(409, f"Stanowisko „{source['name']}” nie może teraz odtworzyć przejazdu: {reason}")
-        samples = replay_data(load_samples(db, attempt_id), body.lap)
+        samples = replay_data(load_samples(db, attempt_id), body.lap, body.start_s)
         scenario = json.loads(require_row(db, "runs", record["run_id"])["scenario"])
         required = {f"track:{scenario['track_id']}:{scenario['layout']}", "car:" + scenario["car"]}
         if not required.issubset(state_of(source).get("catalog", [])):
@@ -105,7 +111,7 @@ def register_replays(app, db):
             if c.execute("SELECT id FROM commands WHERE station_id=? AND kind='replay_start' AND status IN ('queued','accepted','running')",
                          (source["id"],)).fetchone():
                 raise HTTPException(409, "To stanowisko już uruchamia odtwarzanie")
-            command = enqueue(c, source["id"], "replay_start", {"attempt_id": attempt_id, "lap": body.lap, "scenario": game,
+            command = enqueue(c, source["id"], "replay_start", {"attempt_id": attempt_id, "lap": body.lap, "start_s": body.start_s, "scenario": game,
                                                                "driver": driver, "seconds": samples["t"][-1]}, ttl=150)
             db.audit(actor["id"], "replay.start", attempt_id, body.model_dump(), c)
         return {"command_id": command, "seconds": samples["t"][-1]}
@@ -137,4 +143,4 @@ def register_replays(app, db):
         if not row:
             raise HTTPException(404, "Nie znaleziono zleconego odtwarzania")
         payload = json.loads(row["payload"])
-        return replay_data(load_samples(db, payload["attempt_id"]), payload["lap"])
+        return replay_data(load_samples(db, payload["attempt_id"]), payload["lap"], payload.get("start_s"))

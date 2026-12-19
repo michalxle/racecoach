@@ -22,7 +22,7 @@ def prepare(logged):
     assert logged.post("/api/tracks", json=TRACK).status_code == 201
     station = logged.post("/api/stations", json={"name": "Stanowisko"}).json()
     auth = {"Authorization": "Bearer " + station["token"]}
-    beat = {"version": "0.1.0", "game": "idle", "capabilities": ["ac.launch", "weather.csp"], "catalog": CATALOG}
+    beat = {"version": "0.1.0", "game": "idle", "capabilities": ["ac.launch", "weather.csp", "weather.rain"], "catalog": CATALOG}
     assert logged.post("/api/agent/heartbeat", headers=auth, json=beat).status_code == 200
     exercise = logged.post("/api/exercises", json=DRY).json()["id"]
     plan = logged.post("/api/plans", json={"trainee_id": "anna", "title": "Plan"}).json()["id"]

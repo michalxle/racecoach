@@ -28,7 +28,9 @@ class Physics(C.LittleEndianStructure):
                 ("wheel_slip", V4), ("wheel_load", V4), ("wheel_pressure", V4), ("wheel_angular", V4),
                 ("tyre_wear", V4), ("tyre_dirt", V4), ("tyre_temp", V4), ("camber", V4), ("suspension", V4),
                 ("drs", F), ("tc", F), ("heading", F), ("pitch", F), ("roll", F), ("cg_height", F),
-                ("damage", F * 5), ("tyres_out", I), ("pit_limiter", I), ("abs", F)]
+                ("damage", F * 5), ("tyres_out", I), ("pit_limiter", I), ("abs", F),
+                ("kers_charge", F), ("kers_input", F), ("auto_shifter", I), ("ride_height", F * 2), ("turbo", F),
+                ("ballast", F), ("air_density", F), ("air_temp", F), ("road_temp", F)]
 
 
 class Graphics(C.LittleEndianStructure):

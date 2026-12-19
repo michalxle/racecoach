@@ -12,6 +12,7 @@ from fastapi import Depends, HTTPException
 
 from .accounts import ACTIVE_ATTEMPT
 from .db import dump, uid
+from .training import NO_RAIN, can_rain
 from .models import QuickRunCreate, RideDecision, RideRequestIn, RideStart, RunCreate
 
 REQUEST_TTL = 1800   # zgłoszenie bez decyzji wygasa po 30 min
@@ -67,7 +68,8 @@ def register_rides(app, db):
     @app.get("/api/ride")
     def ride_state(current=Depends(trainee)):
         expire()
-        return {"stations": [{"id": s["id"], "name": s["name"], "description": s["description"], "blocked": blocked(s, current["id"])}
+        return {"stations": [{"id": s["id"], "name": s["name"], "description": s["description"], "blocked": blocked(s, current["id"]),
+                              "rain": bool(s["simulated"]) or can_rain(json.loads(s["state"] or "{}"))}
                              for s in db.all("SELECT * FROM stations WHERE archived=0 ORDER BY name")],
                 "active": own_active(current["id"]),
                 "requests": [describe(r) for r in
@@ -104,7 +106,9 @@ def register_rides(app, db):
     def request_ride(body: RideRequestIn, current=Depends(trainee)):
         expire()
         require_row(db, "tracks", body.track_id)
-        free_station(body.station_id, current["id"])
+        source = free_station(body.station_id, current["id"])
+        if body.conditions.rain and not source["simulated"] and not can_rain(json.loads(source["state"] or "{}")):
+            raise HTTPException(409, f"{source['name']}: {NO_RAIN}")
         if own_active(current["id"]):
             raise HTTPException(409, "Najpierw zakończ trwającą jazdę")
         row_id = uid()

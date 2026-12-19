@@ -28,6 +28,7 @@ import { StationManage } from "./stationadmin";
 import { RecentRuns, RunCard } from "./runs";
 import type { Action } from "./runs";
 import type { CarSettings, Data, Run, SessionTemplate, Station } from "./types";
+import { confirmDialog, Tip } from "./dialogs";
 import { carColors, Meter, TrackMap } from "./visuals";
 import type { MapCar } from "./visuals";
 import {
@@ -36,6 +37,8 @@ import {
   Empty,
   Button,
   PageIntro,
+  canRain,
+  NO_RAIN,
   weatherText,
   changeLabels,
 } from "./ui";
@@ -66,11 +69,11 @@ export function Stations({
       <PageIntro
         eyebrow="POŁĄCZONE STANOWISKA"
         title="Gotowość pod kontrolą."
-        description="Nowa sesja: wybierz co i kto jedzie. Agenci przygotują stanowiska, a gra może ruszyć sama."
+        description="Wybierz, co i kto jedzie. Stanowiska przygotują się same, a gra uruchomi się bez podchodzenia do komputera."
       >
         <Button secondary onClick={() => onModal({ kind: "pair" })}>
           <Plus size={16} />
-          Zarejestruj agenta
+          Dodaj stanowisko
         </Button>
         <Button secondary onClick={() => onModal({ kind: "quick" })}>
           <Gauge size={16} />
@@ -102,7 +105,7 @@ export function Stations({
             <strong>Żadna sesja nie trwa.</strong>
             <span className="muted">
               Wybierz scenariusz albo szybki przejazd, kursantów i stanowiska –
-              resztę zrobią agenci.
+              resztę zrobią stanowiska.
             </span>
           </div>
           <Button onClick={() => onModal({ kind: "run" })}>
@@ -131,8 +134,8 @@ export function Stations({
                     <span>
                       {s.description ||
                         (s.simulated
-                          ? "Agent demonstracyjny"
-                          : "Agent Windows")}
+                          ? "Stanowisko demonstracyjne"
+                          : "Komputer z grą")}
                     </span>
                   </div>
                 </div>
@@ -160,7 +163,7 @@ export function Stations({
                       <span>
                         {s.online
                           ? "Gotowe na kolejnego kursanta"
-                          : "Uruchom agenta na tym komputerze"}
+                          : "Uruchom START-Stanowisko.bat na tym komputerze"}
                       </span>
                     </div>
                     {s.online && s.state.game === "idle" && (
@@ -246,6 +249,17 @@ export function Stations({
                   Głos: {s.state.voice.problem}
                 </div>
               )}
+              {s.online && s.version === "different" && (
+                <div className="notice">
+                  Ten komputer ma inną wersję RaceCoach niż centrala.{" "}
+                  <button
+                    className="text-button"
+                    onClick={() => setManaged(s.id)}
+                  >
+                    Zaktualizuj
+                  </button>
+                </div>
+              )}
               {(s.state.error || h?.error) && (
                 <div className="notice error">{s.state.error || h?.error}</div>
               )}
@@ -289,7 +303,7 @@ export function Stations({
                   title={
                     s.state.capabilities?.includes("hardware.profile")
                       ? "Kąt obrotu i siła bazy"
-                      : "Agent nie ma połączenia z bazą DD – ustawienia i wskazówki w zakładce Sterowanie"
+                      : "Baza kierownicy nie jest podłączona – ustawienia i wskazówki w zakładce Sterowanie"
                   }
                   onClick={() => onModal({ kind: "profile", id: s.id })}
                 >
@@ -333,8 +347,9 @@ export function Stations({
       )}
       {!data.stations.length && (
         <section className="panel">
-          <Empty title="Połącz pierwszego agenta">
-            Token stanowiska otrzymasz po wybraniu „Zarejestruj agenta”.
+          <Empty title="Dodaj pierwsze stanowisko">
+            Kliknij „Dodaj stanowisko”, a panel pokaże token do wpisania na
+            komputerze z grą.
           </Empty>
         </section>
       )}
@@ -345,7 +360,19 @@ export function Stations({
 /** Ostatnia zmiana pogody: żądane wartości i stan każdego stanowiska/serwera z odczytem z gry. */
 export function WeatherState({ run }: { run: Run }) {
   const change = run.weather?.changes?.[0];
-  if (!change) return null;
+  const w = run.weather;
+  if (!change) {
+    // Bez zmian w trakcie jazdy mówimy o pogodzie tylko wtedy, gdy gra pokazuje co innego niż scenariusz.
+    if (!w?.requested || w.confirmed !== false || !w.readings?.length)
+      return null;
+    return (
+      <div className="weather-state uncertain">
+        <strong>W grze jest inaczej, niż zakłada scenariusz</strong>
+        <span>Scenariusz: {weatherText(w.requested)}</span>
+        <span>W grze: {weatherText(w.current)}</span>
+      </div>
+    );
+  }
   return (
     <div className={`weather-state ${change.state}`}>
       <strong>
@@ -668,6 +695,7 @@ export function Participants({
   mode: string;
   exercise?: string;
 }) {
+  const rain = !!data.exercises.find((e) => e.id === exercise)?.conditions.rain;
   return (
     <>
       {rows.map((row, index) => {
@@ -738,11 +766,20 @@ export function Participants({
                       key={s.id}
                       value={s.id}
                       disabled={
-                        !s.online || s.state.game !== "idle" || !!s.attempt
+                        !s.online ||
+                        s.state.game !== "idle" ||
+                        !!s.attempt ||
+                        (rain && !canRain(s))
                       }
                     >
                       {s.name}
-                      {!s.online ? " · offline" : s.attempt ? " · zajęte" : ""}
+                      {!s.online
+                        ? " · offline"
+                        : s.attempt
+                          ? " · zajęte"
+                          : rain && !canRain(s)
+                            ? " · bez deszczu"
+                            : ""}
                     </option>
                   ))}
                 </select>
@@ -823,6 +860,7 @@ export type SessionSettings = {
   voice: boolean;
   gridStart: boolean;
   autoStart: boolean;
+  pitTime: string;
 };
 
 function Check({
@@ -911,6 +949,25 @@ export function SessionOptionsFields({
             />
           </label>
         )}
+        {value.race && (
+          <label>
+            <span>
+              Czas postoju w boksie (s){" "}
+              <Tip>
+                Tyle sekund dolicza się do wyniku za każdą obsługę w boksie.
+                Czas jest stały, żeby szybszy komputer nie dawał przewagi.
+              </Tip>
+            </span>
+            <input
+              type="number"
+              min={0}
+              max={120}
+              required
+              value={value.pitTime}
+              onChange={(e) => set({ pitTime: e.target.value })}
+            />
+          </label>
+        )}
         <label>
           Po przygotowaniu
           <select
@@ -946,7 +1003,7 @@ export function SessionOptionsFields({
           Więcej opcji
           <span className="muted">
             {[
-              value.ghost ? "znacznik wzorca" : "",
+              value.ghost ? "duch wzorca" : "",
               value.voice ? "głos" : "",
               group && !value.collisions ? "bez kolizji" : "",
             ]
@@ -957,10 +1014,10 @@ export function SessionOptionsFields({
         <Check
           checked={value.ghost}
           onChange={(v) => set({ ghost: v })}
-          title="Znacznik wzorca na torze"
+          title="Duch wzorca na torze"
         >
-          Półprzezroczysty pierścień ze strzałką pokazuje, gdzie w tej chwili
-          okrążenia jest przejazd wzorcowy. Wymaga Custom Shaders Patch.
+          Półprzezroczyste auto jedzie tak, jak przejazd wzorcowy w tej samej
+          chwili okrążenia. Wymaga Custom Shaders Patch.
         </Check>
         <Check
           checked={value.voice}
@@ -978,8 +1035,8 @@ export function SessionOptionsFields({
               onChange={(v) => set({ collisions: v })}
               title="Kolizje między autami"
             >
-              Wyłączone: tryb ducha – auta przenikają się, zostają kolizje z
-              torem. Wymaga AssettoServer i CSP na stanowiskach.
+              Po wyłączeniu auta przenikają się nawzajem, ale nadal uderzają w
+              bariery. Wymaga AssettoServer i Custom Shaders Patch.
             </Check>
             <Check
               checked={value.showRivals}
@@ -1005,6 +1062,7 @@ export const sessionBody = (o: SessionSettings, rows: ParticipantRow[]) => ({
   voice: o.voice,
   grid_start: o.race && o.mode === "multiplayer" && o.gridStart,
   auto_start: o.autoStart,
+  pit_time_s: Number(o.pitTime),
   participants: rows.map((r) => ({
     ...r,
     plan_item_id: r.plan_item_id || null,
@@ -1022,6 +1080,7 @@ export const defaultSession: SessionSettings = {
   voice: true,
   gridStart: false,
   autoStart: true,
+  pitTime: "15",
 };
 
 function firstRow(data: Data, station?: string): ParticipantRow[] {
@@ -1168,7 +1227,16 @@ export function RunForm({
   }
   async function deleteTemplate() {
     const t = templates.find((t) => t.id === template);
-    if (!t || !window.confirm(`Usunąć szablon „${t.name}”?`)) return;
+    if (
+      !t ||
+      !(await confirmDialog({
+        title: "Usunąć szablon?",
+        text: `„${t.name}” zniknie z listy. Sesje już przeprowadzone zostaną.`,
+        confirm: "Usuń szablon",
+        danger: true,
+      }))
+    )
+      return;
     try {
       await api(`/session-templates/${t.id}`, { method: "DELETE" });
       setTemplate("");
@@ -1326,6 +1394,9 @@ export function QuickRunForm({
 }) {
   const [options, setOptions] = useState<SessionSettings>(defaultSession),
     [rows, setRows] = useState<ParticipantRow[]>(firstRow(data, station));
+  const dry = rows
+    .map((r) => data.stations.find((s) => s.id === r.station_id))
+    .find((s) => s && !canRain(s));
   return (
     <ExerciseForm
       data={data}
@@ -1345,6 +1416,7 @@ export function QuickRunForm({
           ...sessionBody(options, rows),
         })
       }
+      rainBlocked={dry ? `${dry.name}: ${NO_RAIN}` : ""}
       extra={
         <>
           <SessionOptionsFields

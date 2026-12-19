@@ -6,6 +6,11 @@ import math
 import struct
 from pathlib import Path
 
+from .content import has_racing_line
+
+NO_LINE = ("Ten tor nie ma zapisanej linii jazdy, więc RaceCoach nie narysuje mapy ani nie podzieli okrążenia na sekcje. "
+           "Wybierz inny tor albo wariant")
+
 
 def export_track(game_dir, track, layout="", name=None, sections=6):
     root = (Path(game_dir) / "content/tracks").resolve()
@@ -14,11 +19,11 @@ def export_track(game_dir, track, layout="", name=None, sections=6):
         raise ValueError("Niepoprawna ścieżka toru")
     path = folder / "ai/fast_lane.ai"
     if not path.is_file():
-        raise ValueError("Tor nie ma fast_lane.ai. Użyj nagrania współrzędnych albo przygotuj pakiet JSON ręcznie")
+        raise ValueError(NO_LINE)
+    if not has_racing_line(path):
+        raise ValueError(NO_LINE)
     data = path.read_bytes()
-    version, count, _, _ = struct.unpack_from("<4i", data)
-    if version != 7 or not 3 <= count <= 1000000 or len(data) < 16 + count * 20:
-        raise ValueError("Nieobsługiwany lub uszkodzony format linii AI")
+    count = struct.unpack_from("<4i", data)[1]
     points = [struct.unpack_from("<4fi", data, 16 + i * 20) for i in range(count)]
     if not all(math.isfinite(v) for p in points for v in p[:4]):
         raise ValueError("Niepoprawne współrzędne linii AI")

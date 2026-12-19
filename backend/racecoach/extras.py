@@ -16,6 +16,7 @@ from fastapi import Depends, HTTPException, Query
 from .accounts import PUBLIC_NAME, require_trainee
 from .app import instructor, require_row, station, user
 from .db import dump, uid
+from .lap_rules import get_rules, judge
 from .models import IncidentBatch, KeepQuick, QueueEntry, RunCreate, SessionTemplate
 
 COUNTDOWN_S = 5
@@ -314,6 +315,7 @@ def register_extras(app, db):
         record = require_row(db, "attempts", attempt_id)
         if record["station_id"] != source["id"]:
             raise HTTPException(403, "Próba należy do innego stanowiska")
+        rules = get_rules(db)
         with db.transaction() as c:
             for inc in body.incidents:
                 if inc.kind == "contact_car" and not inc.other:
@@ -323,13 +325,21 @@ def register_extras(app, db):
                     continue
                 c.execute("INSERT INTO incidents VALUES (?,?,?,?,?,?,?,?,?,?,?)",
                           (uid(), attempt_id, inc.kind, inc.lap_no, inc.progress, inc.x, inc.z, inc.speed, inc.other, inc.t, time.time()))
+            # Kontakt potwierdzony tuż po mecie dotyczy okrążenia, które centrala mogła już ocenić.
+            for lap_no in {inc.lap_no for inc in body.incidents if inc.kind != "offtrack"}:
+                judge(c, rules, "attempt_id=? AND lap_no=?", (attempt_id, lap_no))
         return {"ok": True}
 
     @app.get("/api/attempts/{attempt_id}/incidents")
     def attempt_incidents(attempt_id: str, current=Depends(user)):
         from .training import can_read_attempt
         can_read_attempt(db, attempt_id, current, whole=True)
-        return db.all("SELECT kind,lap_no,progress,x,z,speed,other,t FROM incidents WHERE attempt_id=? ORDER BY t", (attempt_id,))
+        rows = db.all("SELECT kind,lap_no,progress,x,z,speed,other,t FROM incidents WHERE attempt_id=? ORDER BY t", (attempt_id,))
+        # Numer okrążenia w telemetrii: po pit stopie gra liczy od nowa, więc różni się od kolejnego numeru na stanowisku.
+        known = {r["lap_no"]: r["lap"] for r in db.all("SELECT lap_no,lap FROM laps WHERE attempt_id=?", (attempt_id,))}
+        for row in rows:
+            row["lap"] = known.get(row["lap_no"], max(known.values(), default=row["lap_no"] - 2) + 1)
+        return rows
 
     app.state.attempt_handlers = {**getattr(app.state, "attempt_handlers", {}), "incidents": attempt_incidents}
 

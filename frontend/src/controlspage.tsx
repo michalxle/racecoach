@@ -3,6 +3,7 @@
 import { useEffect, useMemo, useState } from "react";
 import { Download, Gamepad2, Keyboard, RefreshCw, Save, X } from "lucide-react";
 import { api, post } from "./api";
+import { confirmDialog } from "./dialogs";
 import type { Data } from "./types";
 import { WheelBase } from "./wheelbase";
 import type { Wheel } from "./wheelbase";
@@ -354,8 +355,13 @@ export function ControlsPage({
   }, []);
   // Zmiana stanowiska lub kursanta wczytuje inny profil – najpierw pytamy o niezapisane zmiany.
   const leave = (change: () => void) => {
-    if (!dirty || window.confirm("Masz niezapisane zmiany. Porzucić je?"))
-      change();
+    if (!dirty) return change();
+    void confirmDialog({
+      title: "Porzucić zmiany?",
+      text: "Zmian sterowania jeszcze nie zapisano.",
+      confirm: "Porzuć zmiany",
+      danger: true,
+    }).then((yes) => yes && change());
   };
   useEffect(() => {
     if (!stationId) return setBase(null);
@@ -524,7 +530,11 @@ export function ControlsPage({
       <PageIntro
         eyebrow="STEROWANIE ASSETTO CORSA"
         title="Kierownica, pedały i przyciski."
-        description="Mapowanie osi i przycisków oraz siła zwrotna jak w Content Managerze. Agent wgrywa je do gry przed każdą jazdą i przywraca po niej."
+        description={
+          privileged
+            ? "Przypisz osie i przyciski stanowiska albo popraw ustawienia kursanta. Trafiają do gry przed każdą jazdą, a po niej wraca poprzedni stan."
+            : "Ustaw kierownicę pod siebie. Twoje ustawienia działają na każdym stanowisku i włączają się same przy Twojej jeździe."
+        }
       >
         <Button disabled={!dirty || !canEdit} onClick={() => void save()}>
           <Save size={16} />
@@ -611,9 +621,9 @@ export function ControlsPage({
         </div>
         {mode === "trainee" && (
           <p className="muted">
-            Pola zaznaczone kolorem to ustawienia kursanta; pozostałe pochodzą z
-            profilu stanowiska. Kursant może zmienić np. siłę FFB, kąt
-            kierownicy, zakres pedałów i przyciski.
+            {privileged
+              ? "Pola zaznaczone kolorem to własne ustawienia kursanta; pozostałe pochodzą ze stanowiska."
+              : "Pola zaznaczone kolorem to Twoje ustawienia; pozostałe pochodzą ze stanowiska. Żeby przypisać przycisk albo pedał, usiądź przy wybranym stanowisku, kliknij „Ustaw” i poruszaj nim."}
           </p>
         )}
         {busy && <div className="notice">{busy}</div>}

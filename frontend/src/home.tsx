@@ -17,8 +17,10 @@ import {
 } from "lucide-react";
 import { date, post } from "./api";
 import type { Data, User } from "./types";
+import { FirstSteps } from "./firststeps";
+import { LapTimes } from "./laprules";
 import { TrackMap } from "./visuals";
-import { Badge, Initials, Empty, Button, PageIntro } from "./ui";
+import { Badge, canRain, Initials, Empty, Button, PageIntro } from "./ui";
 import type { Page, Modal } from "./ui";
 
 export function Login({
@@ -173,7 +175,9 @@ export function Overview({
 }) {
   const online = data.stations.filter((s) => s.online).length,
     running = data.stations.filter((s) => s.state.game === "live").length,
-    complete = data.attempts.filter((a) => a.status === "completed").length;
+    recorded = data.attempts.filter(
+      (a) => a.sample_count > 0 && a.trainee_id !== "reference",
+    ).length;
   const items = data.plans.flatMap((p) => p.items),
     passed = items.filter((i) => i.status === "passed").length,
     track = data.tracks[0];
@@ -199,6 +203,9 @@ export function Overview({
           </Button>
         )}
       </PageIntro>
+      {privileged && (
+        <FirstSteps data={data} onModal={onModal} onPage={onPage} />
+      )}
       <div className="stats-grid">
         {[
           {
@@ -212,16 +219,19 @@ export function Overview({
               : "Program dopasowany do Ciebie",
           },
           {
-            label: "Kursanci",
-            value: data.trainees.length,
-            icon: Users,
+            label: privileged ? "Kursanci" : "Sesje do zrobienia",
+            value: privileged
+              ? data.trainees.length
+              : items.filter((i) => !["passed", "skipped"].includes(i.status))
+                  .length,
+            icon: privileged ? Users : ClipboardList,
             detail: privileged
               ? "Zarejestrowane konta"
-              : "Twoje konto szkoleniowe",
+              : "Czekają w Twoim planie",
           },
           {
             label: "Zapisane przejazdy",
-            value: complete,
+            value: recorded,
             icon: Flag,
             detail: "Historia i dane do porównań",
           },
@@ -292,7 +302,7 @@ export function Overview({
               ))}
               {!data.stations.length && (
                 <Empty title="Dodaj pierwsze stanowisko">
-                  Zarejestruj agenta w zakładce Stanowiska.
+                  Zacznij od pierwszych kroków u góry strony.
                 </Empty>
               )}
             </div>
@@ -336,6 +346,7 @@ export function Overview({
                 </div>
                 <div>
                   <small>{date(a.created)}</small>
+                  <LapTimes best={a.best} uncounted={a.void} />
                   <span className="recent-link">
                     Analiza
                     <ChevronRight size={13} />
@@ -350,8 +361,8 @@ export function Overview({
             <TrackMap track={track} compact />
           ) : (
             <div className="panel">
-              <Empty title="Katalog torów jest pusty">
-                Zaimportuj geometrię toru, aby zobaczyć mapę.
+              <Empty title="Tu pojawi się mapa toru">
+                Mapa pobierze się sama z pierwszym scenariuszem albo przejazdem.
               </Empty>
             </div>
           )}
@@ -384,6 +395,29 @@ export function Overview({
   );
 }
 
+/** Polecenia wysyłane do stanowisk – nazwy w dzienniku. */
+const commandNames: Record<string, string> = {
+  prepare_session: "Przygotowanie sesji",
+  start_session: "Uruchomienie gry",
+  stop_session: "Zakończenie jazdy",
+  race_start: "Sygnał startu wyścigu",
+  hardware_profile: "Ustawienie bazy DD",
+  export_track: "Pobranie mapy toru",
+  set_weather: "Zmiana pogody",
+  set_assist: "Zmiana ABS lub kontroli trakcji",
+  pit_call: "Wezwanie do boksu",
+  pit_cancel: "Odwołanie wezwania do boksu",
+  message: "Wiadomość do kierowcy",
+  replay_start: "Odtworzenie przejazdu w grze",
+  replay_stop: "Zakończenie odtwarzania",
+  update_agent: "Aktualizacja stanowiska",
+  controls_import: "Wczytanie sterowania z gry",
+  controls_devices: "Odczyt urządzeń",
+  controls_capture: "Przypisanie osi lub przycisku",
+  controls_wheel: "Odczyt ustawień bazy",
+  controls_wheel_apply: "Zmiana ustawień bazy",
+};
+
 export function Integrations({
   data,
   onModal,
@@ -391,16 +425,17 @@ export function Integrations({
   data: Data;
   onModal: (m: Modal) => void;
 }) {
+  const real = data.stations.filter((s) => !s.simulated);
   return (
     <>
       <PageIntro
         eyebrow="STAN SYSTEMU"
-        title="Integracje i wykonane polecenia."
-        description="Potwierdzenia, błędy i jawny status połączeń ze sprzętem oraz grą."
+        title="Połączenia i dziennik."
+        description="Co jest podłączone i co stanowiska zrobiły na Twoje polecenie."
       >
         <Button secondary onClick={() => onModal({ kind: "pair" })}>
           <Plus size={16} />
-          Nowy agent
+          Dodaj stanowisko
         </Button>
       </PageIntro>
       <div className="integration-grid">
@@ -408,30 +443,37 @@ export function Integrations({
           <Monitor size={24} />
           <h3>Assetto Corsa</h3>
           <p>
-            Agent Windows: konfiguracja sesji, uruchomienie gry i odczyt pamięci
-            współdzielonej.
+            Program stanowiska przygotowuje sesję, uruchamia grę i zapisuje
+            jazdę. Działa na komputerze z Windows.
           </p>
           <span className="integration-status">
-            Adapter gotowy do testu na Windows
+            {real.filter((s) => s.online).length} z {real.length} stanowisk
+            połączonych
           </span>
         </div>
         <div className="panel integration-card">
           <SlidersHorizontal size={24} />
-          <h3>DIY Direct Drive</h3>
+          <h3>Baza kierownicy DD</h3>
           <p>
-            Import sterowników z istniejącego DD Control. Profil jest
-            potwierdzany odczytem z urządzenia.
+            Siłę i kąt ustawisz w zakładce Sterowanie. Obsługiwane są
+            OpenFFBoard i FFBeast.
           </p>
-          <span className="integration-status">OpenFFBoard / FFBeast</span>
+          <span className="integration-status">
+            {real.filter((s) => s.online && s.state.hardware?.connected).length}{" "}
+            podłączonych baz
+          </span>
         </div>
         <div className="panel integration-card">
           <Flag size={24} />
-          <h3>Serwer grupowy i CSP</h3>
+          <h3>Sesje grupowe i pogoda</h3>
           <p>
-            Dedykowana instalacja AC zarządzana przez centralę. Pogoda podczas
-            jazdy wymaga własnego mostu HTTP CSP.
+            Wspólną jazdę prowadzi serwer gry uruchamiany przez centralę. Pogodę
+            w trakcie sesji grupowej zmienia AssettoServer.
           </p>
-          <span className="integration-status">Konfiguracja operatora</span>
+          <span className="integration-status">
+            Deszcz w grze: {real.filter((s) => canRain(s)).length} z{" "}
+            {real.length} stanowisk
+          </span>
         </div>
       </div>
       <section className="panel">
@@ -455,22 +497,15 @@ export function Integrations({
                 <tr key={c.id}>
                   <td>{date(c.created)}</td>
                   <td>{c.station_name}</td>
-                  <td>
-                    {{
-                      prepare_session: "Przygotuj sesję",
-                      start_session: "Uruchom grę",
-                      stop_session: "Zakończ sesję",
-                      hardware_profile: "Zastosuj profil DD",
-                    }[c.kind] || c.kind}
-                  </td>
+                  <td>{commandNames[c.kind] ?? c.kind}</td>
                   <td>
                     <Badge status={c.status} />
                   </td>
                   <td className="result-cell">
                     {c.result.error ||
                       (c.status === "succeeded"
-                        ? "Potwierdzenie agenta"
-                        : "Oczekiwanie na wynik")}
+                        ? "Wykonane"
+                        : "Czeka na stanowisko")}
                   </td>
                 </tr>
               ))}

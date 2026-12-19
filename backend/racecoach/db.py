@@ -124,6 +124,9 @@ CREATE TABLE IF NOT EXISTS exercise_references (
 CREATE TABLE IF NOT EXISTS user_settings (
  user_id TEXT PRIMARY KEY REFERENCES users(id), nickname TEXT NOT NULL DEFAULT '', archived INTEGER NOT NULL DEFAULT 0
 );
+CREATE TABLE IF NOT EXISTS settings (
+ key TEXT PRIMARY KEY, value TEXT NOT NULL, updated REAL NOT NULL
+);
 CREATE TABLE IF NOT EXISTS ride_requests (
  id TEXT PRIMARY KEY, trainee_id TEXT NOT NULL REFERENCES trainees(user_id), station_id TEXT NOT NULL REFERENCES stations(id),
  payload TEXT NOT NULL, status TEXT NOT NULL, reason TEXT NOT NULL DEFAULT '', run_id TEXT, created REAL NOT NULL,
@@ -181,6 +184,9 @@ class Database:
                 self.connection.execute("ALTER TABLE laps ADD COLUMN mixed INTEGER NOT NULL DEFAULT 0")
             if "car" not in lap_columns:
                 self.connection.execute("ALTER TABLE laps ADD COLUMN car TEXT")
+            # facts: fakty z okrążenia do oceny według zasad instruktora (NULL = starszy agent).
+            if "facts" not in lap_columns:
+                self.connection.execute("ALTER TABLE laps ADD COLUMN facts TEXT")
             # note: uwaga instruktora przy ostatniej zmianie statusu pozycji planu (widoczna dla kursanta).
             item_columns = {row[1] for row in self.connection.execute("PRAGMA table_info(plan_items)")}
             if "note" not in item_columns:
@@ -200,7 +206,7 @@ class Database:
             # max_strength: limit mocy bazy ustawiony w panelu (NULL = limit podany przy starcie agenta).
             if "max_strength" not in station_columns:
                 self.connection.execute("ALTER TABLE stations ADD COLUMN max_strength INTEGER")
-            self.connection.execute("PRAGMA user_version=9")
+            self.connection.execute("PRAGMA user_version=10")
             self.connection.commit()
 
     @contextmanager

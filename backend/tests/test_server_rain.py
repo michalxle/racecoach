@@ -183,6 +183,7 @@ def test_agent_accepts_group_rain_only_from_csp_server(tmp_path, monkeypatch):
         launcher.prepare(group)
     (tmp_path / "extension/config").mkdir(parents=True)
     (tmp_path / "extension/config/weather_fx.ini").write_text("")
+    (tmp_path / "extension/config/rain_fx.ini").write_text("")
     assert launcher.prepare(group)["weather_control"] is False
 
 

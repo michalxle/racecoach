@@ -169,6 +169,12 @@ def register_live_car(app, db):
         known = [c.get("short") for c in (state.get("car_live") or {}).get("compounds") or [] if c.get("short")]
         if body.tyres and known and body.tyres.lower() not in {k.lower() for k in known}:
             raise HTTPException(422, f"To auto nie ma mieszanki {body.tyres} (dostępne: {', '.join(known)})")
+        tank = (state.get("car_live") or {}).get("max_fuel") or next(
+            (i["max"] for i in (state.get("car_live") or {}).get("setup") or [] if i["name"] == "FUEL"), None)
+        if body.fuel and tank and body.fuel > int(tank):
+            raise HTTPException(422, f"Bak tego auta mieści {int(tank)} l, a podano {body.fuel} l")
+        if "COMPOUND" in body.setup or "FUEL" in body.setup:
+            raise HTTPException(422, "Opony i paliwo wybierz w osobnych polach wezwania, nie w ustawieniach auta")
         check_setup(body.setup, (state.get("car_live") or {}).get("setup") or [])
         request = {**body.model_dump(), "note": " ".join(body.note.split()), "id": uid()}
         with db.transaction() as c:

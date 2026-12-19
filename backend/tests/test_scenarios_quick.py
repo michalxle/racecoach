@@ -20,7 +20,7 @@ def setup(logged, stations=1):
     for index in range(stations):
         station = logged.post("/api/stations", json={"name": f"Stanowisko {index}"}).json()
         auth = {"Authorization": "Bearer " + station["token"]}
-        heartbeat = {"version": "0.1.0", "game": "idle", "capabilities": ["ac.launch", "weather.csp"], "catalog": CATALOG}
+        heartbeat = {"version": "0.1.0", "game": "idle", "capabilities": ["ac.launch", "weather.csp", "weather.rain"], "catalog": CATALOG}
         assert logged.post("/api/agent/heartbeat", headers=auth, json=heartbeat).status_code == 200
         result.append((station, auth))
     return result

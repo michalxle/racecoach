@@ -16,7 +16,7 @@ import {
   X,
 } from "lucide-react";
 import { statusNames } from "./api";
-import type { Data, WeatherValues } from "./types";
+import type { Data, Station, WeatherValues } from "./types";
 
 export type Page =
   | "overview"
@@ -193,6 +193,12 @@ export function PageIntro({
     </div>
   );
 }
+
+/** Czy gra na stanowisku pokaże deszcz (publiczny Custom Shaders Patch go nie ma). */
+export const canRain = (station: Station) =>
+  !!station.simulated || !!station.state.capabilities?.includes("weather.rain");
+export const NO_RAIN =
+  "to stanowisko nie obsługuje deszczu (w grze brakuje modułu RainFX)";
 
 export const weatherText = (v?: WeatherValues | null) =>
   v

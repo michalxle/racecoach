@@ -118,20 +118,25 @@ def split_laps(samples):
         position_gap = max((b["progress"] - a["progress"] for a, b in zip(points, points[1:])), default=0)
         time_ordered = all(b["t"] >= a["t"] for a, b in zip(points, points[1:]))
         complete = len(points) > 10 and points[0]["progress"] <= .002 and points[-1]["progress"] >= .998 and monotonic and time_ordered and points[-1]["t"] > points[0]["t"]
-        usable = complete and gap <= .5 and position_gap <= .04 and all(p["valid"] for p in points)
+        data_ok = complete and gap <= .5 and position_gap <= .04
+        usable = data_ok and all(p["valid"] for p in points)
         result.append({"lap": lap, "duration": points[-1]["t"] - points[0]["t"], "complete": complete,
-                       "usable": usable, "samples": len(points), "max_gap": gap,
+                       "usable": usable, "data_ok": data_ok, "samples": len(points), "max_gap": gap,
                        "validity": "telemetry_only", "points": points})
     return result
 
 
-def select_lap(laps, number=None):
+def select_lap(laps, number=None, any_usable=False):
+    """Okrążenie do analizy: wskazane albo najszybsze zaliczone. Z ``any_usable`` (gdy zaliczonego nie ma) także
+    najszybsze niezaliczone – kursant widzi, gdzie traci, choć czas się nie liczy. Wyjazdowego nie wybieramy nigdy."""
     usable = [lap for lap in laps if lap["usable"]]
     if number is not None:
         found = next((lap for lap in usable if lap["lap"] == number), None)
         if found:
             return found
         raise HTTPException(422, "Wybrane okrążenie jest niepełne albo ma niewiarygodne dane")
+    usable = [lap for lap in usable if not lap.get("outlap")]
+    usable = [lap for lap in usable if lap.get("counted", True)] or (usable if any_usable else [])
     if not usable:
         raise HTTPException(422, "Brak pełnego okrążenia z ciągłymi danymi do porównania")
     return min(usable, key=lambda lap: lap["duration"])
@@ -191,7 +196,7 @@ def pick_single_lap(laps, number=None):
         if found is None:
             raise HTTPException(422, "Nie ma takiego okrążenia w tej próbie")
         return found
-    complete = [lap for lap in laps if lap["complete"]]
+    complete = [lap for lap in laps if lap["complete"] and not lap.get("outlap")] or [lap for lap in laps if lap["complete"]]
     if complete:
         return min(complete, key=lambda lap: lap["duration"])
     candidates = [lap for lap in laps if len(lap["points"]) > 10]
@@ -235,7 +240,8 @@ def analyze_single(lap, sections, length):
     return {"sections": values, "current": plot, "reference": plot, "duration": duration,
             "reference_duration": duration, "delta": 0.0, "telemetry_delta": 0.0,
             "time_source": lap.get("time_source", "telemetry"), "lap": lap["lap"], "reference_lap": lap["lap"],
-            "single": True, "partial": not lap["complete"], "valid": all(p.get("valid", True) for p in lap["points"]),
+            "single": True, "partial": not lap["complete"], "valid": lap.get("counted", all(p.get("valid", True) for p in lap["points"])), "outlap": bool(lap.get("outlap")),
+            "reason": lap.get("reason", ""),
             "coverage": [round(lo, 4), round(hi, 4)],
             "quality": {"current_samples": lap["samples"], "reference_samples": lap["samples"],
                         "max_gap": lap["max_gap"], "validity": "telemetry_only"}}

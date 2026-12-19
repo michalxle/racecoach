@@ -2,6 +2,7 @@
 import { useState } from "react";
 import { Flag, Minus, Plus, Power, X } from "lucide-react";
 import type { Action } from "./runs";
+import { Tip } from "./dialogs";
 import { SetupForm, type SetupValues } from "./setupform";
 import type { AssistResult, CarLive, PitState, Station } from "./types";
 
@@ -50,16 +51,16 @@ export function pitText(pit: PitState) {
     : "";
   switch (pit.status) {
     case "called":
-      return `Wezwany do boksu${what ? ` (${what}${r?.auto ? " – zrobi agent" : " – wybierze kursant"})` : ""} – czeka na zjazd${
+      return `Wezwany do boksu${what ? ` (${what}${r?.auto ? "" : " – wybierze kursant w menu gry"})` : ""} – czeka na zjazd${
         pit.reminders ? ` · przypomnienia: ${pit.reminders}` : ""
       }`;
     case "pitlane":
       return "W alei serwisowej";
     case "service":
-      return "Zmiana w boksie – gra przeładowuje się (kursant czeka)";
+      return "Trwa obsługa – kursant widzi odliczanie do powrotu na tor";
     case "stopped":
-      if (r?.auto)
-        return "Zmiana zrobiona – auto stoi w boksie, kursant może wyjeżdżać";
+      if (r?.auto || pit.ready)
+        return `Obsługa skończona – kursant może wyjeżdżać${pit.problem ? `. Uwaga: ${pit.problem}` : ""}`;
       return `Postój w boksie${what ? ` – ma wybrać: ${what}` : ""}`;
     case "failed":
       return `Zmiana w boksie nieudana: ${pit.result?.reason ?? "sprawdź stanowisko"}`;
@@ -72,7 +73,7 @@ export function pitText(pit: PitState) {
         return `Pit stop zrobiony – INNA mieszanka niż polecenie${read}`;
       if (tyres === "unverified")
         return "Pit stop zrobiony – gra nie podała mieszanki";
-      return "Pit stop zrobiony";
+      return `Pit stop zrobiony${pit.result?.reason ? `. Uwaga: ${pit.result.reason}` : ""}`;
     }
     case "cancelled":
       return "Wezwanie odwołane";
@@ -104,7 +105,13 @@ export function CarLiveControls({
   const base = `/attempts/${attempt.id}`;
   const busy = (a: Assist) => assists.busy === a || assists.queued.includes(a);
   const pit = live.pit;
-  const tank = live.setup?.find((i) => i.name === "FUEL");
+  const tank = Math.floor(
+    live.max_fuel ?? live.setup?.find((i) => i.name === "FUEL")?.max ?? 0,
+  );
+  const fuelError =
+    !refuel && tank > 0 && Number(fuel) > tank
+      ? `Bak tego auta mieści ${tank} l.`
+      : "";
   const active = ["called", "pitlane", "stopped"].includes(pit.status);
 
   function send(a: Assist, change: "off" | "down" | "up") {
@@ -140,6 +147,17 @@ export function CarLiveControls({
 
   return (
     <div className="car-live">
+      {live.focus_lost && (
+        <div className="notice warning">
+          Gra nie jest na wierzchu na ekranie stanowiska. Kursant musi kliknąć
+          obraz gry, żeby przejąć sterowanie.
+        </div>
+      )}
+      {!!live.conditions?.issues?.length && (
+        <div className="notice warning">
+          Inne warunki niż w scenariuszu – {live.conditions.issues.join("; ")}.
+        </div>
+      )}
       <div className="car-live-head">
         <strong>Auto w trakcie jazdy</strong>
         <span className="muted">
@@ -158,7 +176,15 @@ export function CarLiveControls({
         const disabled = pending || !assists.available || !!locked;
         return (
           <div key={a} className="assist-row">
-            <span className="assist-name">{assistNames[a]}</span>
+            <span className="assist-name">
+              {assistNames[a]}{" "}
+              <Tip>
+                {a === "abs"
+                  ? "ABS nie pozwala zablokować kół przy hamowaniu. Wyłączony wymaga wyczucia pedału."
+                  : "Kontrola trakcji ogranicza buksowanie kół przy dodawaniu gazu."}{" "}
+                Zmiana wykona się na najbliższej prostej.
+              </Tip>
+            </span>
             <strong
               className="mono"
               title="Wartość odczytana z gry (0 = wyłączone)"
@@ -279,16 +305,28 @@ export function CarLiveControls({
             Naprawa
           </label>
           <label className="wide">
-            Paliwo po postoju (l)
+            <span>
+              Paliwo po postoju (l)
+              {tank > 0 && (
+                <small className="muted">
+                  {" "}
+                  bak {tank} l
+                  {live.fuel != null &&
+                    `, teraz ok. ${Math.round(live.fuel)} l`}
+                </small>
+              )}
+            </span>
             <input
               type="number"
               min={1}
-              max={tank?.max ?? 500}
+              max={tank || 500}
+              aria-invalid={!!fuelError}
               value={refuel ? "" : fuel}
               disabled={refuel}
               placeholder={refuel ? "do pełna" : "bez zmiany"}
               onChange={(e) => setFuel(e.target.value)}
             />
+            {fuelError && <small className="field-error">{fuelError}</small>}
           </label>
           {live.setup && live.setup.length > 0 && (
             <SetupForm items={live.setup} values={setup} onChange={setSetup} />
@@ -302,18 +340,20 @@ export function CarLiveControls({
               onChange={(e) => setNote(e.target.value)}
             />
           </label>
-          <button className="button small" disabled={pending} onClick={call}>
+          <button
+            className="button small"
+            disabled={pending || !!fuelError}
+            onClick={call}
+          >
             <Flag size={13} />
-            Wezwij
+            Wezwij do boksu
           </button>
           <p className="muted small wide">
-            Kursant dostaje komunikat w grze i głosem, zjeżdża i staje w boksie
-            – nic nie wybiera. Agent przeładowuje grę z nową mieszanką (ok.
-            30–60 s, auto zostaje w boksie; przy okazji nowy komplet opon i
-            naprawa), zachowuje pozostałe ustawienia auta, przywraca ABS/TC i
-            sprawdza w grze mieszankę oraz zmienione ustawienia.
+            Kursant usłyszy, co się zmieni, i zobaczy drogę do boksu. Wystarczy,
+            że się zatrzyma – resztę zrobi stanowisko, zwykle w kilkanaście
+            sekund. Opony są wtedy zawsze nowe, a auto naprawione.
             {!live.compounds?.length &&
-              " Lista mieszanek pojawi się, gdy gra wczyta auto (aplikacja RaceCoach w CSP). Do tego czasu opony wybierze kursant w menu pit stopu."}
+              " Lista opon pojawi się, gdy gra wczyta auto. Do tego czasu opony wybierze kursant w menu boksu."}
           </p>
         </div>
       )}

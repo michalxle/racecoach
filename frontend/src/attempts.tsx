@@ -5,16 +5,21 @@ import {
   ArrowDownToLine,
   ArrowRight,
   BookmarkPlus,
+  Clapperboard,
   ClipboardList,
   FileText,
   History,
+  MapPin,
   Target,
   Trash2,
   X,
 } from "lucide-react";
 import { api, date, lapTime } from "./api";
 import { AttemptCoach } from "./coaching";
-import { GameReplay } from "./gamereplay";
+import { confirmDialog, askText, Tip } from "./dialogs";
+import { GameReplayDialog, ReplayBar } from "./gamereplay";
+import type { ReplayTarget } from "./gamereplay";
+import { LapTimes, reasonText } from "./laprules";
 import { incidentLabel, Replay } from "./replay";
 import type { ReviewState, ReviewSync } from "./review";
 import type { Analysis, Attempt, Data, Incident, Lap } from "./types";
@@ -63,37 +68,50 @@ export function Attempts({
   action: Action;
 }) {
   const [student, setStudent] = useState("");
-  function remove(a: Attempt) {
+  const [replay, setReplay] = useState<ReplayTarget | null>(null);
+  async function remove(a: Attempt) {
     if (
-      window.confirm(
-        `Trwale usunąć przejazd (${a.trainee_name}, ${date(a.created)})? Znikną też telemetria, okrążenia i wyniki w rankingach. Tego nie da się cofnąć.`,
-      )
+      await confirmDialog({
+        title: "Usunąć przejazd?",
+        text: `${a.trainee_name}, ${date(a.created)}. Znikną też telemetria, okrążenia i wyniki w rankingach. Tego nie da się cofnąć.`,
+        confirm: "Usuń przejazd",
+        danger: true,
+      })
     )
       void action(`/attempts/${a.id}`, {}, "Przejazd usunięty.", "DELETE");
   }
-  const laps = useLapSummaries(data.attempts);
   return (
     <>
       <PageIntro
         eyebrow="HISTORIA SZKOLENIA"
         title="Każda próba zostaje z Tobą."
-        description="Wybierz przejazd, porównaj sekcje i zapisz ocenę instruktora."
+        description={
+          privileged
+            ? "Wybierz przejazd, żeby go przeanalizować, ocenić albo odtworzyć w grze."
+            : "Wybierz przejazd, żeby zobaczyć, gdzie zyskujesz czas, albo odtworzyć go w grze."
+        }
       />
+      <ReplayBar />
+      {replay && (
+        <GameReplayDialog target={replay} onClose={() => setReplay(null)} />
+      )}
       <section className="panel">
         <div className="panel-heading">
           <h2>Archiwum przejazdów</h2>
-          <select
-            aria-label="Filtruj przejazdy kursanta"
-            value={student}
-            onChange={(e) => setStudent(e.target.value)}
-          >
-            <option value="">Wszyscy kursanci</option>
-            {data.trainees.map((t) => (
-              <option key={t.id} value={t.id}>
-                {t.name}
-              </option>
-            ))}
-          </select>
+          {privileged && (
+            <select
+              aria-label="Filtruj przejazdy kursanta"
+              value={student}
+              onChange={(e) => setStudent(e.target.value)}
+            >
+              <option value="">Wszyscy kursanci</option>
+              {data.trainees.map((t) => (
+                <option key={t.id} value={t.id}>
+                  {t.name}
+                </option>
+              ))}
+            </select>
+          )}
         </div>
         <div className="table-wrap">
           <table>
@@ -101,7 +119,14 @@ export function Attempts({
               <tr>
                 <th>Kursant i data</th>
                 <th>Ćwiczenie / tor</th>
-                <th>Najlepsze okrążenie</th>
+                <th>
+                  Najlepsze okrążenie{" "}
+                  <Tip>
+                    Góra: najszybsze okrążenie zaliczone, liczone do rankingu.
+                    Pomarańczowe: jeszcze szybsze, ale niezaliczone, z powodem.
+                    Zasady ustala instruktor w zakładce Rankingi.
+                  </Tip>
+                </th>
                 <th>Dane</th>
                 <th>Status</th>
                 <th />
@@ -111,10 +136,9 @@ export function Attempts({
               {data.attempts
                 .filter((a) => !student || a.trainee_id === student)
                 .map((a) => {
-                  const usable = (laps[a.id] || []).filter((l) => l.usable),
-                    best = usable.length
-                      ? Math.min(...usable.map((l) => l.duration))
-                      : null;
+                  const ended = ["completed", "interrupted", "failed"].includes(
+                    a.status,
+                  );
                   return (
                     <tr key={a.id}>
                       <td>
@@ -127,7 +151,9 @@ export function Attempts({
                           {a.scenario.track.name} · {modeName(a.mode)}
                         </span>
                       </td>
-                      <td className="time-value">{lapTime(best)}</td>
+                      <td className="time-value">
+                        <LapTimes best={a.best} uncounted={a.void} />
+                      </td>
                       <td>
                         {a.sample_count.toLocaleString("pl-PL")}
                         <span className="cell-sub">próbek</span>
@@ -145,33 +171,45 @@ export function Attempts({
                             Analiza
                             <ArrowRight size={14} />
                           </button>
-                          {privileged &&
-                            ["completed", "interrupted", "failed"].includes(
-                              a.status,
-                            ) && (
+                          {ended &&
+                            a.sample_count > 10 &&
+                            a.trainee_id !== "reference" && (
                               <button
-                                className="icon-button"
-                                aria-label={`Oceń przejazd ${a.trainee_name}`}
+                                className="text-button"
                                 onClick={() =>
-                                  onModal({ kind: "review", id: a.id })
+                                  setReplay({
+                                    attemptId: a.id,
+                                    title: `${a.trainee_name} · ${a.scenario.track.name} · ${date(a.created)}`,
+                                    lap: a.best?.lap,
+                                  })
                                 }
                               >
-                                <ClipboardList size={17} />
+                                <Clapperboard size={14} />
+                                Odtwórz w grze
                               </button>
                             )}
-                          {privileged &&
-                            ["completed", "interrupted", "failed"].includes(
-                              a.status,
-                            ) && (
-                              <button
-                                className="icon-button"
-                                aria-label={`Usuń przejazd ${a.trainee_name}`}
-                                title="Usuń przejazd"
-                                onClick={() => remove(a)}
-                              >
-                                <Trash2 size={16} />
-                              </button>
-                            )}
+                          {privileged && ended && (
+                            <button
+                              className="icon-button"
+                              aria-label={`Oceń przejazd ${a.trainee_name}`}
+                              title="Ocena i notatka dla kursanta"
+                              onClick={() =>
+                                onModal({ kind: "review", id: a.id })
+                              }
+                            >
+                              <ClipboardList size={17} />
+                            </button>
+                          )}
+                          {privileged && ended && (
+                            <button
+                              className="icon-button"
+                              aria-label={`Usuń przejazd ${a.trainee_name}`}
+                              title="Usuń przejazd"
+                              onClick={() => void remove(a)}
+                            >
+                              <Trash2 size={16} />
+                            </button>
+                          )}
                         </div>
                       </td>
                     </tr>
@@ -229,7 +267,10 @@ export function Report({
     [section, setSection] = useState<string | null>(null),
     [progress, setProgress] = useState(0.15),
     [incidents, setIncidents] = useState<Incident[]>([]),
-    [showReplay, setShowReplay] = useState(false);
+    [showReplay, setShowReplay] = useState(false),
+    [gameReplay, setGameReplay] = useState<ReplayTarget | null>(null),
+    [shown, setShown] = useState<Incident | null>(null);
+  const mapRef = useRef<HTMLDivElement>(null);
   const laps = useLapSummaries(candidates),
     refs = candidates.filter(
       (a) =>
@@ -293,8 +334,26 @@ export function Report({
     setProgress(p);
     publish({ progress: p });
   };
+  // „Pokaż na mapie”: właściwe okrążenie, kursor w miejscu incydentu i mapa w widoku.
+  function showIncident(i: Incident) {
+    setShown(i);
+    setSection(null);
+    if (analysis?.lap !== i.lap) setLap(String(i.lap));
+    setProgress(i.progress);
+    publish({ lap: i.lap, progress: i.progress, section: null });
+    mapRef.current?.scrollIntoView({ behavior: "smooth", block: "start" });
+  }
+  const canReplay =
+    !onStation &&
+    !!attempt &&
+    attempt.trainee_id !== "reference" &&
+    ["completed", "interrupted", "failed"].includes(attempt.status);
+  const replayTitle = attempt
+    ? `${attempt.trainee_name} · ${attempt.scenario.track.name} · ${date(attempt.created)}`
+    : "";
   useEffect(() => {
     setShowReplay(false);
+    setShown(null);
     if (!attempt) return;
     let active = true;
     api<Incident[]>(`/attempts/${attempt.id}/incidents`)
@@ -371,11 +430,18 @@ export function Report({
     !data.exercises.some((e) => e.id === attempt.scenario.exercise_id);
   async function keepQuick() {
     if (!attempt || !action) return;
-    const title = window.prompt(
-      "Nazwa nowego scenariusza",
-      attempt.exercise_title.replace(/^Szybki przejazd · /, ""),
-    );
-    if (!title || title.trim().length < 2) return;
+    const title = await askText({
+      title: "Zapisz jako scenariusz",
+      text: "Tor, auto i warunki tego przejazdu trafią na listę scenariuszy.",
+      confirm: "Zapisz scenariusz",
+      input: {
+        label: "Nazwa scenariusza",
+        value: attempt.exercise_title.replace(/^Szybki przejazd · /, ""),
+        minLength: 2,
+        maxLength: 150,
+      },
+    });
+    if (!title || title.length < 2) return;
     await action(
       `/exercises/${attempt.scenario.exercise_id}/keep`,
       { title: title.trim() },
@@ -396,25 +462,23 @@ export function Report({
             a.scenario.track_key === attempt.scenario.track_key &&
             a.scenario.car === attempt.scenario.car,
         )
-        .map((a) => {
-          const usable = (laps[a.id] || []).filter((l) => l.usable);
-          return {
-            id: a.id,
-            created: a.created,
-            best: usable.length
-              ? Math.min(...usable.map((l) => l.duration))
-              : null,
-            laps: usable.length,
-          };
-        })
+        .map((a) => ({
+          id: a.id,
+          created: a.created,
+          best: a.best ? a.best.time_ms / 1000 : null,
+          laps: (laps[a.id] || []).filter((l) => l.counted).length,
+        }))
         .filter((r) => r.best != null)
         .sort((a, b) => a.created - b.created)
     : [];
   const attemptLaps = attempt
     ? (laps[attempt.id] || [])
-        .filter((l) => l.usable)
+        .filter((l) => l.counted)
         .sort((a, b) => a.duration - b.duration)
     : [];
+  const chosenLap = attempt
+    ? (laps[attempt.id] || []).find((l) => l.lap === analysis?.lap)
+    : undefined;
   const worst = analysis
     ? [...analysis.sections]
         .sort((a, b) => b.delta - a.delta)
@@ -426,8 +490,23 @@ export function Report({
       <PageIntro
         eyebrow="ZROZUM SWÓJ PRZEJAZD"
         title="Postęp w każdym zakręcie."
-        description="Wspólna pozycja na torze. Dwa przejazdy. Konkretne obszary do poprawy."
+        description="Porównaj okrążenie z wzorcem i zobacz, w których miejscach toru zyskujesz, a gdzie tracisz."
       >
+        {canReplay && (
+          <Button
+            secondary
+            onClick={() =>
+              setGameReplay({
+                attemptId: attempt!.id,
+                title: replayTitle,
+                lap: analysis ? analysis.lap : null,
+              })
+            }
+          >
+            <Clapperboard size={16} />
+            Odtwórz w grze
+          </Button>
+        )}
         {attempt && (
           <Button secondary onClick={download}>
             <ArrowDownToLine size={16} />
@@ -476,6 +555,13 @@ export function Report({
         </section>
       ) : (
         <>
+          {!onStation && <ReplayBar />}
+          {gameReplay && (
+            <GameReplayDialog
+              target={gameReplay}
+              onClose={() => setGameReplay(null)}
+            />
+          )}
           {toolbar}
           <div className="report-selectors panel">
             <label>
@@ -512,15 +598,17 @@ export function Report({
                   });
                 }}
               >
-                <option value="">Najlepsze z ciągłymi danymi</option>
+                <option value="">Najszybsze zaliczone</option>
                 {(laps[attempt.id] || []).map((l) => (
                   <option key={l.lap} value={l.lap}>
                     Okrążenie {l.lap + 1} · {lapTime(l.duration)}
-                    {!l.usable
-                      ? l.complete
-                        ? " · nieważne – analiza bez porównania"
-                        : " · niepełne – analiza bez porównania"
-                      : ""}
+                    {l.counted
+                      ? ""
+                      : l.outlap
+                        ? " · z boksu (nie liczy się)"
+                        : l.complete
+                          ? ` · niezaliczone: ${reasonText(l.reason)}`
+                          : " · niepełne"}
                   </option>
                 ))}
               </select>
@@ -566,10 +654,14 @@ export function Report({
                 <option value="">
                   {designated?.attempt_id === ref?.id
                     ? `Wzorzec ćwiczenia · okrążenie ${designated.lap + 1}`
-                    : "Najlepsze z ciągłymi danymi"}
+                    : "Najszybsze zaliczone"}
                 </option>
                 {(laps[ref?.id || ""] || []).map((l) => (
-                  <option disabled={!l.usable} key={l.lap} value={l.lap}>
+                  <option
+                    disabled={!l.usable || l.outlap}
+                    key={l.lap}
+                    value={l.lap}
+                  >
                     Okrążenie {l.lap + 1} · {lapTime(l.duration)}
                   </option>
                 ))}
@@ -591,9 +683,20 @@ export function Report({
               <div className="report-summary">
                 <div>
                   <span>WYBRANY PRZEJAZD</span>
-                  <strong>{lapTime(analysis.duration)}</strong>
+                  <strong
+                    className={
+                      chosenLap && !chosenLap.counted ? "uncounted" : ""
+                    }
+                  >
+                    {lapTime(analysis.duration)}
+                  </strong>
                   <small>
                     {attempt.trainee_name} · okrążenie {analysis.lap + 1}
+                    {chosenLap && !chosenLap.counted
+                      ? chosenLap.outlap
+                        ? " · z boksu, nie liczy się"
+                        : ` · niezaliczone: ${reasonText(chosenLap.reason)}`
+                      : ""}
                     {analysis.time_source === "telemetry"
                       ? " · czas przybliżony z telemetrii"
                       : ""}
@@ -635,6 +738,18 @@ export function Report({
                   </>
                 )}
                 <div>
+                  <span>
+                    NAJLEPSZY CZAS{" "}
+                    <Tip>
+                      Czas zaliczony trafia do rankingu. Pomarańczowy jest
+                      szybszy, ale okrążenie złamało zasady zaliczania.
+                    </Tip>
+                  </span>
+                  <strong>
+                    <LapTimes best={attempt.best} uncounted={attempt.void} />
+                  </strong>
+                </div>
+                <div>
                   <span>JAKOŚĆ ZAPISU</span>
                   <strong>
                     {analysis.quality.current_samples.toLocaleString("pl-PL")}
@@ -652,7 +767,23 @@ export function Report({
                 </div>
               ))}
               <div className="analysis-grid">
-                <div>
+                <div ref={mapRef} className="map-anchor">
+                  {shown && (
+                    <div className="notice incident-shown" role="status">
+                      <MapPin size={15} />
+                      <span>
+                        Okrążenie {shown.lap_no}: {incidentLabel(shown)} –
+                        kursor stoi w tym miejscu na mapie i wykresach.
+                      </span>
+                      <button
+                        className="icon-button"
+                        aria-label="Ukryj wskazanie incydentu"
+                        onClick={() => setShown(null)}
+                      >
+                        <X size={14} />
+                      </button>
+                    </div>
+                  )}
                   <TrackMap
                     track={analysis.track}
                     sections={analysis.sections}
@@ -666,7 +797,7 @@ export function Report({
                       z: i.z,
                       kind: i.kind,
                       label: `Okr. ${i.lap_no}: ${incidentLabel(i)}`,
-                      active: i.lap_no - 1 === analysis.lap,
+                      active: shown ? i === shown : i.lap === analysis.lap,
                     }))}
                   />
                   <div className="map-legend">
@@ -914,9 +1045,9 @@ export function Report({
                   ))}
                 </div>
                 <div className="table-note">
-                  Ciągłość telemetrii jest sprawdzana niezależnie od oficjalnej
-                  ważności okrążenia w grze. Wskazania siły i skrętu wymagają
-                  walidacji jednostek na stanowisku.
+                  Kliknij wykres albo przesuń suwak, żeby zobaczyć to samo
+                  miejsce na mapie. Skręt jest w jednostkach gry, nie w
+                  stopniach.
                 </div>
               </section>
               {attempt.note && (
@@ -935,7 +1066,8 @@ export function Report({
               <div className="panel-heading">
                 <h2>Incydenty</h2>
                 <span className="muted">
-                  Wyjazdy poza tor i kontakty z miejscem na mapie
+                  Wyjazdy poza tor i kontakty. Każdy możesz zobaczyć na mapie
+                  albo w grze.
                 </span>
               </div>
               <ul className="incident-list">
@@ -951,12 +1083,31 @@ export function Report({
                       )}{" "}
                       m od startu
                     </span>
-                    <button
-                      className="text-button"
-                      onClick={() => moveTo(i.progress)}
-                    >
-                      Pokaż
-                    </button>
+                    <span className="row-actions">
+                      <button
+                        className="text-button"
+                        onClick={() => showIncident(i)}
+                      >
+                        <MapPin size={14} />
+                        Pokaż na mapie
+                      </button>
+                      {canReplay && (
+                        <button
+                          className="text-button"
+                          onClick={() =>
+                            setGameReplay({
+                              attemptId: attempt.id,
+                              title: replayTitle,
+                              startS: Math.max(0, i.t - 10),
+                              moment: `okrążenie ${i.lap_no}, ${incidentLabel(i)}`,
+                            })
+                          }
+                        >
+                          <Clapperboard size={14} />
+                          Odtwórz w grze
+                        </button>
+                      )}
+                    </span>
                   </li>
                 ))}
               </ul>
@@ -966,8 +1117,15 @@ export function Report({
             <section className="panel replay-panel no-print">
               <div className="panel-heading">
                 <div>
-                  <span className="eyebrow">POWTÓRKA SESJI</span>
-                  <h2>Wszyscy kierowcy na mapie w czasie</h2>
+                  <span className="eyebrow">POWTÓRKA NA MAPIE</span>
+                  <h2>
+                    Wszyscy kierowcy sesji na mapie{" "}
+                    <Tip>
+                      Kropki jadą po mapie tak jak w trakcie sesji. Żeby
+                      zobaczyć przejazd w Assetto Corsie, użyj „Odtwórz w grze”
+                      na górze strony.
+                    </Tip>
+                  </h2>
                 </div>
                 <button
                   className="button secondary small"
@@ -990,13 +1148,6 @@ export function Report({
                 />
               )}
             </section>
-          )}
-          {!onStation && attempt.trainee_id !== "reference" && (
-            <GameReplay
-              key={attempt.id}
-              attemptId={attempt.id}
-              lap={analysis ? analysis.lap : null}
-            />
           )}
           <AttemptCoach attemptId={attempt.id} />
           {analysis && (

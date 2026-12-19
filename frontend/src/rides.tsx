@@ -1,10 +1,22 @@
 /** Jazda uruchamiana przez kursanta (z planu albo za zgodą instruktora) i zgłoszenia u instruktora. */
 import { useCallback, useEffect, useRef, useState } from "react";
-import { Check, Flag, Gauge, Hourglass, Square, X } from "lucide-react";
+import {
+  Check,
+  Clapperboard,
+  ClipboardList,
+  Flag,
+  Gamepad2,
+  Gauge,
+  Hourglass,
+  Square,
+  X,
+} from "lucide-react";
 import { api, date, post, statusNames } from "./api";
 import { carSettingsSummary, ExerciseForm } from "./content";
+import { askText, Tip } from "./dialogs";
 import type { CarSettings, Conditions, Data, PlanItem } from "./types";
-import { Badge, Button, Dialog, weatherName } from "./ui";
+import { Badge, Button, Dialog, NO_RAIN, weatherName } from "./ui";
+import type { Page } from "./ui";
 
 type Notify = (text: string, error?: boolean) => void;
 
@@ -27,6 +39,8 @@ type RideStation = {
   name: string;
   description: string;
   blocked: string;
+  /** Czy gra na stanowisku pokaże deszcz */
+  rain: boolean;
 };
 export type Ride = {
   stations: RideStation[];
@@ -195,16 +209,19 @@ export function TraineeRide({
   ride,
   reload,
   notify,
+  onPage,
 }: {
   data: Data;
   ride: Ride | null;
   reload: () => Promise<void>;
   notify: Notify;
+  onPage: (p: Page) => void;
 }) {
   const [open, setOpen] = useState(false),
     [station, setStation] = useState("");
   if (!ride) return null;
   const pending = ride.requests.some((r) => r.status === "pending");
+  const chosen = ride.stations.find((s) => s.id === station);
   const run = (action: () => Promise<unknown>, done: string) =>
     action()
       .then(reload)
@@ -218,7 +235,13 @@ export function TraineeRide({
           <h2>
             {ride.active
               ? ride.active.title
-              : "Siądź przy stanowisku i zacznij"}
+              : "Siądź przy stanowisku i zacznij"}{" "}
+            {!ride.active && (
+              <Tip>
+                Szybki przejazd to dowolne auto i tor poza planem. Wysyłasz
+                prośbę, a gra uruchomi się sama, gdy instruktor się zgodzi.
+              </Tip>
+            )}
           </h2>
         </div>
         {!ride.active && (
@@ -257,10 +280,46 @@ export function TraineeRide({
             )}
           </div>
         ) : (
-          <p className="muted">
-            Sesje z planu uruchomisz w zakładce Plany szkolenia. Szybki przejazd
-            z własnym autem i torem rusza po zgodzie instruktora.
-          </p>
+          <div className="ride-ways">
+            <button
+              type="button"
+              className="way"
+              onClick={() => onPage("plans")}
+            >
+              <ClipboardList size={18} />
+              <span>
+                <strong>Sesja z planu</strong>
+                <small>Wybierasz ją w Planach i ruszasz od razu.</small>
+              </span>
+            </button>
+            <button
+              type="button"
+              className="way"
+              onClick={() => onPage("controls")}
+            >
+              <Gamepad2 size={18} />
+              <span>
+                <strong>Twoje sterowanie</strong>
+                <small>
+                  Siła kierownicy, pedały i przyciski – działają na każdym
+                  stanowisku.
+                </small>
+              </span>
+            </button>
+            <button
+              type="button"
+              className="way"
+              onClick={() => onPage("attempts")}
+            >
+              <Clapperboard size={18} />
+              <span>
+                <strong>Obejrzyj swoją jazdę</strong>
+                <small>
+                  Analiza zakrętów albo odtworzenie przejazdu w grze.
+                </small>
+              </span>
+            </button>
+          </div>
         )}
         {ride.requests.slice(0, 3).map((r) => (
           <div className="ride-row" key={r.id}>
@@ -314,6 +373,9 @@ export function TraineeRide({
             quick
             onClose={() => setOpen(false)}
             submitLabel="Wyślij do instruktora"
+            rainBlocked={
+              chosen && !chosen.rain ? `${chosen.name}: ${NO_RAIN}` : ""
+            }
             extra={
               <StationPick ride={ride} value={station} onChange={setStation} />
             }
@@ -384,9 +446,19 @@ export function RideRequests({
   async function decide(r: RideRequest, approve: boolean) {
     let reason: string | null = "";
     if (!approve) {
-      reason = window.prompt(
-        `Odrzucić zgłoszenie (${r.trainee_name})? Powód dla kursanta (opcjonalnie):`,
-      );
+      reason = await askText({
+        title: "Odrzuć prośbę o przejazd",
+        text: `${r.trainee_name}: ${r.track_name}, ${carNames[r.car] ?? r.car}. Powód zobaczy na swoim pulpicie.`,
+        confirm: "Odrzuć prośbę",
+        input: {
+          label: "Powód dla kursanta (opcjonalnie)",
+          suggestions: [
+            "Stanowisko jest potrzebne na zajęcia",
+            "Najpierw sesja z planu",
+            "Wybierz inne auto lub tor",
+          ],
+        },
+      });
       if (reason === null) return;
     }
     setBusy(r.id);

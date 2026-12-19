@@ -1,5 +1,6 @@
 import json
 import math
+import struct
 import sys
 import threading
 import time
@@ -83,7 +84,7 @@ def test_content_scan_reads_names_layouts_and_weather(tmp_path):
         (tmp_path / f"content/tracks/ks_vallelunga/ui/{layout}/ui_track.json").write_text(
             json.dumps({"name": f"Vallelunga {layout}", "length": "1746", "country": "Italy"}), encoding="utf-8")
     (tmp_path / "content/tracks/ks_vallelunga/club_circuit/ai").mkdir()
-    (tmp_path / "content/tracks/ks_vallelunga/club_circuit/ai/fast_lane.ai").write_bytes(b"x")
+    (tmp_path / "content/tracks/ks_vallelunga/club_circuit/ai/fast_lane.ai").write_bytes(struct.pack("<4i", 7, 3, 0, 0) + b"\0" * 60)
     (tmp_path / "content/weather/3_clear").mkdir(parents=True)
     (tmp_path / "content/weather/3_clear/weather.ini").write_text("[LAUNCHER]\nNAME=Clear ; nazwa\n")
     content = scan(tmp_path)

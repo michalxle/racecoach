@@ -26,6 +26,21 @@ const NAMES: [RegExp, string][] = [
   [/^DIFF_COAST$/, "Dyferencjał – hamowanie"],
   [/^DIFF_PRELOAD$/, "Dyferencjał – napięcie wstępne"],
   [/^FINAL_RATIO$|^FINAL_GEAR_RATIO$/, "Przełożenie główne"],
+  [/^(INTERNAL_)?GEAR_1$/, "Przełożenie 1. biegu"],
+  [/^(INTERNAL_)?GEAR_2$/, "Przełożenie 2. biegu"],
+  [/^(INTERNAL_)?GEAR_3$/, "Przełożenie 3. biegu"],
+  [/^(INTERNAL_)?GEAR_4$/, "Przełożenie 4. biegu"],
+  [/^(INTERNAL_)?GEAR_5$/, "Przełożenie 5. biegu"],
+  [/^(INTERNAL_)?GEAR_6$/, "Przełożenie 6. biegu"],
+  [/^(INTERNAL_)?GEAR_7$/, "Przełożenie 7. biegu"],
+  [/^GEARSET$/, "Zestaw przełożeń"],
+  [/^DAMP_FAST_BUMP$/, "Amortyzator – szybkie ugięcie"],
+  [/^DAMP_FAST_REBOUND$/, "Amortyzator – szybkie odbicie"],
+  [/^DAMP_BUMP$/, "Amortyzator – ugięcie"],
+  [/^DAMP_REBOUND$/, "Amortyzator – odbicie"],
+  [/^PACKER_RANGE$/, "Ogranicznik ugięcia"],
+  [/^BUMP_STOP_RATE$/, "Twardość odbojnika"],
+  [/^ENGINE_LIMITER$/, "Ogranicznik obrotów"],
 ];
 
 export function setupLabel(item: SetupItem) {

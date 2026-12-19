@@ -11,8 +11,9 @@ from .accounts import require_trainee
 from .app import instructor, require_row, station, user
 from .db import LIGHT_SCENARIO, dump, uid
 from .models import (AttemptFinish, AttemptReview, CarSettings, Conditions, ExerciseCreate, ExerciseReference, ExerciseUpdate,
-                     HardwareProfile, PlanItemMigration, QuickRunCreate, RunCreate, RunRepeat, TelemetryBatch, TrackCreate,
+                     HardwareProfile, TEMP_MAX_C, PlanItemMigration, QuickRunCreate, RunCreate, RunRepeat, TelemetryBatch, TrackCreate,
                      WeatherChange)
+from .lap_rules import PIT, best_times
 from .telemetry import analyze, load_samples, select_lap, split_laps, store_chunk
 from .weather import COMMAND_TTL, add_row, analysis_warning, target_of
 
@@ -26,16 +27,25 @@ def timed_laps(db, attempt_id):
     Różnica ponad 1 s oznacza złe dopasowanie numeru okrążenia – wtedy zostaje czas z telemetrii.
     """
     laps = split_laps(load_samples(db, attempt_id))
-    rows = db.all("SELECT lap,time_ms,stint,mixed FROM laps WHERE attempt_id=? AND time_ms>0 ORDER BY lap_no", (attempt_id,))
+    rows = db.all("SELECT lap,time_ms,stint,mixed,valid,outlap,reason FROM laps WHERE attempt_id=? AND time_ms>0 ORDER BY lap_no", (attempt_id,))
     game = {row["lap"]: row["time_ms"] for row in rows}
+    facts = {row["lap"]: row for row in rows}
     stints = {row["lap"]: (row["stint"], bool(row["mixed"])) for row in rows}
     for lap in laps:
         # Odcinek jazdy (po pit stopie / zmianie opon, ABS, TC) do wyboru okrążeń w analizie.
         if lap["lap"] in stints:
             lap["stint"], lap["mixed"] = stints[lap["lap"]]
+        row = facts.get(lap["lap"])
+        # Zaliczenie według zasad instruktora; bez wpisu ze stanowiska decyduje sama telemetria.
+        lap["counted"] = lap["usable"] if row is None else bool(row["valid"]) and not row["outlap"] and lap["data_ok"]
+        lap["outlap"] = bool(row and (row["outlap"] or row["reason"] == PIT))
+        lap["reason"] = (row["reason"] if row else "") if not lap["counted"] else ""
+        if row is not None:
+            lap["usable"] = lap["data_ok"]
         lap["telemetry_duration"] = lap["duration"]
         official = game.get(lap["lap"])
-        if official is not None and abs(official / 1000 - lap["duration"]) < 1.0:
+        # Okrążenie wyjazdowe: gra mierzy je od ruszenia z boksu, a telemetria dopiero od linii – podajemy czas z gry.
+        if official is not None and (abs(official / 1000 - lap["duration"]) < 1.0 or lap["outlap"]):
             lap["duration"], lap["time_source"] = official / 1000, "game"
         else:
             lap["time_source"] = "telemetry"
@@ -50,6 +60,15 @@ def enqueue(c, station_id, kind, payload, ttl=90):
 
 
 WEATHER_CAPABILITIES = {"weather.csp", "weather.demo"}
+
+
+NO_RAIN = ("to stanowisko nie obsługuje deszczu (Custom Shaders Patch bez modułu RainFX). Ustaw deszcz na 0% "
+           "albo wybierz inne stanowisko")
+
+
+def can_rain(state):
+    """Czy gra na stanowisku pokaże deszcz. Publiczne wydania CSP mają WeatherFX, ale bez RainFX."""
+    return "weather.rain" in state.get("capabilities", [])
 
 
 def weather_control(mode, capabilities, server_live=False):
@@ -213,6 +232,10 @@ def run_issues(db, run_id):
         if error == "Anulowane przez instruktora":
             continue
         issues.append({"station": row["station"], "step": COMMAND_NAMES[row["kind"]], "status": row["status"], "error": error})
+    failed = db.one("SELECT detail FROM audit WHERE action='run.autostart_failed' AND target=? ORDER BY created DESC LIMIT 1", (run_id,))
+    if failed and db.one("SELECT 1 FROM runs WHERE id=? AND status='ready'", (run_id,)):
+        issues.append({"station": "Sesja", "step": "automatyczny start", "status": "failed",
+                       "error": json.loads(failed["detail"]).get("error") or "brak szczegółów"})
     return issues
 
 
@@ -262,7 +285,11 @@ def register_training_routes(app, db):
 
     def same_setup(old, body):
         """Czy tor, auto, warunki, czas, tryb, profil i ustawienia auta są takie same (porównanie modeli, nie tekstu JSON)."""
-        conditions = Conditions.model_validate(json.loads(old["conditions"])).model_dump()
+        stored = json.loads(old["conditions"])
+        # Starsze scenariusze mogły mieć temperaturę toru, której gra i tak nie ustawia.
+        stored["road_temp"] = max(0, min(stored.get("road_temp", 29), TEMP_MAX_C))
+        stored["air_temp"] = max(0, min(stored.get("air_temp", 22), TEMP_MAX_C))
+        conditions = Conditions.model_validate(stored).model_dump()
         profile = json.loads(old["hardware_profile"]) if old["hardware_profile"] else None
         new_profile = body.hardware_profile.model_dump() if body.hardware_profile else None
         settings = CarSettings.model_validate(json.loads(old["car_settings"])).model_dump() if old["car_settings"] else None
@@ -439,7 +466,7 @@ def register_training_routes(app, db):
         participants = [{"trainee_id": a["trainee_id"], "station_id": a["station_id"],
                          **({"car_settings": own_settings[a["station_id"]]} if own_settings.get(a["station_id"]) else {})}
                         for a in db.all("SELECT trainee_id,station_id FROM attempts WHERE run_id=? ORDER BY created", (run_id,))]
-        options = {k: old[k] for k in ("race_laps", "collisions", "show_rivals", "ghost", "voice", "grid_start") if k in old}
+        options = {k: old[k] for k in ("race_laps", "collisions", "show_rivals", "ghost", "voice", "grid_start", "pit_time_s") if k in old}
         request = RunCreate(exercise_id=exercise["id"], mode=run["mode"], participants=participants, auto_start=body.auto_start, **options)
         return prepare_run(request, exercise, actor, auto_start=body.auto_start)
 
@@ -448,7 +475,9 @@ def register_training_routes(app, db):
         """Szybki przejazd bez scenariusza: ukryte ćwiczenie typu 'quick' przechowuje tor, auto i warunki."""
         track = require_row(db, "tracks", body.track_id)
         exercise_id = uid()
-        title = (body.title or "").strip() or f"Szybki przejazd · {track['name']} · {body.car}"
+        from .content import merged_content
+        car = next((c["name"] for c in merged_content(db)["cars"] if c["id"] == body.car), body.car)
+        title = (body.title or "").strip() or f"Szybki przejazd · {track['name']} · {car}"
         with db.transaction() as c:
             c.execute("INSERT INTO exercises(id,title,track_id,car,conditions,duration,mode,revision,hardware_profile,kind,car_settings) VALUES (?,?,?,?,?,?,?,?,?,?,?)",
                       (exercise_id, title[:150], body.track_id, body.car, dump(body.conditions.model_dump()), body.duration, "either", 1, None, "quick",
@@ -464,6 +493,10 @@ def register_training_routes(app, db):
 
     app.state.quick_run = quick_run
 
+    def c_pending_replay(station_id):
+        return db.one("SELECT id FROM commands WHERE station_id=? AND kind='replay_start' AND status IN ('queued','accepted','running') "
+                      "AND expires>?", (station_id, time.time()))
+
     def prepare_run(body, exercise, actor, auto_start=False):
         track = decode_track(require_row(db, "tracks", exercise["track_id"]))
         if exercise["mode"] not in (body.mode, "either"):
@@ -475,7 +508,7 @@ def register_training_routes(app, db):
                     "car_settings": json.loads(exercise["car_settings"]) if exercise["car_settings"] else None,
                     "race_laps": body.race_laps, "collisions": body.collisions, "show_rivals": body.show_rivals,
                     "title": exercise["title"], "ghost": body.ghost, "voice": body.voice, "grid_start": body.grid_start,
-                    "auto_start": auto_start,
+                    "auto_start": auto_start, "pit_time_s": body.pit_time_s if body.race_laps else 0,
                     "quick": exercise["kind"] == "quick"}
         if any(p.car_settings for p in body.participants):
             # Tylko własne ustawienia kierowców; pozostali jadą z ustawieniami scenariusza.
@@ -499,8 +532,10 @@ def register_training_routes(app, db):
                     raise HTTPException(409, "Pozycja planu jest zamknięta; zmień status przed kolejną próbą")
             rain = json.loads(exercise["conditions"]).get("rain", 0)
             # Deszcz zawsze wymaga CSP z WeatherFX na stanowisku: lokalnie steruje nim agent, w grupie - AssettoServer.
-            if rain and not source["simulated"] and "weather.csp" not in state.get("capabilities", []):
-                raise HTTPException(409, "Stanowisko " + source["name"] + " nie ma Custom Shaders Patch z WeatherFX; deszcz jest niedostępny")
+            if rain and not source["simulated"] and not can_rain(state):
+                raise HTTPException(409, f"{source['name']}: {NO_RAIN}")
+            if c_pending_replay(p.station_id) or state.get("replay"):
+                raise HTTPException(409, f"{source['name']} odtwarza teraz przejazd w grze; zakończ odtwarzanie i spróbuj ponownie")
             if not source["simulated"]:
                 required = {f"track:{track['game_id']}:{track['layout']}", "car:" + exercise["car"]}
                 if not required.issubset(state.get("catalog", [])):
@@ -619,6 +654,8 @@ def register_training_routes(app, db):
                     elif "weather.csp" not in json.loads(p["state"]).get("capabilities", []):
                         add_row(c, change_id, run_id, p["station_id"], target, transition, "failed",
                                 {"reason": "Brak Custom Shaders Patch z WeatherFX"})
+                    elif target["rain"] > 0 and not can_rain(json.loads(p["state"])):
+                        add_row(c, change_id, run_id, p["station_id"], target, transition, "failed", {"reason": NO_RAIN})
                     else:
                         command_id = enqueue(c, p["station_id"], "set_weather", {"run_id": run_id, "attempt_id": p["attempt_id"],
                                                                               "change_id": change_id, **body.model_dump()}, ttl=COMMAND_TTL)
@@ -626,7 +663,7 @@ def register_training_routes(app, db):
                         sent += 1
                 db.audit(actor["id"], "weather.requested", run_id, {"change_id": change_id, "stations": sent, **body.model_dump()}, c)
             if not sent:
-                raise HTTPException(409, "Żadne stanowisko nie może teraz zmienić pogody (offline albo brak CSP z WeatherFX)")
+                raise HTTPException(409, "Żadne stanowisko nie może teraz ustawić tych warunków (offline, brak CSP z WeatherFX albo gra nie pokazuje deszczu)")
             return {"change_id": change_id, "state": "requested", "stations": sent}
         # Wspólny serwer: serwer zmienia warunki, a stanowiska raportują, co faktycznie pokazuje gra.
         with db.transaction() as c:
@@ -676,6 +713,7 @@ def register_training_routes(app, db):
                 row[key] = json.loads(row[key])
             row["scenario"].pop("connection", None)
             row["sample_count"] = db.one("SELECT COALESCE(SUM(count),0) AS n FROM telemetry_chunks WHERE attempt_id=?", (row["id"],))["n"]
+            row["best"], row["void"] = best_times(db, row["id"])
             if actor["role"] == "trainee" and row["trainee_id"] != actor["id"]:
                 shared = db.one("SELECT lap FROM exercise_references WHERE attempt_id=?", (row["id"],))
                 row.update(trainee_id="reference", trainee_name="Wzorzec instruktora", station_name="Stanowisko wzorca", plan_item_id=None,
@@ -723,7 +761,10 @@ def register_training_routes(app, db):
             confirmation = config.get("conditions_confirmation")
             if confirmation == "uncertain":
                 warnings.append("Warunki startowe niepewne: " + (config.get("weather_note") or "gra nie potwierdziła efektu"))
-            elif confirmation != "verified":
+            read = config.get("conditions_read")
+            if read:
+                warnings += ["Inne warunki niż w scenariuszu: " + text for text in read.get("issues") or []]
+            elif confirmation not in ("verified", "uncertain"):
                 warnings.append("Warunki startowe pochodzą z konfiguracji; gra ich nie potwierdziła odczytem")
             car_check = config.get("car_confirmation")
             if car_check and car_check.get("state") == "mismatch":
@@ -737,7 +778,7 @@ def register_training_routes(app, db):
         target_id = reference_id or attempt_id
         current = reference = None
         try:
-            current = select_lap(own_laps, lap)
+            current = select_lap(own_laps, lap, any_usable=True)
             reference = select_lap(own_laps if target_id == attempt_id else timed_laps(db, target_id), reference_lap)
         except HTTPException:
             pass
@@ -752,7 +793,7 @@ def register_training_routes(app, db):
                 notes.append(f"Okrążenie niepełne: dane od {result['coverage'][0] * 100:.0f}% do {result['coverage'][1] * 100:.0f}% "
                              "długości toru; sekcje poza tym fragmentem pominięto")
             if not result["valid"]:
-                notes.append("Okrążenie nieważne (wyjazd poza tor) – czas nie nadaje się do rankingu")
+                notes.append("Okrążenie niezaliczone: " + (single.get("reason") or "poza torem") + " – czas nie wchodzi do rankingu")
             warnings = notes + [w for w in warnings if not w.startswith(("Różne", "Różnice"))]
             warnings += lap_warnings(db, attempt_id, single["lap"], attempt_id, single["lap"])
             return {**result, "track": a["track"], "warnings": warnings, "attempt_id": attempt_id,

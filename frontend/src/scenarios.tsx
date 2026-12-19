@@ -10,6 +10,7 @@ import {
   X,
 } from "lucide-react";
 import { api, post, statusNames } from "./api";
+import { confirmDialog } from "./dialogs";
 import type { Data } from "./types";
 import { TrackMap } from "./visuals";
 import { carSettingsSummary } from "./content";
@@ -37,7 +38,15 @@ export function Exercises({
   const archivedCount = data.exercises.filter((e) => e.archived).length;
   const visible = data.exercises.filter((e) => showArchived || !e.archived);
   async function removeTrack(t: Data["tracks"][number]) {
-    if (!window.confirm(`Usunąć z centrali mapę toru „${t.name}”?`)) return;
+    if (
+      !(await confirmDialog({
+        title: "Usunąć mapę toru?",
+        text: `„${t.name}” – mapa pobierze się ponownie ze stanowiska, gdy będzie potrzebna.`,
+        confirm: "Usuń mapę",
+        danger: true,
+      }))
+    )
+      return;
     try {
       await api(`/tracks/${t.id}`, { method: "DELETE" });
       await refresh();
@@ -50,10 +59,23 @@ export function Exercises({
   }
   async function remove(e: Data["exercises"][number]) {
     const history = (e.runs ?? 0) > 0;
-    const question = history
-      ? `Scenariusz „${e.title}” ma przejazdy lub pozycje w planach. Przenieść go do archiwum? Historia zostanie zachowana.`
-      : `Usunąć scenariusz „${e.title}”? Nie ma przejazdów, więc zostanie usunięty na stałe.`;
-    if (!window.confirm(question)) return;
+    if (
+      !(await confirmDialog(
+        history
+          ? {
+              title: "Przenieść do archiwum?",
+              text: `„${e.title}” ma już przejazdy albo pozycje w planach. Historia zostanie zachowana.`,
+              confirm: "Przenieś do archiwum",
+            }
+          : {
+              title: "Usunąć scenariusz?",
+              text: `„${e.title}” nie ma przejazdów, więc zniknie na stałe.`,
+              confirm: "Usuń scenariusz",
+              danger: true,
+            },
+      ))
+    )
+      return;
     try {
       const result = await api<{ archived: boolean }>(`/exercises/${e.id}`, {
         method: "DELETE",

@@ -1,3 +1,4 @@
+import os
 import time
 
 import pytest
@@ -5,6 +6,24 @@ from fastapi.testclient import TestClient
 
 from racecoach.app import create_app
 from racecoach.security import password_hash
+
+
+@pytest.fixture(autouse=True)
+def no_real_game(monkeypatch):
+    """Testy nie widzą gry działającej na tym komputerze: ani jej procesu, ani pamięci współdzielonej."""
+    from racecoach_agent import csp_weather, events, launcher, live_car, runtime, shared_memory
+    own = f"Test{os.getpid()}"
+    monkeypatch.setattr(live_car.GameCompounds, "CHANNEL", live_car.GameCompounds.CHANNEL + own)
+    monkeypatch.setattr(events, "CHANNEL", events.CHANNEL + own)
+    monkeypatch.setattr(csp_weather, "CHANNEL", csp_weather.CHANNEL + own)
+    monkeypatch.setattr(csp_weather, "PROBE_CHANNEL", csp_weather.PROBE_CHANNEL + own)
+
+    def closed(self, name, structure):
+        raise OSError("Test nie czyta prawdziwej gry")
+    monkeypatch.setattr(shared_memory.NamedMapping, "__init__", closed)
+    for module in (launcher, runtime):
+        monkeypatch.setattr(module, "game_running", lambda: False)
+    monkeypatch.setattr(runtime, "bring_to_front", lambda pid: True)
 
 
 @pytest.fixture

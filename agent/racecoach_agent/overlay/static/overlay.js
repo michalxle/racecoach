@@ -191,6 +191,28 @@ function predicted() {
   }
   return { s, cur: (lv.current_ms || 0) + dt * 1000, onTrack };
 }
+// Przeładowanie gry w boksie. Okno nakładek (window.py) rozpoznaje zasłonę po tytule strony i wtedy nie chowa się razem z grą.
+const TITLE = CENTRAL ? 'RaceCoach – układ nakładek' : 'RaceCoach – nakładki';
+const CURTAIN_TITLE = 'RaceCoach – przerwa w boksie';
+let curtainFrom = null;
+function renderCurtain(now) {
+  const box = $('#curtain'), c = st && st.curtain;
+  if (!c) {
+    if (!box.hidden) { box.hidden = true; document.title = TITLE; curtainFrom = null; }
+    return;
+  }
+  if (box.hidden) {
+    box.hidden = false;
+    document.title = CURTAIN_TITLE;
+    box.style.backgroundImage = `url("tlo.png?${Date.now()}")`;
+    setText($('#curtain-work'), (c.work || []).length ? `Teraz: ${c.work.join(', ')}.` : 'Przygotowujemy auto.');
+    curtainFrom = now - (c.elapsed_s || 0) * 1000;
+  }
+  const gone = (now - curtainFrom) / 1000, left = Math.ceil(c.eta_s - gone);
+  setText($('#curtain-count'), left > 0 ? String(left) : '');
+  setText($('#curtain-label'), left > 0 ? 'sekund do powrotu na tor' : 'Jeszcze chwila, auto zaraz będzie gotowe');
+  setStyle($('#curtain-fill'), 'width', `${Math.round(Math.min(1, gone / c.eta_s) * 100)}%`);
+}
 // Wyścig na sygnał instruktora: oczekiwanie, odliczanie i „START!” na środku ekranu.
 let startShownUntil = 0;
 function renderCountdown(race) {
@@ -221,6 +243,15 @@ function renderStatic() {
   setStyle($('#t-last'), 'color', lv.last_ms && lv.last_valid === false ? 'var(--red)' : '');
   setText($('#t-best'), fmtMs(lv.best_ms));
   setText($('#t-pb'), fmtMs(st.pb_ms));
+  // Najszybsze okrążenie, które się nie liczy – tylko gdy jest szybsze od zaliczonego.
+  const gone = lv.void && (!lv.best_ms || lv.void.time_ms < lv.best_ms) ? lv.void : null;
+  if ($('#t-void').hidden !== !gone) $('#t-void').hidden = !gone;
+  if (gone) {
+    setText($('#t-void-ms'), fmtMs(gone.time_ms));
+    setText($('#t-void-why'), gone.reason);
+  }
+  const hint = !st.focus_lost || !!st.curtain;
+  if ($('#focus-hint').hidden !== hint) $('#focus-hint').hidden = hint;
   setText($('#delta-vs'), st.ref ? `vs ${st.ref.label}` : '');
   setText($('#msg-goal'), session.goal ? `Cel: ${session.goal}` : session.exercise ? session.exercise : '');
   const msg = st.message, pit = st.pit;
@@ -235,7 +266,8 @@ function renderStatic() {
     : pit.status === 'called' ? (pit.entry_m === 0 ? 'ZJAZD DO BOKSU' : pit.entry_m != null ? `BOKS → ${pit.entry_m} m` : 'ZJEDŹ DO BOKSU')
     : pit.status === 'pitlane' ? 'ALEJA – JEDŹ DO SWOJEGO STANOWISKA'
     : pit.status === 'service' ? 'ZMIANA W BOKSIE…'
-    : 'BOKS – CZEKAJ NA SYGNAŁ');
+    : pit.ready ? 'GOTOWE – WYJEDŹ Z BOKSU'
+    : 'JESTEŚ W BOKSIE – WYBIERZ ZMIANY W MENU');
   setStyle($('#w-msg'), 'opacity', session.goal || msg || pit ? '1' : '0.55');
   const tips = st.tips;
   if (tips) {
@@ -268,6 +300,7 @@ function renderLive(now) {
   if (!st) return;
   if (FRAME_MS && now - lastFrame < FRAME_MS) return;
   lastFrame = now || 0;
+  renderCurtain(performance.now());
   const p = predicted();
   setText($('#t-cur'), p.onTrack || st.state === 'in_pit' ? fmtRunning(p.cur) : '—');
   const raw = (st.live || {}).delta_ms;
@@ -643,7 +676,7 @@ async function poll() {
   setTimeout(poll, CENTRAL ? 700 : 40);
 }
 
-document.title = CENTRAL ? 'RaceCoach – układ nakładek' : 'RaceCoach – nakładki';
+document.title = TITLE;
 buildToolbar();
 if (EDIT) for (const w of document.querySelectorAll('.widget')) enableDrag(w);
 placeAll();

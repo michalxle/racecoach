@@ -59,7 +59,7 @@ def run_weather(logged, run_id):
 
 
 def test_live_weather_change_is_success_only_after_game_confirms(logged):
-    station, auth, run = prepare(logged, ["ac.launch", "weather.csp"])
+    station, auth, run = prepare(logged, ["ac.launch", "weather.csp", "weather.rain"])
     assert run.status_code == 201, run.text
     run_id = run.json()["id"]
     start(logged, station, auth, run_id)
@@ -85,7 +85,7 @@ def test_live_weather_change_is_success_only_after_game_confirms(logged):
 
 
 def test_a02_negative_confirmation_is_never_success(logged):
-    station, auth, run = prepare(logged, ["ac.launch", "weather.csp"])
+    station, auth, run = prepare(logged, ["ac.launch", "weather.csp", "weather.rain"])
     run_id = run.json()["id"]
     start(logged, station, auth, run_id)
     db = logged.app.state.db
@@ -102,7 +102,7 @@ def test_a02_negative_confirmation_is_never_success(logged):
 
 
 def test_a07_offline_station_does_not_block_and_partial_change_warns(logged):
-    station, auth, run = prepare(logged, ["ac.launch", "weather.csp"])
+    station, auth, run = prepare(logged, ["ac.launch", "weather.csp", "weather.rain"])
     run_id = run.json()["id"]
     start(logged, station, auth, run_id)
     db = logged.app.state.db
@@ -146,7 +146,7 @@ def group(logged, server, race_laps=None):
     for name in ("Stanowisko A", "Stanowisko B"):
         station = logged.post("/api/stations", json={"name": name}).json()
         auth = {"Authorization": "Bearer " + station["token"]}
-        heartbeat = {"version": "0.1.0", "game": "idle", "capabilities": ["ac.launch", "weather.csp"],
+        heartbeat = {"version": "0.1.0", "game": "idle", "capabilities": ["ac.launch", "weather.csp", "weather.rain"],
                      "catalog": ["track:monza:", "car:ks_mazda_mx5_cup", "weather:3_clear"]}
         assert logged.post("/api/agent/heartbeat", headers=auth, json=heartbeat).status_code == 200
         stations.append((station, auth))

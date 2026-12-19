@@ -20,12 +20,16 @@ SIZE = 256
 PAD = 8
 BACK_M, AHEAD_M = 120.0, 380.0
 ROAD_M = 12.0
+PIT = (1.0, 0.55, 0.15, 1)
 
 window = 0
 info_label = 0
 corner_labels = []
+pit_labels = {}      # WJAZD i BOKS przy alei serwisowej
+pit_path = []        # aleja serwisowa (x, z) od wjazdu
 ref_file = st.JsonFile("reference.json")
 overlay = st.JsonFile("overlay.json")
+pit_file = st.JsonFile("pitlane.json")
 layout = st.Layout("w-map")
 ref = None
 lane = None          # punkty (x, z) linii AI
@@ -45,6 +49,8 @@ def acMain(ac_version):
     for i in range(12):
         lab = st.label(window, "", 0, 0, 12, (0.08, 0.07, 0.04, 1), w=20, align="center", bold=True)
         corner_labels.append(lab)
+    for name in ("WJAZD", "BOKS"):
+        pit_labels[name] = st.label(window, "", 0, 0, 12, PIT, bold=True)
     try:
         track = ac.getTrackName(0)
         cfg = ac.getTrackConfiguration(0) or ""
@@ -73,7 +79,7 @@ def load_texture(track, cfg):
 
 
 def _acUpdate(deltaT):
-    global timer, ref
+    global timer, ref, pit_path
     timer += deltaT
     if timer >= 1.0:
         timer = 0.0
@@ -81,6 +87,10 @@ def _acUpdate(deltaT):
             ref = st.load_reference(ref_file)
         if overlay.poll():
             layout.apply(window, overlay.data)
+        if pit_file.poll():
+            d = pit_file.data or {}
+            first = int(d.get("entry_index") or 1) - 1
+            pit_path = list(zip(d.get("x") or [], d.get("z") or []))[first:]
 
 
 def find_near(x, z):
@@ -102,6 +112,8 @@ def find_near(x, z):
 def on_render(deltaT):
     try:
         for lab in corner_labels:
+            ac.setText(lab, "")
+        for lab in pit_labels.values():
             ac.setText(lab, "")
         pos = ac.getCarState(0, acsys.CS.WorldPosition)
         cx, cz = pos[0], pos[2]
@@ -147,6 +159,8 @@ def draw_local(cx, cz):
             ac.glQuad(px - dot / 2, py - dot / 2, dot, dot)
         prev = (px, py)
 
+    draw_pit(tx)
+
     # numery zakrętów (pozycja na torze z wskazówek → punkt linii AI)
     if ref is not None:
         used = 0
@@ -171,6 +185,32 @@ def draw_local(cx, cz):
     ac.glColor4f(*st.GREEN)
     ac.glQuad(ox - 6, oy - 2, 12, 10)
     ac.glQuad(ox - 3, oy - 9, 6, 7)
+
+
+def draw_pit(tx):
+    """Po wezwaniu do boksu: aleja serwisowa, wjazd i własne stanowisko (jak w nakładce nad grą)."""
+    pit = (overlay.data or {}).get("pit") or {}
+    if not pit.get("active") or len(pit_path) < 2:
+        return
+    ac.glColor4f(*PIT)
+    prev = None
+    for x, z in pit_path:
+        px, py = tx(x, z)
+        if prev is not None:
+            steps = min(60, int(math.hypot(px - prev[0], py - prev[1]) / 3.0) + 1)
+            for j in range(1, steps + 1):
+                f = j / float(steps)
+                qx, qy = prev[0] + (px - prev[0]) * f, prev[1] + (py - prev[1]) * f
+                if 2 <= qx <= SIZE - 2 and 2 <= qy <= SIZE - 2:
+                    ac.glQuad(qx - 2, qy - 2, 4, 4)
+        prev = (px, py)
+    marks = [("WJAZD", pit_path[0])] + ([("BOKS", pit["box"])] if pit.get("box") else [])
+    for name, point in marks:
+        px, py = tx(point[0], point[1])
+        if 8 <= px <= SIZE - 8 and 8 <= py <= SIZE - 8:
+            ac.glQuad(px - 5, py - 5, 10, 10)
+            ac.setPosition(pit_labels[name], px + 8, py - 8)
+            ac.setText(pit_labels[name], name)
 
 
 def draw_full(cx, cz):

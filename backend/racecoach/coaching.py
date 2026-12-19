@@ -15,6 +15,7 @@ from fastapi import Depends, HTTPException, Query
 from .accounts import PUBLIC_NAME
 from .app import instructor, require_row, station, user
 from .db import dump
+from .lap_rules import get_rules, judge
 from .models import LapEvent, MessageIn, OverlayLayout
 from .telemetry import load_samples, split_laps
 
@@ -77,7 +78,7 @@ def coach_payload(db, attempt, run, exercise):
     car = next((c["name"] for c in content.get("cars", []) if c["id"] == scenario["car"]), scenario["car"])
     track = next((t["name"] for t in content.get("tracks", []) if t["id"] == scenario["track_id"] and t.get("layout", "") == scenario["layout"]),
                  scenario["track"]["name"])
-    return {"reference": reference, "pb_ms": pb["time_ms"] if pb else None, "race_laps": scenario.get("race_laps"),
+    return {"reference": reference, "pb_ms": pb["time_ms"] if pb else None, "lap_rules": get_rules(db), "race_laps": scenario.get("race_laps"),
             "info": {"trainee": trainee["name"] if trainee else "", "exercise": exercise["title"], "car": car, "track": track,
                      "goal": item["goal"] if item else "", "plan_item": item["title"] if item else "",
                      "duration": scenario["duration"], "race_laps": scenario.get("race_laps")}}
@@ -94,9 +95,10 @@ def classification(db, run_id, race_laps):
                       (row["id"],))
         counted = laps[:race_laps] if race_laps else laps
         valid = [l["time_ms"] for l in counted if l["valid"]]
+        stops = db.one("SELECT COUNT(*) AS n FROM car_events WHERE attempt_id=? AND kind='pit' AND stage='serviced'", (row["id"],))["n"]
         result.append({"attempt_id": row["id"], "trainee_id": row["trainee_id"], "trainee_name": row["trainee_name"], "station_name": row["station_name"],
                        "laps": len(counted), "total_ms": sum(l["time_ms"] for l in counted),
-                       "best_ms": min(valid) if valid else None, "finished": bool(race_laps) and len(counted) >= race_laps})
+                       "best_ms": min(valid) if valid else None, "pit_stops": stops, "finished": bool(race_laps) and len(counted) >= race_laps})
     result.sort(key=lambda r: (not r["finished"], -r["laps"], r["total_ms"]))
     leader = result[0] if result else None
     for position, row in enumerate(result, 1):
@@ -155,7 +157,7 @@ def achievements(laps, records, races):
 
 
 def profile(db, trainee_id):
-    laps = db.all(f"SELECT l.time_ms,l.valid,l.offtracks,l.created,a.id AS attempt_id,r.id AS run_id,{COMBO[0]} AS track,{COMBO[1]} AS layout,"
+    laps = db.all(f"SELECT l.time_ms,l.valid,l.outlap,l.reason,l.offtracks,l.created,a.id AS attempt_id,r.id AS run_id,{COMBO[0]} AS track,{COMBO[1]} AS layout,"
                   f"{COMBO[2]} AS car,{COND} AS cond,json_extract(r.scenario,'$.track.name') AS track_name,json_extract(r.scenario,'$.track.length') AS length "
                   f"FROM laps l JOIN attempts a ON a.id=l.attempt_id JOIN runs r ON r.id=a.run_id WHERE a.trainee_id=? ORDER BY l.created",
                   (trainee_id,))
@@ -166,10 +168,19 @@ def profile(db, trainee_id):
             if key not in records or lap["time_ms"] < records[key]["best_ms"]:
                 records[key] = {"track": lap["track"], "layout": lap["layout"], "car": lap["car"], "cond": lap["cond"],
                                 "track_name": lap["track_name"], "best_ms": lap["time_ms"], "date": lap["created"]}
+    # Najszybsze niezaliczone okrążenie na tej samej kombinacji – pokazuje, ile jest do zyskania po czystym przejeździe.
+    voids = {}
+    for lap in laps:
+        if not lap["valid"] and not lap["outlap"] and lap["reason"] not in ("boks", "dane"):
+            key = (lap["track"], lap["layout"], lap["car"], lap["cond"])
+            if key not in voids or lap["time_ms"] < voids[key]["time_ms"]:
+                voids[key] = {"time_ms": lap["time_ms"], "reason": lap["reason"], "track": lap["track"], "layout": lap["layout"],
+                              "car": lap["car"], "cond": lap["cond"], "track_name": lap["track_name"]}
     for record in records.values():
         board = leaderboard(db, record["track"], record["layout"], record["car"], record["cond"])
         record["rank"] = next((r["rank"] for r in board if r["trainee_id"] == trainee_id), None)
         record["drivers"] = len(board)
+        record["void"] = voids.get((record["track"], record["layout"], record["car"], record["cond"]))
         record["progress"] = [{"date": l["created"], "time_ms": l["time_ms"]} for l in laps
                               if l["valid"] and (l["track"], l["layout"], l["car"], l["cond"]) == (record["track"], record["layout"], record["car"], record["cond"])]
     races = []
@@ -186,7 +197,8 @@ def profile(db, trainee_id):
     return {"stats": {"laps": len(laps), "valid_laps": sum(1 for l in laps if l["valid"]),
                       "offtracks": sum(l["offtracks"] for l in laps), "distance_km": round(distance / 1000, 1),
                       "sessions": len({l["attempt_id"] for l in laps})},
-            "records": records, "races": races, "achievements": achievements(laps, records, races)}
+            "records": records, "uncounted": [v for k, v in voids.items()
+                                              if not any((r["track"], r["layout"], r["car"], r["cond"]) == k for r in records)], "races": races, "achievements": achievements(laps, records, races)}
 
 
 def register_coaching_routes(app, db):
@@ -195,13 +207,16 @@ def register_coaching_routes(app, db):
         record = require_row(db, "attempts", attempt_id)
         if record["station_id"] != source["id"]:
             raise HTTPException(403, "Próba należy do innego stanowiska")
+        rules = get_rules(db)
         with db.transaction() as c:
             c.execute("INSERT OR IGNORE INTO laps(attempt_id,lap_no,lap,time_ms,valid,offtracks,reason,tips,trace,created,outlap,race_lap,"
-                      "stint,mixed,car) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
+                      "stint,mixed,car,facts) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
                       (attempt_id, body.lap_no, body.lap, body.time_ms, int(body.valid), body.offtracks, body.reason,
                        dump(body.tips), dump(body.trace) if body.trace else None, time.time(), int(body.outlap),
                        None if body.race_lap is None else int(body.race_lap), body.stint, int(body.mixed),
-                       dump(body.car) if body.car else None))
+                       dump(body.car) if body.car else None, None if body.facts is None else dump(body.facts)))
+            # Ostatnie słowo ma centrala: zasady mogły się zmienić w trakcie jazdy albo okrążenie czekało w kolejce offline.
+            judge(c, rules, "attempt_id=? AND lap_no=?", (attempt_id, body.lap_no))
             if body.race_lap:
                 # Wyścig ruszył bez sygnału z panelu (serwer sam przeszedł do wyścigu): zapisujemy start,
                 # żeby panel pokazał pozycje i nie proponował już sygnału.
@@ -216,10 +231,10 @@ def register_coaching_routes(app, db):
     def attempt_coach(attempt_id: str, current=Depends(user)):
         from .training import can_read_attempt
         can_read_attempt(db, attempt_id, current, whole=True)
-        rows = db.all("SELECT lap_no,lap,time_ms,valid,offtracks,reason,tips,stint,mixed,car FROM laps WHERE attempt_id=? ORDER BY lap_no", (attempt_id,))
+        rows = db.all("SELECT lap_no,lap,time_ms,valid,outlap,offtracks,reason,tips,stint,mixed,car FROM laps WHERE attempt_id=? ORDER BY lap_no", (attempt_id,))
         for row in rows:
             row["tips"] = json.loads(row["tips"])
-            row["valid"] = bool(row["valid"])
+            row["valid"], row["outlap"] = bool(row["valid"]), bool(row["outlap"])
             row["mixed"] = bool(row["mixed"])
             row["car"] = json.loads(row["car"]) if row["car"] else None
         return rows

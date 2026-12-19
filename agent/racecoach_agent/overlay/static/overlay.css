@@ -71,6 +71,29 @@ body.game .widget { cursor: default; pointer-events: none; }
 .msg-text:empty, .msg-goal:empty, .msg-pit:empty { display: none; }
 .msg-pit { font-size: 24px; font-weight: 800; color: var(--accent); letter-spacing: .04em; margin: 2px 0 6px; }
 
+.t-void { margin-top: 8px; padding-top: 6px; border-top: 1px solid var(--border); display: grid; grid-template-columns: 1fr auto;
+  gap: 0 8px; font-size: 12px; color: #ffb16b; }
+.t-void[hidden] { display: none; }
+.t-void small { grid-column: 1 / -1; color: #aeb4bd; }
+
+/* Zasłona na czas przeładowania gry w boksie: zamiast pulpitu zdjęcie toru i odliczanie */
+#curtain { position: fixed; inset: 0; z-index: 50; background: #0c0f13 center / cover no-repeat; display: flex; align-items: flex-end; }
+#curtain[hidden] { display: none; }
+.curtain-shade { position: absolute; inset: 0; background: linear-gradient(90deg, rgba(8,10,13,.94) 0%, rgba(8,10,13,.72) 45%, rgba(8,10,13,.35) 100%); }
+.curtain-box { position: relative; width: calc(560px * var(--k, 1)); max-width: 80vw; padding: 0 0 12vh 7vw; font-size: calc(18px * var(--k, 1)); }
+.curtain-brand { color: var(--accent); font-weight: 800; letter-spacing: .08em; text-transform: uppercase; font-size: .8em; }
+.curtain-box h1 { margin: .2em 0; font-size: 2.6em; line-height: 1.1; }
+.curtain-box p { margin: 0 0 1em; color: #d5dae0; line-height: 1.5; }
+.curtain-count { font-size: 6em; font-weight: 800; line-height: 1; }
+.curtain-count:empty { display: none; }
+.curtain-label { color: #d5dae0; margin: .4em 0 1em; }
+.curtain-bar { height: 6px; border-radius: 3px; background: rgba(255,255,255,.18); overflow: hidden; }
+.curtain-bar i { display: block; height: 100%; width: 0; background: var(--accent); }
+
+.focus-hint { position: fixed; left: 50%; top: 18%; transform: translateX(-50%); z-index: 40; padding: 14px 26px; border-radius: 12px;
+  background: var(--accent); color: var(--accent-ink); font-weight: 700; font-size: calc(20px * var(--k, 1)); }
+.focus-hint[hidden] { display: none; }
+
 /* Odliczanie startu wyścigu */
 .countdown { position: fixed; left: 50%; top: 28%; transform: translate(-50%, -50%); pointer-events: none;
   font: 800 0/1 'Segoe UI', sans-serif; color: #fff; text-shadow: 0 4px 18px rgba(0,0,0,.7); text-align: center; }

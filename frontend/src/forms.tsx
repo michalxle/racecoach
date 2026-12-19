@@ -3,10 +3,20 @@ import { useState } from "react";
 import type { FormEvent } from "react";
 import { Check } from "lucide-react";
 import { ExerciseForm } from "./content";
+import { Tip } from "./dialogs";
 import type { Data } from "./types";
-import { Dialog } from "./ui";
+import { canRain, Dialog, NO_RAIN } from "./ui";
 import type { Modal } from "./ui";
 import { SessionForm } from "./sessions";
+
+const submitNames: Partial<Record<Modal["kind"], string>> = {
+  message: "Wyślij",
+  weather: "Zmień warunki",
+  pair: "Dodaj stanowisko",
+  trainee: "Dodaj kursanta",
+  import: "Importuj tor",
+  review: "Zapisz ocenę",
+};
 
 export function FormModal({
   modal,
@@ -21,9 +31,13 @@ export function FormModal({
 }) {
   const station = data.stations.find((s) => s.id === modal.id),
     review = data.attempts.find((a) => a.id === modal.id),
-    // Formularz pogody zaczyna od ostatniego celu albo warunków startowych sesji, nie od zer (A08).
-    weatherNow = data.runs.find((r) => r.id === modal.id)?.weather?.current,
+    // Formularz pogody zaczyna od tego, co teraz jest w grze, a bez odczytu od warunków zleconych (A08).
+    run = data.runs.find((r) => r.id === modal.id),
+    weatherNow = run?.weather?.current,
     pct = (value: number | undefined) => String(Math.round((value ?? 0) * 100));
+  const dry = (run?.participants ?? [])
+    .map((p) => data.stations.find((s) => s.id === p.station_id))
+    .find((s) => s && !canRain(s));
   const plan = data.plans.find((p) => p.id === modal.edit),
     item = data.plans.flatMap((p) => p.items).find((i) => i.id === modal.edit);
   const [values, setValues] = useState<Record<string, string>>({
@@ -75,7 +89,7 @@ export function FormModal({
     run: "Nowa sesja",
     quick: "Nowa sesja",
     profile: `Profil DD · ${station?.name}`,
-    pair: "Zarejestruj stanowisko",
+    pair: "Dodaj stanowisko",
     import: "Importuj pakiet toru",
     review: "Ocena przejazdu",
     weather: "Zmień warunki podczas jazdy",
@@ -164,13 +178,18 @@ export function FormModal({
     type = "text",
     min?: number,
     max?: number,
+    tip?: string,
+    disabled = false,
   ) => (
     <label>
-      {label}
+      <span>
+        {label} {tip && <Tip>{tip}</Tip>}
+      </span>
       <input
         type={type}
         value={values[key]}
         required={key !== "scheduled"}
+        disabled={disabled}
         min={min}
         max={max}
         minLength={key === "password" ? 10 : undefined}
@@ -351,12 +370,15 @@ export function FormModal({
           {modal.kind === "weather" && (
             <>
               <div className="notice">
-                Pola pokazują obecny cel sesji. Warunki zmienią się płynnie w
-                podanym czasie; panel pokaże osobno dla każdego stanowiska, czy
-                gra potwierdziła nowe wartości. Mokrość to wilgoć nawierzchni,
-                stojąca woda to kałuże i ryzyko aquaplaningu. Ok. 50% deszczu to
-                już mocna ulewa.
+                Warunki zmienią się płynnie. Przy sesji zobaczysz, czy gra na
+                każdym stanowisku potwierdziła zmianę.
               </div>
+              {dry && (
+                <div className="notice warning">
+                  {dry.name}: {NO_RAIN}. Możesz przywrócić suchy tor, ale nie
+                  włączysz deszczu.
+                </div>
+              )}
               <div className="weather-presets">
                 {(
                   [
@@ -371,6 +393,7 @@ export function FormModal({
                     type="button"
                     key={name}
                     className="button secondary small"
+                    disabled={!!dry && (r > 0 || w > 0 || wa > 0)}
                     onClick={() =>
                       setValues((v) => ({
                         ...v,
@@ -385,26 +408,57 @@ export function FormModal({
                 ))}
               </div>
               <div className="form-grid">
-                {field("rain", "Intensywność deszczu (%)", "number", 0, 100)}
-                {field("wetness", "Mokrość nawierzchni (%)", "number", 0, 100)}
-                {field("water", "Stojąca woda (%)", "number", 0, 100)}
-                {field("transition", "Czas przejścia (s)", "number", 0, 600)}
+                {field(
+                  "rain",
+                  "Deszcz (%)",
+                  "number",
+                  0,
+                  100,
+                  "Siła opadów. Około 50% to już mocna ulewa.",
+                  !!dry,
+                )}
+                {field(
+                  "wetness",
+                  "Mokry asfalt (%)",
+                  "number",
+                  0,
+                  100,
+                  "Jak wilgotna jest nawierzchnia. Im więcej, tym mniej przyczepności.",
+                  !!dry,
+                )}
+                {field(
+                  "water",
+                  "Kałuże (%)",
+                  "number",
+                  0,
+                  100,
+                  "Stojąca woda na torze. Auto może stracić kontakt z asfaltem.",
+                  !!dry,
+                )}
+                {field(
+                  "transition",
+                  "Zmiana w ciągu (s)",
+                  "number",
+                  0,
+                  600,
+                  "Tyle sekund warunki przechodzą płynnie do nowych wartości.",
+                )}
               </div>
             </>
           )}
           {modal.kind === "profile" && (
             <>
               <div className="notice">
-                Zmiana dotyczy pamięci roboczej bazy. Lokalny limit agenta
-                pozostaje nadrzędny. Pętla FFB działa na stanowisku.
+                Ustawienie działa do wyłączenia bazy. Siła nigdy nie przekroczy
+                limitu mocy tego stanowiska.
               </div>
               <div className="form-grid">
                 {field("degrees", "Zakres obrotu (°)", "number", 180, 1440)}
                 {field("strength", "Siła (%)", "number", 0, 100)}
               </div>
               <p className="muted">
-                Zmiana wymaga bezczynnego stanowiska i odczytu zwrotnego
-                urządzenia. Panel nie udostępnia zdalnej kalibracji silnika.
+                Zmiana jest możliwa tylko poza jazdą. Kalibrację silnika robi
+                się przy stanowisku.
               </p>
             </>
           )}
@@ -412,8 +466,9 @@ export function FormModal({
             <>
               {field("name", "Nazwa stanowiska")}
               <p className="muted">
-                Otrzymasz unikalny token do uruchomienia agenta Windows. Nie
-                zamykaj kolejnego okna przed zapisaniem tokenu.
+                W następnym oknie zobaczysz token, który wpiszesz raz na
+                komputerze z grą. Później znajdziesz go w Stanowiska →
+                Zarządzaj.
               </p>
             </>
           )}
@@ -445,8 +500,8 @@ export function FormModal({
           {modal.kind === "import" && (
             <>
               <p>
-                Pakiet zawiera geometrię, identyfikator toru/layoutu, wersję i
-                granice sekcji. Możesz zmienić nazwy i granice przed importem.
+                Potrzebne tylko dla torów spoza listy stanowiska. Mapy torów
+                zainstalowanych w grze pobierają się same.
               </p>
               <label>
                 Plik pakietu JSON
@@ -496,8 +551,8 @@ export function FormModal({
               {busy
                 ? "Zapisywanie…"
                 : modal.kind === "profile"
-                  ? "Zleć zastosowanie"
-                  : "Zapisz"}
+                  ? "Ustaw na stanowisku"
+                  : (submitNames[modal.kind] ?? "Zapisz")}
               <Check size={15} />
             </button>
           </div>

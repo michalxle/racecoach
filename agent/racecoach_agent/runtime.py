@@ -21,7 +21,7 @@ from .coach.session import LiveSession
 from .coach.snapshot import from_memory
 from .borderless import bring_to_front
 from .contacts import ContactFilter
-from .launcher import game_running
+from .launcher import conditions_check, game_running
 from .live_car import (AssistController, CompoundCache, GameCompounds, KeySender, LiveCar, compounds_for,
                        locked_assists, match_compound, pit_message)
 from .pitlane import entry_distance, pit_guide
@@ -30,7 +30,7 @@ from .overlay import window as overlay_window
 from .overlay.server import OverlayServer
 from .shared_memory import ACReader
 from .shared_memory import text as memory_text
-from . import voice
+from . import updater, voice
 from .voice import Speaker, lap_phrase
 
 log = logging.getLogger("racecoach.agent")
@@ -43,6 +43,7 @@ try:
 except Exception:   # uruchomienie z kodu źródłowego bez instalacji pakietu
     AGENT_VERSION = "0.1.0"
 SAMPLE_HZ = 100   # docelowa częstotliwość odczytu telemetrii (WN-R1)
+CURTAIN_LEAD_S = .4   # tyle zasłona potrzebuje, żeby pojawić się przed zamknięciem gry w boksie
 PERMANENT = {400, 403, 404, 409, 410, 413, 422}
 
 
@@ -79,11 +80,18 @@ class Agent:
         self.game = "idle"
         self.error = None
         self.shutdown = threading.Event()
+        self.build = updater.build_id()
+        self.restart = False      # po aktualizacji agent kończy pracę i uruchamia się w nowej wersji
+        self.data_dir = data_dir
         self.launcher.cancel = self.shutdown
         # Trener i nakładki
         self.coach = None
         self.replay = None     # odtwarzany w grze przejazd (polecenie replay_start)
         self.live_car = None   # ABS/TC i wezwanie do boksu z panelu instruktora (tylko w trakcie próby)
+        self.drove = False        # czy w tej próbie gra podała choć jedną próbkę jazdy
+        self.curtain = None       # zasłona na czas przeładowania gry: {"started", "eta_s", "work"}
+        self.enter_car = None     # znacznik dla aplikacji w grze: po przeładowaniu kursant od razu siada do auta
+        self.focus_lost = False   # gra nie jest na wierzchu – kursant musi ją kliknąć
         self.restarting = False   # przeładowanie gry w boksie (zmiana opon) – koniec procesu to nie koniec próby
         self.driver_name = "Kursant RaceCoach"
         self.idle_message = None
@@ -91,6 +99,7 @@ class Agent:
         self.rivals = []
         self.probe = None
         self.track_map = None
+        self.backdrop = None     # zdjęcie toru z gry – tło zasłony przy przeładowaniu
         self.content = None
         self.overlay_port, self.overlay_window, self.kiosk = overlay_port, overlay_window, kiosk
         self.overlay_safe = False   # okno nakładek bez GPU (--overlay-safe)
@@ -101,7 +110,7 @@ class Agent:
         self.spoken_lap = None
         if server and token:
             self.use_connection(server.rstrip("/"), token)
-        self.overlay = OverlayServer(self.overlay_state, self.reference, lambda: (self.track_map or {}).get("png"), overlay_port,
+        self.overlay = OverlayServer(self.overlay_state, self.reference, lambda: (self.track_map or {}).get("png"), overlay_port, backdrop=lambda: self.backdrop,
                                      proxy=self.screen_request, connection=(self.connection_state, self.connect))
         self.app_files = overlay_files.AppFiles(launcher.game_dir, launcher.documents) if hasattr(launcher, "game_dir") else None
 
@@ -146,6 +155,9 @@ class Agent:
         else:
             state = {"active": False, "state": self.game, "session": {}, "live": {}, "message": self.idle_message}
         state["layout"] = self.overlay_layout
+        state["curtain"] = {**self.curtain, "elapsed_s": round(time.monotonic() - self.curtain["started"], 1)} if self.curtain else None
+        state["enter_car"] = self.enter_car
+        state["focus_lost"] = self.focus_lost
         state["pit"] = self.live_car.pit_overlay() if self.live_car and self.active else None
         scenario = (self.active or {}).get("scenario") or {}
         state["ghost"] = bool(coach) and scenario.get("ghost", True) is not False
@@ -196,10 +208,19 @@ class Agent:
             self.sync_app_files()
         return response.status_code, response.content, response.headers.get("content-type", "application/octet-stream")
 
+    def install_apps(self):
+        """Aplikacje RaceCoach w grze podmieniamy tylko, gdy gra nie działa: podmiana w trakcie jazdy potrafi ją zamknąć."""
+        if not hasattr(self.launcher, "game_dir"):
+            return
+        if game_running():
+            log.info("Gra działa – aplikacje RaceCoach w grze zaktualizują się przed następną jazdą")
+            return
+        overlay_files.install_apps(self.launcher.game_dir)
+
     def start_overlay(self, scenario):
         game_dir = self.launcher.game_dir
         self.track_map = overlay_files.track_map(game_dir, scenario["track_id"], scenario.get("layout", ""))
-        overlay_files.install_apps(game_dir)
+        self.backdrop = overlay_files.track_preview(game_dir, scenario["track_id"], scenario.get("layout", ""))
         if self.kiosk and os.name == "nt":
             try:
                 subprocess.Popen(["cmd", "/c", "start", "msedge", "--kiosk", f"http://127.0.0.1:{self.overlay_port}/kiosk",
@@ -311,7 +332,8 @@ class Agent:
                 info = coach.get("info") or {}
                 self.coach = LiveSession(payload["attempt_id"], reference=coach.get("reference"), info=info,
                                          race_laps=coach.get("race_laps") or payload["scenario"].get("race_laps"),
-                                         pb_ms=coach.get("pb_ms"), grid_start=bool(payload["scenario"].get("grid_start")))
+                                         pb_ms=coach.get("pb_ms"), grid_start=bool(payload["scenario"].get("grid_start")),
+                                         lap_rules=coach.get("lap_rules"), pit_time_s=payload["scenario"].get("pit_time_s") or 0)
                 self.speaker.enabled = bool(payload["scenario"].get("voice"))
                 self.spoken_lap = None
                 if self.speaker.enabled:
@@ -324,7 +346,9 @@ class Agent:
                 if self.app_files is not None:
                     self.app_files.write_replay(None)
                     self.app_files.clear_setup()
+                self.drove = False
                 wheel_note = self.begin_wheel(controls, profile)
+                self.install_apps()
                 actual = self.launcher.start(payload["scenario"], self.driver_name)
                 actual["hardware"] = self.hardware.snapshot()
                 self.live_car = self.make_live_car(payload["scenario"])
@@ -343,6 +367,7 @@ class Agent:
                     self.start_overlay(payload["scenario"])
                 except Exception:
                     log.exception("Nakładki nie wystartowały; jazda trwa bez nich")
+                threading.Thread(target=self.focus_game, daemon=True, name="game-focus").start()
                 result = {"actual": actual}
             elif kind == "stop_session":
                 if self.active and self.active["attempt_id"] != payload["attempt_id"]:
@@ -350,7 +375,8 @@ class Agent:
                 had_active = bool(self.active)
                 self.stop_recording()
                 self.launcher.stop()
-                self.finish("interrupted", "Zatrzymano przez instruktora")
+                # Zakończenie jazdy z panelu to jej normalny koniec; „przerwana” zostaje dla awarii i jazd, które nie ruszyły.
+                self.finish(*(("completed", "") if self.drove else ("interrupted", "Zakończono przed wyjazdem na tor")))
                 # A prepared session may be cancelled before the game was started.
                 if not had_active:
                     self.store.queue(f"/api/agent/attempts/{payload['attempt_id']}/finish", {"status": "interrupted", "config": {}, "note": "Sesja zatrzymana"})
@@ -358,6 +384,8 @@ class Agent:
                 result = {"stopped": True}
             elif kind == "replay_start":
                 result = self.start_replay(command_id, payload)
+            elif kind == "update_agent":
+                result = self.update_agent(payload)
             elif kind == "replay_stop":
                 if self.replay:
                     self.stop_replay()
@@ -440,6 +468,21 @@ class Agent:
                 self.game = "idle"
             self.store.result(command_id, "failed", {"error": str(exc)})
 
+    def update_agent(self, payload):
+        """Nowa wersja agenta z centrali. Po udanej podmianie agent uruchamia się ponownie (pętla w run())."""
+        if self.active or self.replay or game_running():
+            raise RuntimeError("Aktualizacja jest możliwa tylko bez uruchomionej gry")
+        try:
+            response = self.client.get("/api/agent/package", timeout=60)
+        except httpx.HTTPError:
+            raise RuntimeError("Nie udało się pobrać aktualizacji z centrali – sprawdź sieć i spróbuj ponownie") from None
+        if response.status_code != 200:
+            raise RuntimeError("Centrala nie wydała paczki aktualizacji")
+        updater.apply(response.content, payload["sha256"], payload["build"], self.data_dir)
+        log.info("Agent zaktualizowany – uruchamiam nową wersję")
+        self.restart = True
+        return {"build": payload["build"], "restarting": True}
+
     # ------------------------------------------------------------------ odtwarzanie przejazdu w grze
     def can_replay(self):
         game_dir = getattr(self.launcher, "game_dir", None)
@@ -453,11 +496,23 @@ class Agent:
         if not self.can_replay():
             raise RuntimeError("Odtwarzanie w grze wymaga Custom Shaders Patch na tym stanowisku")
         scenario = {**payload["scenario"], "replay": True}
+        if not self.launcher.weather.rain_available():
+            # Trasę da się odtworzyć także tam, gdzie gra nie pokazuje deszczu – wtedy na suchym torze.
+            scenario["conditions"] = {**scenario["conditions"], "rain": 0}
         self.launcher.prepare(scenario)
-        response = self.client.get(f"/api/agent/replays/{command_id}", timeout=60)
-        response.raise_for_status()
+        try:
+            response = self.client.get(f"/api/agent/replays/{command_id}", timeout=60)
+        except httpx.HTTPError:
+            raise RuntimeError("Stanowisko nie pobrało nagrania z centrali – sprawdź sieć i spróbuj ponownie") from None
+        if response.status_code != 200:
+            try:
+                detail = response.json().get("detail")
+            except ValueError:
+                detail = None
+            raise RuntimeError(f"Centrala nie wydała nagrania: {detail}" if isinstance(detail, str) else
+                               "Centrala nie wydała nagrania tego przejazdu – zleć odtwarzanie jeszcze raz")
         self.game = "starting"
-        overlay_files.install_apps(self.launcher.game_dir)
+        self.install_apps()
         try:
             if not self.app_files.write_replay({**response.json(), "driver": payload.get("driver", "")}):
                 raise RuntimeError("Nie udało się zapisać nagrania w folderze gry")
@@ -468,14 +523,31 @@ class Agent:
             raise
         self.replay = {"attempt_id": payload["attempt_id"], "title": payload["scenario"].get("title", ""), "driver": payload.get("driver", "")}
         self.game = "live"
-        for _ in range(10):
+        self.focus_game()
+        return {"started": True}
+
+    def focus_game(self, attempts=10, pause=.5):
+        """Gra na wierzch po starcie i przeładowaniu. Gdy Windows odmówi, kursant i instruktor widzą prośbę o kliknięcie."""
+        pid = getattr(self.launcher.process, "pid", None) if getattr(self.launcher, "process", None) else None
+        if os.name != "nt" or not pid:
+            return True
+        for _ in range(attempts):
             try:
-                if bring_to_front(getattr(self.launcher.process, "pid", None)):
-                    break
+                if bring_to_front(pid):
+                    self.focus_lost = False
+                    return True
             except OSError:
                 break
-            time.sleep(.5)
-        return {"started": True}
+            time.sleep(pause)
+        self.focus_lost = True
+        log.warning("Windows nie pozwolił wysunąć okna gry na wierzch")
+        return False
+
+    def check_focus(self):
+        """Prośba o kliknięcie gry znika, gdy ktoś ją kliknie (wołane raz na sekundę)."""
+        sender = self.live_car.sender if self.live_car else None
+        if self.focus_lost and sender is not None and sender.focused():
+            self.focus_lost = False
 
     def stop_replay(self):
         try:
@@ -537,6 +609,10 @@ class Agent:
         Po wczytaniu auto stoi w boksie, a poziomy ABS/TC ustawione przez instruktora są przywracane.
         """
         self.restarting = True
+        started = time.monotonic()
+        self.curtain = {"started": started, "eta_s": self.store.get("pit_reload_s") or 13, "work": voice.pit_work(request)}
+        coach.pit_service_begin()
+        time.sleep(CURTAIN_LEAD_S)   # zasłona musi się narysować, zanim zniknie okno gry
         try:
             # Gra wczytuje setup od nowa, więc zapisujemy też ustawienia, których instruktor nie zmienia.
             # Mieszanka nazywa się w menu gry COMPOUND, a w pliku setupu TYRES.
@@ -556,21 +632,32 @@ class Agent:
                 self.app_files.clear_setup()
             state = self.launcher.relaunch(self.active["scenario"], self.driver_name, values)
             live.set_pid(self.launcher.process.pid)
-            wrong = self.check_setup(live, request.get("setup") or {})
-            if wrong:
-                raise RuntimeError("gra nie przyjęła ustawień: " + ", ".join(wrong))
+            # ABS/TC wracają niezależnie od wyniku sprawdzenia ustawień – auto i tak jest już wczytane.
+            live.assists.reapply()
+            try:
+                wrong = self.check_setup(live, request.get("setup") or {})
+                problem = "gra nie przyjęła ustawień: " + ", ".join(wrong) if wrong else ""
+            except RuntimeError as exc:
+                problem = str(exc)
             CompoundCache(self.launcher.data_dir).learn(self.active["scenario"]["car"], request.get("tyre_index"),
                                                         state.get("tyre_compound"))
-            live.assists.reapply()
-            live.pit.serviced(state.get("tyre_compound", ""))
+            live.pit.serviced(state.get("tyre_compound", ""), problem)
             coach.set_message("Gotowe – możesz wyjeżdżać z boksu")
+            took = time.monotonic() - started
+            # Następne odliczanie pokaże czas z tego komputera (średnia, bo pierwsze wczytanie bywa dłuższe).
+            self.store.set("pit_reload_s", round((self.store.get("pit_reload_s") or took) * .5 + took * .5, 1))
+            self.enter_car = time.time()
+            self.sync_app_files()
+            self.focus_game(attempts=6, pause=.3)
             self.speaker.say(voice.PIT_SERVICED_PHRASE, ttl=20, key="pit", always=True)
         except Exception as exc:
             log.exception("Zmiana w boksie nieudana")
             live.pit.failed(str(exc))
             coach.set_message("Zmiana w boksie nieudana – instruktor sprawdzi stanowisko")
         finally:
+            coach.pit_service_end()
             self.restarting = False
+            self.curtain = None
 
     def check_setup(self, live, wanted, timeout=15):
         """Nazwy ustawień, które po wczytaniu gry mają inną wartość niż zlecona (odczyt z gry, nie z pliku)."""
@@ -727,7 +814,7 @@ class Agent:
         batch = []
         race_done_at = None
         race_done = False
-        car_error_logged = False
+        car_error_logged = conditions_noted = False
         contacts = ContactFilter()
         events = None
         if os.name == "nt":
@@ -759,10 +846,14 @@ class Agent:
                     if events is not None:
                         try:
                             # Kontakty z Lua czekają chwilę na ocenę uderzenia (tarki, trawa i żwir odpadają).
-                            contacts.add(events.read())
+                            found = events.read()
+                            contacts.add([e for e in found if e["kind"] != "kerb"])
+                            coach.note_contacts([e for e in found if e["kind"] == "kerb"])
                         except (OSError, ValueError, struct.error):
                             events = None
-                    incidents += contacts.take()
+                    hits = contacts.take()
+                    coach.note_contacts(hits)
+                    incidents += hits
                     self.queue_incidents(coach, incidents)
                     self.speak_tips(coach)
                     if coach.finished:
@@ -775,6 +866,9 @@ class Agent:
                 if sample:
                     if not all(math.isfinite(v) for v in sample.values() if isinstance(v, float)):
                         raise RuntimeError("Nieskończone lub niepoprawne wartości telemetrii")
+                    self.drove = True
+                    if not conditions_noted:
+                        conditions_noted = self.note_conditions(reader)
                     self.latest = sample
                     batch.append(sample)
                 if len(batch) >= 50:
@@ -813,6 +907,23 @@ class Agent:
                 elif self.launcher.process and self.launcher.process.poll() is not None:
                     self.launcher.restore()
                     self.game = "idle"
+
+    def note_conditions(self, reader):
+        """Warunki odczytane z gry: trafiają do próby i na kartę stanowiska. Zwraca False, dopóki gra podaje same zera
+        (pierwsza chwila po wczytaniu); gęstość powietrza nigdy nie jest zerem, a temperatura może być."""
+        if not getattr(reader.physics, "air_density", 0):
+            return False
+        try:
+            wanted = ((self.active or {}).get("scenario") or {}).get("conditions") or {}
+            check = conditions_check(wanted, reader.physics, reader.graphics)
+        except (AttributeError, TypeError, ValueError):
+            return True
+        with self.lock:
+            if self.active:
+                self.active["config"]["conditions_read"] = check
+        if check["issues"]:
+            log.warning("Warunki w grze inne niż w scenariuszu: %s", "; ".join(check["issues"]))
+        return True
 
     def upload_later(self, samples):
         with self.lock:
@@ -856,7 +967,7 @@ class Agent:
                 self.content = game_content.scan(self.launcher.game_dir)
             except OSError:
                 log.exception("Nie udało się odczytać katalogu treści gry")
-            overlay_files.install_apps(self.launcher.game_dir)
+            self.install_apps()
         # Skan wszystkich aut i torów trwa chwilę; stanowisko zgłasza się od razu, katalog dochodzi później.
         threading.Thread(target=scan_content, daemon=True, name="content-scan").start()
         if self.overlay.start() and self.open_screen:
@@ -867,6 +978,7 @@ class Agent:
             if (self.active or self.replay) and hasattr(self.launcher, "keep_borderless"):
                 # AC potrafi przywrócić ramkę po wczytaniu sesji albo po Alt+Tab – pilnujemy co sekundę (tanie).
                 self.launcher.keep_borderless()
+                self.check_focus()
             if self.client is None:
                 # Czekamy na adres i token z formularza na http://127.0.0.1:31399/stanowisko.
                 self.shutdown.wait(1)
@@ -884,10 +996,14 @@ class Agent:
                 capabilities = ["ac.launch", "ac.multiplayer"]
                 if self.launcher.weather.available():
                     capabilities.append("weather.csp")
+                if getattr(self.launcher.weather, "rain_available", lambda: False)():
+                    capabilities.append("weather.rain")
                 if hardware.get("connected"):
                     capabilities.append("hardware.profile")
                 if self.can_replay():
                     capabilities.append("replay.csp")
+                if self.data_dir and updater.can_update():
+                    capabilities.append("agent.update")
                 capabilities.append("car.live")   # ABS/TC i wezwanie do boksu w trakcie jazdy
                 coach = self.overlay_state() if self.coach else None
                 if coach:
@@ -895,7 +1011,7 @@ class Agent:
                     coach.pop("map", None)
                     coach.pop("rivals", None)
                     coach.pop("pit", None)
-                beat = {"version": AGENT_VERSION, "game": self.game,
+                beat = {"version": AGENT_VERSION, "build": self.build, "game": self.game,
                     "hardware": hardware, "capabilities": capabilities, "catalog": catalog,
                     "active_attempt": self.active["attempt_id"] if self.active else None,
                     "telemetry": self.latest, "coach": coach, "error": self.error, "weather": self.weather_report(),
@@ -904,7 +1020,8 @@ class Agent:
                     beat["replay"] = self.replay
                 if self.live_car and self.active:
                     # Tylko w trakcie jazdy: poza nią sygnał życia jest zgodny ze starszą centralą.
-                    beat["car_live"] = self.live_car.state()
+                    beat["car_live"] = {**self.live_car.state(), "focus_lost": self.focus_lost,
+                                        "conditions": self.active["config"].get("conditions_read")}
                 response = self.client.post("/api/agent/heartbeat", json=beat)
                 received = time.time()
                 if response.status_code == 401:
@@ -954,6 +1071,8 @@ class Agent:
             except (httpx.HTTPError, OSError) as exc:
                 self.online, self.connection_error = False, "offline"
                 log.warning("Centrala niedostępna: %s", exc)
+            if self.restart and (self.future is None or self.future.done()) and not self.store.pending():
+                return      # wynik aktualizacji jest już w centrali
             # Heartbeat co ok. 1 s (WN-R2): czas pracy cyklu (kolejka, polecenia) wliczony w okres.
             self.shutdown.wait(max(.1, 1 - (time.monotonic() - cycle_start)))
 

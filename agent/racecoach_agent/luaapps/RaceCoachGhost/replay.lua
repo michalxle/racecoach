@@ -28,7 +28,7 @@ end
 
 function M.start(replay)
   M.stop()
-  data, clock, paused, index, lastPos, shot, shotTime, mode, speed = replay, replay.t[1], false, 1, nil, 1, 0, 1, 1
+  data, clock, paused, index, lastPos, shot, shotTime, mode, speed = replay, replay.t[1] + (replay['from'] or 0), false, 1, nil, 1, 0, 1, 1
   local lift = carmodel.recordedOffset(data.x, data.y, data.z)
   for i = 1, #data.y do data.y[i] = data.y[i] - lift end
   path = carmodel.path(data.t, data.x, data.z, data.y)

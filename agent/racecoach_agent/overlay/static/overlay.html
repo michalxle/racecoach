@@ -50,6 +50,7 @@
       <div><div class="k">Najlepsze</div><div class="mono best" id="t-best">—</div></div>
       <div><div class="k">Rekord</div><div class="mono" id="t-pb">—</div></div>
     </div>
+    <div class="t-void" id="t-void" hidden><span>Szybciej, ale niezaliczone</span><b class="mono" id="t-void-ms"></b><small id="t-void-why"></small></div>
   </section>
 
   <section class="widget" id="w-map" data-name="Minimapa" aria-label="Minimapa">
@@ -71,5 +72,17 @@
 
 <script src="overlay.js"></script>
   <div id="countdown" class="countdown" aria-live="assertive"></div>
+  <div id="focus-hint" class="focus-hint" hidden>Kliknij obraz gry, żeby przejąć sterowanie</div>
+  <section id="curtain" hidden aria-live="polite">
+    <div class="curtain-shade"></div>
+    <div class="curtain-box">
+      <div class="curtain-brand">RaceCoach</div>
+      <h1>Obsługa w boksie</h1>
+      <p id="curtain-work"></p>
+      <div class="curtain-count mono" id="curtain-count"></div>
+      <div class="curtain-label" id="curtain-label"></div>
+      <div class="curtain-bar"><i id="curtain-fill"></i></div>
+    </div>
+  </section>
 </body>
 </html>

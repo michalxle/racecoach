@@ -4100,3 +4100,218 @@ label.toggle-archived input {
 .game-replay > :last-child {
   margin-bottom: 18px;
 }
+
+/* ---------------------------------------------------------------- dymki, dwa czasy, pierwsze kroki */
+.tip-button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 20px;
+  height: 20px;
+  padding: 0;
+  border: 0;
+  border-radius: 50%;
+  background: none;
+  color: var(--muted);
+  cursor: help;
+  vertical-align: middle;
+}
+.tip-button:hover,
+.tip-button:focus-visible {
+  color: var(--orange);
+}
+.tip-bubble[role="tooltip"] {
+  position: fixed;
+  inset: auto;
+  margin: 0;
+  max-width: min(300px, calc(100vw - 16px));
+  padding: 10px 12px;
+  border: 0;
+  border-radius: 8px;
+  background: #18222d;
+  color: #fff;
+  font-size: 13px;
+  font-weight: 400;
+  line-height: 1.45;
+  letter-spacing: normal;
+  text-transform: none;
+  text-align: left;
+  box-shadow: 0 8px 24px rgb(0 0 0 / 25%);
+  pointer-events: none;
+}
+.uncounted.uncounted {
+  color: #b4560f;
+}
+.lap-times {
+  display: inline-flex;
+  flex-direction: column;
+  gap: 2px;
+}
+.lap-times .muted.muted {
+  font-size: 13px;
+  font-weight: 400;
+}
+.lap-times .uncounted.uncounted {
+  font-size: 13px;
+  font-weight: 600;
+}
+.lap-times .uncounted.uncounted small {
+  display: block;
+  font-weight: 400;
+  color: inherit;
+}
+.field-error {
+  color: #b3261e;
+}
+.lap-rules {
+  margin-bottom: 20px;
+}
+.lap-rules .panel-body > .muted:first-child {
+  margin-top: 0;
+}
+.lap-rules label.rule-detail {
+  display: flex;
+  flex-flow: row wrap;
+  align-items: center;
+  justify-content: flex-start;
+  gap: 10px;
+  margin: 4px 0 12px 30px;
+}
+.rule-detail select,
+.rule-detail input {
+  width: auto;
+  min-width: 90px;
+}
+.first-steps {
+  margin-bottom: 20px;
+}
+.first-steps ol {
+  margin: 0;
+  padding: 0 24px 18px;
+  list-style: none;
+}
+.first-steps li {
+  display: grid;
+  grid-template-columns: 30px 1fr auto;
+  gap: 14px;
+  align-items: center;
+  padding: 12px 0;
+  border-top: 1px solid var(--border);
+}
+.first-steps li p {
+  margin: 2px 0 0;
+  color: var(--muted);
+}
+.first-steps li.done strong {
+  color: var(--muted);
+  font-weight: 500;
+}
+.step-mark {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 28px;
+  height: 28px;
+  border: 1px solid var(--border);
+  border-radius: 50%;
+  font-size: 13px;
+  font-weight: 700;
+}
+.first-steps li.next .step-mark {
+  border-color: var(--orange);
+  background: var(--orange);
+  color: #fff;
+}
+.first-steps li.done .step-mark {
+  border-color: transparent;
+  background: #e3f3ea;
+  color: #1c7a4a;
+}
+.ride-ways {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
+  gap: 12px;
+}
+.way {
+  display: flex;
+  gap: 12px;
+  align-items: flex-start;
+  padding: 14px;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  background: none;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+.way:hover,
+.way:focus-visible {
+  border-color: var(--orange);
+}
+.way svg {
+  flex: none;
+  margin-top: 2px;
+  color: var(--orange);
+}
+.way small {
+  display: block;
+  margin-top: 2px;
+  color: var(--muted);
+}
+.replay-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px;
+}
+.replay-bar span {
+  flex: 1;
+}
+.key-list {
+  display: grid;
+  gap: 8px;
+  margin: 12px 0;
+  padding: 0;
+  list-style: none;
+}
+.key-list kbd {
+  display: inline-block;
+  min-width: 26px;
+  padding: 2px 7px;
+  border: 1px solid var(--border);
+  border-bottom-width: 2px;
+  border-radius: 5px;
+  font: inherit;
+  font-size: 13px;
+  text-align: center;
+}
+.map-anchor {
+  scroll-margin-top: 80px;
+}
+.incident-shown {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.incident-shown span {
+  flex: 1;
+}
+.row-actions {
+  flex-wrap: wrap;
+}
+@media (max-width: 640px) {
+  .first-steps ol {
+    padding: 0 16px 14px;
+  }
+  .first-steps li {
+    grid-template-columns: 30px 1fr;
+  }
+  .first-steps li .button {
+    grid-column: 2;
+    justify-self: start;
+  }
+  .lap-rules label.rule-detail {
+    margin-left: 0;
+  }
+}

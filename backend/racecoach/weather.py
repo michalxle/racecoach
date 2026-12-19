@@ -110,8 +110,8 @@ def record_heartbeat(db, station_id, weather):
                 continue
             sim = weather.get("sim") or {}
             detail = {"sim": sim, "rain_fx": weather.get("rain_fx"), "read_at": time.time()}
-            if target["rain"] > 0 and weather.get("rain_fx") is False:
-                _update(c, row, "uncertain", {**detail, "reason": "Custom Shaders Patch na stanowisku nie ma działającego RainFX: zmieniają się chmury i światło, ale nie deszcz i przyczepność"})
+            if any(target[k] > 0 for k in KEYS) and weather.get("rain_fx") is False:
+                _update(c, row, "uncertain", {**detail, "reason": "Gra na tym stanowisku nie ma modułu deszczu (RainFX): zmieniają się chmury i światło, ale nie deszcz i przyczepność"})
             elif server and server["state"] == "failed":
                 _update(c, row, "failed", {**detail, "reason": "Serwer nie ustawił warunków"})
             elif server and server["state"] == "applied":
@@ -157,7 +157,17 @@ def summary(db, run_id, scenario):
                            "failed" if all(s in ("failed", "expired") for s in states) else "uncertain")
     from .training import start_values
     current = recent[0]["target"] if recent else start_values(scenario.get("conditions", {}))
-    return {"current": current, "changes": recent}
+    # Co naprawdę pokazuje gra: żądany deszcz nie jest „aktualnym”, jeżeli stanowisko go nie potwierdziło.
+    readings = []
+    for row in db.all("SELECT s.name,s.state,s.last_seen FROM attempts a JOIN stations s ON s.id=a.station_id "
+                      "WHERE a.run_id=? AND a.status='running'", (run_id,)):
+        report = json.loads(row["state"] or "{}").get("weather") or {}
+        sim = report.get("sim") or {}
+        if row["last_seen"] and time.time() - row["last_seen"] < 12 and all((sim.get(k) or 0) >= 0 for k in KEYS) and sim:
+            readings.append({"name": row["name"], "sim": {k: sim.get(k) or 0 for k in KEYS}, "matches": matches(sim, current)})
+    if readings and not any(r["matches"] for r in readings) and not any(c["state"] == "transitioning" for c in recent[:1]):
+        return {"current": readings[0]["sim"], "requested": current, "confirmed": False, "readings": readings, "changes": recent}
+    return {"current": current, "requested": current, "confirmed": bool(readings), "readings": readings, "changes": recent}
 
 
 def analysis_warning(db, run_ids):

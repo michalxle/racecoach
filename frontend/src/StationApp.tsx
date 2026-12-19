@@ -10,8 +10,9 @@ import {
   MonitorPlay,
   Radio,
 } from "lucide-react";
-import { api, date, lapTime } from "./api";
-import { Report, useLapSummaries } from "./attempts";
+import { api, date } from "./api";
+import { Report } from "./attempts";
+import { LapTimes } from "./laprules";
 import { useReviewSync } from "./review";
 import type { Attempt, Data, Exercise } from "./types";
 import { empty, Badge, Empty, modeName } from "./ui";
@@ -79,7 +80,6 @@ export default function StationApp() {
     }),
     [info],
   );
-  const laps = useLapSummaries(mine);
   const tabs: [Tab, string, typeof Activity][] = [
     ["attempts", "Moje przejazdy", ListChecks],
     ["analysis", "Analiza", Activity],
@@ -162,10 +162,6 @@ export default function StationApp() {
                   </thead>
                   <tbody>
                     {mine.map((a) => {
-                      const usable = (laps[a.id] || []).filter((l) => l.usable);
-                      const best = usable.length
-                        ? Math.min(...usable.map((l) => l.duration))
-                        : null;
                       return (
                         <tr key={a.id}>
                           <td>{date(a.created)}</td>
@@ -175,7 +171,9 @@ export default function StationApp() {
                               {a.scenario.track.name} · {modeName(a.mode)}
                             </span>
                           </td>
-                          <td className="time-value">{lapTime(best)}</td>
+                          <td className="time-value">
+                            <LapTimes best={a.best} uncounted={a.void} />
+                          </td>
                           <td>
                             <Badge status={a.status} />
                           </td>

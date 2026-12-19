@@ -291,7 +291,7 @@ def test_stints_change_once_per_lap_and_mark_mixed_laps():
     session.mark_change()                                            # postój w boksie
     session.update_car({"compound": "H", "abs": 2.0, "tc": 1.0})     # nowe opony w tym samym okrążeniu
     assert session.stint == 2 and session.lap_mixed
-    lap = SimpleNamespace(lap_no=1, time_ms=90000, valid=True, offtracks=0, reason="", outlap=False)
+    lap = SimpleNamespace(lap_no=1, time_ms=90000, valid=True, offtracks=0, reason="", outlap=False, facts={})
     session._on_lap(lap, None)
     event = session.take_events()[0]
     assert event["stint"] == 2 and event["mixed"] is True and event["car"] == {"compound": "H", "abs": 2.0, "tc": 1.0}
@@ -750,7 +750,7 @@ def test_auto_pit_voice_and_message():
     request = {"tyres": "H", "refuel": True, "auto": True}
     assert lc.pit_message(request) == "ZJEDŹ DO BOKSU I STAŃ: opony H, tankowanie do pełna – zrobi to agent"
     assert voice.pit_phrase(request) == ("Zapraszamy do boksu na tym okrążeniu. Zatrzymaj się na swoim stanowisku, "
-                                         "resztą zajmiemy się my. Założymy opony H. Zatankujemy auto.")
+                                         "resztą zajmiemy się my. Założymy opony H i zatankujemy do pełna.")
     assert voice.PIT_SERVICE_PHRASE in voice.session_phrases()
 
 

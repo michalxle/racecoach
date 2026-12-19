@@ -68,6 +68,15 @@ def track_map(game_dir, track, layout=""):
     return {"png": png, "ini": params}
 
 
+def track_preview(game_dir, track, layout=""):
+    """Zdjęcie toru z ekranu wyboru w grze albo None."""
+    base = Path(game_dir) / "content/tracks" / track / "ui"
+    for path in ((base / layout / "preview.png",) if layout else ()) + (base / "preview.png",):
+        if path.is_file():
+            return path
+    return next(iter(sorted(base.glob("*/preview.png"))), None)
+
+
 def _video(documents):
     parser = configparser.ConfigParser(strict=False, interpolation=None)
     try:
@@ -151,12 +160,14 @@ class AppFiles:
         live = state.get("live") or {}
         session = state.get("session") or {}
         data = {"goal": session.get("goal") or session.get("exercise") or "", "message": state.get("message"),
-                "tips": state.get("tips"), "best_ms": live.get("best_ms"), "pb_ms": state.get("pb_ms"),
+                "tips": state.get("tips"), "best_ms": live.get("best_ms"), "void": live.get("void"), "pb_ms": state.get("pb_ms"),
                 "ref_label": (state.get("ref") or {}).get("label", ""), "layout": state.get("layout") or {},
                 "screen": screen_size(self.documents), "desktop_overlay": bool(desktop_overlay),
                 "ghost": bool(state.get("ghost")),
                 # Wezwanie do boksu: aplikacja Lua rysuje wtedy drogę do alei zamiast znacznika wzorca.
-                "pit": {k: (state.get("pit") or {}).get(k) for k in ("active", "status")} if state.get("pit") else None}
+                "pit": {k: (state.get("pit") or {}).get(k) for k in ("active", "status", "ready", "box")} if state.get("pit") else None,
+                # Po przeładowaniu w boksie aplikacja Lua sama sadza kursanta w aucie.
+                "enter_car": state.get("enter_car")}
         # Pamięć podręczna zmienia się dopiero po udanym zapisie – nieudany zapis zostanie ponowiony.
         if data != self.last and self._write("overlay.json", {**data, "id": time.time()}):
             self.last = data

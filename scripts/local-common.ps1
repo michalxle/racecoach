@@ -200,10 +200,12 @@ function Test-Server([string]$BaseUrl) {
     try { return ((Invoke-RestMethod -Uri "$BaseUrl/api/health" -TimeoutSec 2).status -eq "ok") } catch { return $false }
 }
 
-function Wait-Server([string]$BaseUrl, [int]$Seconds = 60) {
+function Wait-Server([string]$BaseUrl, [int]$Seconds = 60, $Process = $null) {
     $deadline = (Get-Date).AddSeconds($Seconds)
     while ((Get-Date) -lt $deadline) {
         if (Test-Server $BaseUrl) { return $true }
+        # Proces już się zakończył - dalsze czekanie nic nie da.
+        if ($Process -and $Process.HasExited) { return $false }
         Start-Sleep -Milliseconds 700
     }
     return $false

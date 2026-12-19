@@ -1,7 +1,8 @@
 /** Zarządzanie stanowiskiem: nazwa i opis, podgląd i zmiana tokenu, usunięcie. */
 import { useState } from "react";
-import { Copy, Eye, EyeOff, KeyRound, Trash2 } from "lucide-react";
+import { Copy, Download, Eye, EyeOff, KeyRound, Trash2 } from "lucide-react";
 import { api } from "./api";
+import { confirmDialog } from "./dialogs";
 import type { Action } from "./runs";
 import type { Station } from "./types";
 import { Dialog } from "./ui";
@@ -46,9 +47,12 @@ export function StationManage({
 
   async function rotate() {
     if (
-      !window.confirm(
-        "Wygenerować nowy token? Dotychczasowy przestanie działać od razu – na stanowisku trzeba będzie wpisać nowy (http://127.0.0.1:31399/stanowisko).",
-      )
+      !(await confirmDialog({
+        title: "Wygenerować nowy token?",
+        text: "Dotychczasowy przestanie działać od razu. Na stanowisku trzeba będzie wpisać nowy (http://127.0.0.1:31399/stanowisko).",
+        confirm: "Wygeneruj nowy token",
+        danger: true,
+      }))
     )
       return;
     setError("");
@@ -89,7 +93,7 @@ export function StationManage({
     >
       <form
         className="station-manage"
-        onSubmit={(e) => {
+        onSubmit={async (e) => {
           e.preventDefault();
           const strength = limit === "" ? null : Number(limit);
           const now =
@@ -98,9 +102,12 @@ export function StationManage({
           if (
             strength !== null &&
             strength > now &&
-            !window.confirm(
-              `Podnieść limit mocy bazy z ${now}% do ${strength}%? Kierownica może szarpnąć dużo mocniej. Limit w programie nie zastępuje wyłącznika awaryjnego.`,
-            )
+            !(await confirmDialog({
+              title: `Podnieść limit mocy do ${strength}%?`,
+              text: `Teraz limit to ${now}%. Kierownica może szarpnąć dużo mocniej i zrobić krzywdę. Limit w programie nie zastępuje wyłącznika awaryjnego.`,
+              confirm: "Podnieś limit",
+              danger: true,
+            }))
           )
             return;
           void action(
@@ -160,6 +167,51 @@ export function StationManage({
           Zapisz
         </button>
       </form>
+
+      {!demo && (
+        <section className="station-manage-block">
+          <h3>
+            <Download size={15} /> Wersja programu stanowiska
+          </h3>
+          <p className="muted">
+            {station.version === "current"
+              ? "Aktualna – taka sama jak w centrali."
+              : station.version === "different"
+                ? "Inna niż w centrali. Część nowych funkcji może nie działać, dopóki nie zaktualizujesz stanowiska."
+                : "Nieznana – pojawi się, gdy stanowisko się połączy."}
+          </p>
+          {station.version === "different" && (
+            <div className="station-manage-actions">
+              <button
+                type="button"
+                className="button small"
+                disabled={
+                  pending ||
+                  !station.online ||
+                  station.state.game !== "idle" ||
+                  !!station.attempt
+                }
+                title={
+                  !station.online
+                    ? "Stanowisko jest offline"
+                    : station.state.game !== "idle" || station.attempt
+                      ? "Poczekaj na koniec jazdy"
+                      : undefined
+                }
+                onClick={() =>
+                  void action(
+                    `${base}/update`,
+                    {},
+                    "Aktualizacja zlecona. Stanowisko zniknie na chwilę i wróci w nowej wersji.",
+                  )
+                }
+              >
+                <Download size={14} /> Zaktualizuj stanowisko
+              </button>
+            </div>
+          )}
+        </section>
+      )}
 
       <section className="station-manage-block">
         <h3>

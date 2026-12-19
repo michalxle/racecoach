@@ -14,6 +14,7 @@ import {
 } from "lucide-react";
 import { AccountManage } from "./accounts";
 import { api, statusNames } from "./api";
+import { askText, confirmDialog } from "./dialogs";
 import type { Data, PlanItem } from "./types";
 import { modeName, Badge, Initials, Empty, Button, PageIntro } from "./ui";
 import type { Page, Modal } from "./ui";
@@ -193,7 +194,15 @@ export function Plans({
     [busy, setBusy] = useState(false);
   const plan = data.plans.find((p) => p.id === selected) || data.plans[0];
   async function remove(path: string, question: string, done: string) {
-    if (!window.confirm(question)) return;
+    if (
+      !(await confirmDialog({
+        title: "Na pewno usunąć?",
+        text: question,
+        confirm: "Usuń",
+        danger: true,
+      }))
+    )
+      return;
     setBusy(true);
     try {
       await api(path, { method: "DELETE" });
@@ -209,12 +218,25 @@ export function Plans({
     // Przy „Powtórzyć” i „Pominięte” instruktor może zostawić kursantowi krótką uwagę (co poprawić).
     let note = "";
     if (value === "repeat" || value === "skipped") {
-      const answer = window.prompt(
-        value === "repeat"
-          ? "Co kursant ma poprawić przy powtórce? (opcjonalnie)"
-          : "Powód pominięcia sesji (opcjonalnie)",
-        item.note || "",
-      );
+      const repeat = value === "repeat";
+      const answer = await askText({
+        title: repeat ? "Skieruj do powtórzenia" : "Pomiń sesję",
+        text: "Kursant zobaczy tę uwagę w swoim planie.",
+        confirm: repeat ? "Do powtórzenia" : "Pomiń sesję",
+        input: {
+          label: repeat
+            ? "Co poprawić przy powtórce (opcjonalnie)"
+            : "Powód pominięcia (opcjonalnie)",
+          value: item.note || "",
+          suggestions: repeat
+            ? [
+                "Hamowanie przed zakrętami",
+                "Równe czasy okrążeń",
+                "Jazda bez wyjazdów poza tor",
+              ]
+            : ["Sesja nieaktualna", "Cel już osiągnięty"],
+        },
+      });
       if (answer === null) return;
       note = answer;
     }
