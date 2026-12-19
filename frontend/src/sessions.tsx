@@ -71,12 +71,7 @@ export function Stations({
   const managedStation = data.stations.find((s) => s.id === managed);
   return (
     <>
-      <PageIntro
-        eyebrow="POŁĄCZONE STANOWISKA"
-        title="Gotowość pod kontrolą."
-        short="Stanowiska"
-        description="Wybierz, co i kto jedzie. Stanowiska przygotują się same, a gra uruchomi się bez podchodzenia do komputera."
-      >
+      <PageIntro title="Stanowiska">
         <Button secondary onClick={() => onModal({ kind: "pair" })}>
           <Plus size={16} />
           Dodaj stanowisko
@@ -107,21 +102,6 @@ export function Stations({
               weatherAvailable={weatherAvailable}
             />
           ))}
-        </section>
-      )}
-      {!activeRuns.length && data.stations.some((s) => s.online) && (
-        <section className="panel run-empty">
-          <div>
-            <strong>Żadna sesja nie trwa.</strong>
-            <span className="muted">
-              Wybierz scenariusz albo szybki przejazd, kursantów i stanowiska –
-              resztę zrobią stanowiska.
-            </span>
-          </div>
-          <Button onClick={() => onModal({ kind: "run" })}>
-            <Play size={16} />
-            Nowa sesja
-          </Button>
         </section>
       )}
       <RecentRuns
@@ -232,7 +212,7 @@ export function Stations({
                 <Meter
                   label="Gaz"
                   value={s.state.game === "live" ? t?.throttle || 0 : 0}
-                  color="green"
+                  color="throttle"
                 />
                 <Meter
                   label="Hamulec"

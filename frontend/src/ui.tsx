@@ -1,5 +1,5 @@
 /** Wspólne elementy panelu: typy nawigacji, nazwy, przyciski, nagłówki i okna dialogowe. */
-import { createContext, useContext, useEffect, useId, useRef } from "react";
+import { useEffect, useId, useRef } from "react";
 import type { ReactNode } from "react";
 import {
   Activity,
@@ -74,7 +74,7 @@ export const empty: Data = {
 };
 
 export const navigation = [
-  { id: "overview", name: "Przegląd", icon: LayoutDashboard },
+  { id: "overview", name: "Pulpit", icon: LayoutDashboard },
   { id: "stations", name: "Stanowiska", icon: Monitor },
   { id: "trainees", name: "Kursanci", icon: Users },
   { id: "plans", name: "Plany szkolenia", icon: ClipboardList },
@@ -171,39 +171,22 @@ export function Button({
   );
 }
 
-/** Czy strona jest pokazywana w próbnym nowym wyglądzie (newlook.tsx). */
-export const LookContext = createContext(false);
-
 export function PageIntro({
-  eyebrow,
   title,
-  short,
   description,
   children,
 }: {
-  eyebrow: string;
   title: string;
-  /** Krótki nagłówek nowego wyglądu: bez nadtytułu i opisu. */
-  short?: string;
-  description: string;
+  description?: string;
   children?: ReactNode;
 }) {
-  const look = useContext(LookContext);
-  if (look && short)
-    return (
-      <div className="page-intro">
-        <h1>{short}</h1>
-        <div className="intro-actions">{children}</div>
-      </div>
-    );
   return (
     <div className="page-intro">
       <div>
-        <div className="eyebrow">{eyebrow}</div>
         <h1>{title}</h1>
-        <p>{description}</p>
+        {description && <p>{description}</p>}
       </div>
-      <div className="intro-actions">{children}</div>
+      {children && <div className="intro-actions">{children}</div>}
     </div>
   );
 }

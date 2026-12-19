@@ -1,4 +1,4 @@
-/** Lista pierwszych kroków na Przeglądzie: co zrobić, w jakiej kolejności i przycisk do każdego kroku. */
+/** Lista pierwszych kroków na Pulpicie: co zrobić, w jakiej kolejności i przycisk do każdego kroku. */
 import { ArrowRight, Check } from "lucide-react";
 import type { Data } from "./types";
 import type { Modal, Page } from "./ui";
@@ -18,7 +18,6 @@ function StepList({ title, steps }: { title: string; steps: Step[] }) {
     <section className="panel first-steps">
       <div className="panel-heading">
         <div>
-          <span className="eyebrow">PIERWSZE KROKI</span>
           <h2>{title}</h2>
         </div>
         <span className="muted">

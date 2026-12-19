@@ -12,6 +12,7 @@ import {
 } from "lucide-react";
 import { api, date } from "./api";
 import { Report } from "./attempts";
+import { Logo } from "./nav";
 import { LapTimes } from "./laprules";
 import { useReviewSync } from "./review";
 import type { Attempt, Data, Exercise } from "./types";
@@ -89,9 +90,7 @@ export default function StationApp() {
   return (
     <div className="station-app">
       <header className="station-top">
-        <div className="brand-mark">
-          R<span>C</span>
-        </div>
+        <Logo />
         <div>
           <strong>{info?.station.name ?? "Stanowisko RaceCoach"}</strong>
           <small>

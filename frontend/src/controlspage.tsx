@@ -591,8 +591,7 @@ export function ControlsPage({
   return (
     <>
       <PageIntro
-        eyebrow="STEROWANIE ASSETTO CORSA"
-        title="Kierownica, pedały i przyciski."
+        title="Sterowanie i sprzęt"
         description={
           privileged
             ? "Przypisz osie i przyciski stanowiska albo popraw ustawienia kursanta. Trafiają do gry przed każdą jazdą, a po niej wraca poprzedni stan."

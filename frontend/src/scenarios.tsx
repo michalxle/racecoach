@@ -92,11 +92,7 @@ export function Exercises({
   }
   return (
     <>
-      <PageIntro
-        eyebrow="POWTARZALNE WARUNKI"
-        title="Scenariusze treningowe."
-        description="Zestaw auta, toru i warunków tworzy wersję ćwiczenia przypisywaną do planu."
-      >
+      <PageIntro title="Scenariusze">
         <Button secondary onClick={() => onModal({ kind: "import" })}>
           <ArrowDownToLine size={16} />
           Importuj tor

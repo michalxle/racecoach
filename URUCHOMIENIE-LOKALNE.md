@@ -146,10 +146,10 @@ te same ustawienia, co w Content Managerze.
 
 - **Sesja z planu:** kursant w zakładce Plany szkolenia klika „Rozpocznij jazdę” i wybiera wolne stanowisko. Zgoda nie
   jest potrzebna, bo scenariusz ustalił instruktor. Sesję grupową uruchamia tylko instruktor.
-- **Szybki przejazd:** kursant wybiera w Przeglądzie auto, tor, warunki i stanowisko. Instruktor widzi zgłoszenie
+- **Szybki przejazd:** kursant wybiera na Pulpicie auto, tor, warunki i stanowisko. Instruktor widzi zgłoszenie
   na górze każdej strony panelu (z sygnałem dźwiękowym) i je zatwierdza albo odrzuca z powodem. Zgłoszenie bez
   decyzji wygasa po 30 minutach.
-- Kursant może zakończyć swoją jazdę przyciskiem „Zakończ jazdę” w Przeglądzie.
+- Kursant może zakończyć swoją jazdę przyciskiem „Zakończ jazdę” na Pulpicie.
 
 ## Limit mocy i zatrzymanie awaryjne bazy
 

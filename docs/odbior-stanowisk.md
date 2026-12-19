@@ -81,7 +81,7 @@ Centrala: `START-Admin.bat -AcServer "C:\RaceCoachServer"`. Stanowisko 2: `START
 | 6.1 | Zmień użyty scenariusz (warunki) | Nowa rewizja; okno wyboru pozycji planów do przeniesienia | | |
 | 6.2 | Oceń starą próbę jako „zaliczona” | Pozycja planu w nowej wersji **nie** zmienia statusu; komunikat o innej wersji | | |
 | 6.3 | Ustaw wzorzec (okrążenie 3) i zaloguj się jako inny kursant | Kursant widzi tylko okrążenie wzorcowe, bez pozostałych okrążeń i eksportu całej próby | | |
-| 6.4 | Wyloguj instruktora ze strony Stanowiska, zaloguj kursanta | Kursant trafia na Przegląd, bez pustego ekranu | | |
+| 6.4 | Wyloguj instruktora ze strony Stanowiska, zaloguj kursanta | Kursant trafia na Pulpit, bez pustego ekranu | | |
 
 ## Podsumowanie
 

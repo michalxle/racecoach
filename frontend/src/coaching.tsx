@@ -4,6 +4,7 @@ import { api, date } from "./api";
 import { SearchSelect } from "./content";
 import { LapRulesPanel, reasonText } from "./laprules";
 import { Tip } from "./dialogs";
+import { PageIntro } from "./ui";
 import type { Data } from "./types";
 import { assistValue } from "./livecar";
 
@@ -478,16 +479,7 @@ export function Rankings({
   );
   return (
     <>
-      <div className="page-intro">
-        <div>
-          <div className="eyebrow">WYNIKI</div>
-          <h1>Rankingi i rekordy.</h1>
-          <p>
-            Najlepsze zaliczone okrążenia dla każdego auta i toru, rekordy
-            osobiste i postęp.
-          </p>
-        </div>
-      </div>
+      <PageIntro title="Rankingi i rekordy" />
       <LapRulesPanel
         privileged={privileged}
         onSaved={(text) => {
@@ -499,7 +491,6 @@ export function Rankings({
         <section className="panel">
           <div className="panel-heading">
             <div>
-              <span className="eyebrow">RANKING</span>
               <h2>Najlepsze czasy</h2>
             </div>
           </div>
@@ -553,7 +544,6 @@ export function Rankings({
         <section className="panel">
           <div className="panel-heading">
             <div>
-              <span className="eyebrow">PROFIL</span>
               <h2>Rekordy i osiągnięcia</h2>
             </div>
           </div>
