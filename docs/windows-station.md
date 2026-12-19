@@ -147,11 +147,14 @@ w konfiguracji serwera jest różnicą względem temperatury powietrza.
 
 Konfiguracja jest kopiowana do folderu danych RaceCoach przed uruchomieniem i przywracana
 przy normalnym zatrzymaniu procesu. Nie usuwa ani nie nadpisuje archiwalnych kopii.
-W przypadku awarii procesu centrali sprawdź proces serwera i kopie w `server-backups` przed
-ponownym użyciem instalacji. Klienci nadal potwierdzają rzeczywiście załadowane auto i tor.
+Po awarii procesu centrali uruchom ją ponownie: przejmie serwer trwającej sesji (jazda i nagranie trwają dalej),
+a serwer zakończonej sesji zamknie i przywróci jego pliki. Gdy port serwera zajmuje inny program, sesja grupowa
+nie powstaje, a panel podaje numer portu. Klienci nadal potwierdzają rzeczywiście załadowane auto i tor.
 
-Sesja grupowa jest wspólnym treningiem Practice. Formalne wyścigi, kwalifikacje, kontrola
-Steam GUID i import oficjalnych wyników serwera są kolejnym rozszerzeniem.
+Sesja grupowa jest wspólnym treningiem Practice albo wyścigiem. Wyścig na serwerze zawsze zaczyna się rozgrzewką
+i rusza po kliknięciu **Start wyścigu** – także na `acServer.exe` (przez jego port wtyczek UDP, tylko lokalnie).
+Po sygnale gra wraca do menu: kursant klika ikonę kierownicy i staje na polu startowym, a światła gasną po ok. 20 s.
+Kwalifikacje, kontrola Steam GUID i import oficjalnych wyników serwera są kolejnym rozszerzeniem.
 
 ### Deszcz w sesji grupowej: AssettoServer
 

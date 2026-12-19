@@ -368,7 +368,7 @@ class Agent:
                 countdown = int(payload.get("countdown") or 0)
                 # Komunikat widać też w aplikacji RaceCoach w grze (pełny ekran bez nakładek).
                 self.coach.set_message(f"START za {countdown} s – okrążenia wyścigu liczą się od sygnału" if countdown
-                                       else "START wyścigu – sesja wyścigowa na serwerze")
+                                       else "START wyścigu – kliknij ikonę kierownicy w menu gry, żeby stanąć na polu startowym")
                 self.sync_app_files()
                 if payload.get("countdown"):
                     self.speaker.say(voice.countdown_phrase(payload["countdown"]), ttl=2, always=True)

@@ -2,7 +2,7 @@
 
 No shell commands are accepted from the panel. Two server programs are supported:
 
-* the original Kunos ``acServer.exe`` - dry sessions only;
+* the original Kunos ``acServer.exe`` - dry sessions only; the race start signal goes over its UDP plugin port;
 * AssettoServer (``AssettoServer.exe``) - CSP WeatherFX weather, so a group session can start
   in the rain and the instructor can change rain, wetness and water while people drive.
   RaceCoach talks to it over its Source RCON port with the ``setrain`` admin command.
@@ -13,6 +13,7 @@ bridge fails explicitly instead of reporting success.
 from __future__ import annotations
 
 import configparser
+import json
 import logging
 import os
 import re
@@ -190,9 +191,103 @@ class Rcon:
                     return body
 
 
+class AdoptedProcess:
+    """Serwer AC uruchomiony przed awarią centrali; ma tylko te metody procesu, których używa ServerManager."""
+
+    def __init__(self, kernel, handle):
+        self.kernel, self.handle = kernel, handle
+
+    @classmethod
+    def find(cls, pid, binary):
+        """Działający proces o tym numerze i z tym plikiem programu albo None (numer mógł dostać inny program)."""
+        if os.name != "nt" or not pid:
+            return None
+        import ctypes
+        from ctypes import wintypes
+        kernel = ctypes.WinDLL("kernel32", use_last_error=True)
+        kernel.OpenProcess.restype = wintypes.HANDLE
+        kernel.WaitForSingleObject.argtypes = [wintypes.HANDLE, wintypes.DWORD]
+        kernel.TerminateProcess.argtypes = [wintypes.HANDLE, wintypes.UINT]
+        kernel.CloseHandle.argtypes = [wintypes.HANDLE]
+        kernel.QueryFullProcessImageNameW.argtypes = [wintypes.HANDLE, wintypes.DWORD, wintypes.LPWSTR, ctypes.POINTER(wintypes.DWORD)]
+        handle = kernel.OpenProcess(0x100000 | 0x1000 | 0x1, False, pid)   # SYNCHRONIZE, QUERY_LIMITED_INFORMATION, TERMINATE
+        if not handle:
+            return None
+        process, name, size = cls(kernel, handle), ctypes.create_unicode_buffer(1024), wintypes.DWORD(1024)
+        known = kernel.QueryFullProcessImageNameW(handle, 0, name, ctypes.byref(size))
+        if not known or process.poll() is not None or os.path.normcase(name.value) != os.path.normcase(str(binary)):
+            kernel.CloseHandle(handle)
+            return None
+        return process
+
+    def poll(self):
+        return 0 if self.kernel.WaitForSingleObject(self.handle, 0) == 0 else None
+
+    def terminate(self):
+        self.kernel.TerminateProcess(self.handle, 1)
+
+    kill = terminate
+
+    def wait(self, timeout):
+        if self.kernel.WaitForSingleObject(self.handle, int(timeout * 1000)) != 0:
+            raise subprocess.TimeoutExpired("acServer", timeout)
+
+
+class KunosPlugin:
+    """Port wtyczek UDP acServer.exe: przejście z rozgrzewki do wyścigu na sygnał instruktora."""
+    NEW_SESSION, NEXT_SESSION = 50, 207   # ACSP_NEW_SESSION (serwer → wtyczka), ACSP_NEXT_SESSION
+
+    def __init__(self, port=0, server_port=None):
+        self.socket = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+        self.socket.bind(("127.0.0.1", port))
+        self.port = self.socket.getsockname()[1]
+        if server_port is None:
+            with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as probe:
+                probe.bind(("127.0.0.1", 0))
+                server_port = probe.getsockname()[1]
+        self.server_port = server_port
+
+    def next_session(self, timeout=3.0):
+        self.socket.setblocking(False)
+        try:
+            while True:   # zdarzenia z rozgrzewki (wejścia kierowców, okrążenia) czekają w buforze
+                self.socket.recv(2048)
+        except OSError:
+            pass
+        self.socket.sendto(bytes([self.NEXT_SESSION]), ("127.0.0.1", self.server_port))
+        deadline = time.monotonic() + timeout
+        while (left := deadline - time.monotonic()) > 0:
+            self.socket.settimeout(left)
+            try:
+                data = self.socket.recv(2048)
+            except OSError:
+                continue
+            if len(data) > 2 and data[0] == self.NEW_SESSION and data[2] > 0:   # bajt 2: numer sesji (0 = rozgrzewka)
+                return "OK"
+        raise RuntimeError("Serwer AC nie potwierdził przejścia do wyścigu")
+
+    def close(self):
+        self.socket.close()
+
+
+def check_ports(tcp, udp):
+    """Zajęty port = działa już inny serwer AC; nowy zakończyłby się błędem widocznym tylko w server.log."""
+    for kind, port in [(socket.SOCK_STREAM, p) for p in tcp] + [(socket.SOCK_DGRAM, p) for p in udp]:
+        with socket.socket(socket.AF_INET, kind) as probe:
+            if os.name != "nt":
+                probe.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+            try:
+                probe.bind(("", port))
+            except OSError:
+                raise RuntimeError(f"Port {port} jest zajęty – na komputerze centrali działa już inny serwer AC albo program. "
+                                   "Zamknij go i spróbuj ponownie") from None
+
+
 class ServerManager:
     def __init__(self, data_dir):
         self.data_dir = Path(data_dir)
+        self.state_file = self.data_dir / "server-backups" / "active.json"
+        self.plugin = None
         self.process = None
         self.log = None
         self.run_id = None
@@ -253,22 +348,21 @@ class ServerManager:
                 raise RuntimeError("Brak sekcji SERVER w konfiguracji")
             port = int(os.getenv("RACECOACH_SERVER_PORT", "9600"))
             server = config["SERVER"]
+            http_port = int(server.get("HTTP_PORT", "8081"))
+            check_ports((port, http_port), (port,))
             server.update({"NAME": "RaceCoach Training", "TRACK": scenario["track_id"], "CONFIG_TRACK": scenario["layout"],
                            "CARS": scenario["car"], "MAX_CLIENTS": str(len(participants)), "PICKUP_MODE_ENABLED": "1",
                            "REGISTER_TO_LOBBY": "0", "UDP_PORT": str(port), "TCP_PORT": str(port)})
             for name in list(config.sections()):
                 if name in ("PRACTICE", "QUALIFY", "RACE", "BOOK", "DYNAMIC_TRACK") or name.startswith("WEATHER_"):
                     config.remove_section(name)
-            if scenario.get("race_laps") and scenario.get("grid_start"):
-                if kind != ASSETTOSERVER:
-                    raise RuntimeError("Start wyścigu na sygnał wymaga AssettoServer (RCON); acServer.exe od Kunos startuje wyścig sam po czasie oczekiwania")
-                # Rozgrzewka trwa, aż instruktor da sygnał (RCON next_session) – wtedy AC ustawia auta na polach i zapala światła.
-                # Długi limit, żeby serwer nie przeszedł sam do wyścigu (agent i tak
-                # rozpozna start wyścigu po zmianie sesji, gdyby to nastąpiło).
+            if scenario.get("race_laps"):
+                # Wyścig zawsze poprzedza rozgrzewka: acServer nie wpuszcza nikogo do serwera z samą sesją wyścigu
+                # (IS_OPEN=2), a gry wczytują się różnie długo. Trwa, aż instruktor da sygnał (race_start) – wtedy AC
+                # ustawia auta na polach i zapala światła. Długi limit, żeby serwer nie przeszedł sam do wyścigu (agent
+                # i tak rozpozna start po zmianie sesji). IS_OPEN=1: powrót do wyścigu po przeładowaniu gry w boksie.
                 config["PRACTICE"] = {"NAME": "Rozgrzewka", "TIME": "600", "IS_OPEN": "1"}
-                config["RACE"] = {"NAME": "Wyścig", "LAPS": str(scenario["race_laps"]), "WAIT_TIME": "10", "IS_OPEN": "2"}
-            elif scenario.get("race_laps"):
-                config["RACE"] = {"NAME": "Wyścig", "LAPS": str(scenario["race_laps"]), "WAIT_TIME": "60", "IS_OPEN": "2"}
+                config["RACE"] = {"NAME": "Wyścig", "LAPS": str(scenario["race_laps"]), "WAIT_TIME": "10", "IS_OPEN": "1"}
             else:
                 config["PRACTICE"] = {"NAME": "Szkolenie", "TIME": str(scenario["duration"]), "IS_OPEN": "1"}
             conditions = scenario["conditions"]
@@ -317,7 +411,13 @@ class ServerManager:
                     self.backups.append((path, backup))
                 else:
                     self.backups.append((path, None))
+            self.run_id = run_id
             try:
+                if kind == KUNOS and scenario.get("race_laps"):
+                    self.plugin = KunosPlugin()
+                    server.update({"UDP_PLUGIN_LOCAL_PORT": str(self.plugin.server_port),
+                                   "UDP_PLUGIN_ADDRESS": f"127.0.0.1:{self.plugin.port}"})
+                self._save_state()
                 with cfg_path.open("w", encoding="utf-8") as f:
                     config.write(f, space_around_delimiters=False)
                 with entry_path.open("w", encoding="utf-8") as f:
@@ -334,12 +434,13 @@ class ServerManager:
                     csp_path.write_text(current.rstrip() + "\n" + sections, encoding="utf-8")
                 self.log = (backup_dir / "server.log").open("ab")
                 self.process = subprocess.Popen([str(binary)], cwd=folder, stdout=self.log, stderr=subprocess.STDOUT)
-                self.run_id = run_id
+                self._save_state(getattr(self.process, "pid", None), binary)
             except Exception:
+                self.run_id = None
                 self._restore()
                 raise
             connection = {"host": os.environ["RACECOACH_SERVER_HOST"], "port": port,
-                          "http_port": int(server.get("HTTP_PORT", "8081")), "password": server.get("PASSWORD", "")}
+                          "http_port": http_port, "password": server.get("PASSWORD", "")}
             self.rcon = self.rain = self.rain_status = None
             if kind == ASSETTOSERVER:
                 connection["csp_weather"] = True
@@ -348,6 +449,34 @@ class ServerManager:
                 # Serwer startuje kilka sekund; dokładne wartości ustawiamy w tle, gdy RCON zacznie odpowiadać.
                 self._schedule_rain(rain, transition=0, wait_for_server=90)
             return connection
+
+    def _save_state(self, pid=None, binary=""):
+        """Zapis na wypadek awarii centrali: który proces jest nasz i skąd przywrócić pliki serwera."""
+        plugin = [self.plugin.port, self.plugin.server_port] if self.plugin else None
+        self.state_file.write_text(json.dumps({"run_id": self.run_id, "pid": pid, "binary": str(binary), "plugin": plugin,
+                                               "backups": [[str(p), str(b) if b else None] for p, b in self.backups]}), encoding="utf-8")
+
+    def recover(self, is_active):
+        """Po awarii centrali: przejmuje serwer trwającej sesji, a niepotrzebny zamyka i przywraca jego pliki."""
+        try:
+            saved = json.loads(self.state_file.read_text(encoding="utf-8"))
+            self.run_id = saved["run_id"]
+            self.backups = [(Path(p), Path(b) if b else None) for p, b in saved["backups"]]
+            self.process = AdoptedProcess.find(saved["pid"], saved["binary"])
+        except (OSError, ValueError, KeyError):
+            return
+        if not is_active(self.run_id):
+            self.stop()
+            return
+        if saved.get("plugin"):
+            try:
+                self.plugin = KunosPlugin(*saved["plugin"])
+            except OSError:
+                log.warning("Nie odtworzono połączenia z portem wtyczek serwera AC; start wyścigu na sygnał nie zadziała")
+        elif self.kind == ASSETTOSERVER and self.process:
+            config = configparser.ConfigParser(interpolation=None, strict=False)
+            config.read(self.backups[0][0], encoding="utf-8-sig")
+            self.rcon = Rcon("127.0.0.1", self.rcon_port, config.get("SERVER", "ADMIN_PASSWORD", fallback=""))
 
     def stop(self, run_id=None):
         with self.lock:
@@ -376,6 +505,10 @@ class ServerManager:
             elif path.exists():
                 path.unlink()
         self.backups = []
+        if self.plugin:
+            self.plugin.close()
+            self.plugin = None
+        self.state_file.unlink(missing_ok=True)
 
     # ---------- deszcz na AssettoServer ----------
     def _send_rain(self, rcon, values):
@@ -451,9 +584,13 @@ class ServerManager:
         self.rain_thread.start()
 
     def race_start(self, run_id):
-        """Sygnał startu wyścigu: przejście z rozgrzewki do sesji wyścigu (komenda next_session)."""
-        if self.rcon is None or self.run_id != run_id or not self.process or self.process.poll() is not None:
-            raise RuntimeError("Serwer tej sesji nie działa albo nie obsługuje RCON (wymagany AssettoServer)")
+        """Sygnał startu wyścigu: przejście z rozgrzewki do sesji wyścigu (RCON albo port wtyczek acServer)."""
+        if self.run_id != run_id or not self.process or self.process.poll() is not None:
+            raise RuntimeError("Serwer tej sesji nie działa")
+        if self.plugin:
+            return self.plugin.next_session()
+        if self.rcon is None:
+            raise RuntimeError("Brak połączenia z serwerem tej sesji; zakończ ją i powtórz")
         reply = self.rcon.command("next_session")
         if "ok" not in reply.lower():
             raise RconError("Serwer nie zmienił sesji: " + (reply.strip() or "brak odpowiedzi"))

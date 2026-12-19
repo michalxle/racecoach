@@ -19,10 +19,24 @@ class AgentStore:
         CREATE TABLE IF NOT EXISTS parked(id INTEGER PRIMARY KEY,route TEXT NOT NULL,body TEXT NOT NULL,
                                           status INTEGER NOT NULL,reason TEXT NOT NULL,parked REAL NOT NULL);
         """)
+        # Rozmiar kolejki jest sprawdzany przy każdej próbce (100 Hz), więc liczymy go na bieżąco: suma po całej
+        # tabeli trwała ok. 27 ms po 5 minutach bez centrali i spowalniała nagranie.
+        self.outbox_size = self.c.execute("SELECT COALESCE(SUM(LENGTH(body)),0) FROM outbox").fetchone()[0]
+
+    def _push(self, route, text):
+        self.c.execute("INSERT INTO outbox(route,body) VALUES (?,?)", (route, text))
+        self.outbox_size += len(text)
+
+    def _drop(self, row_id):
+        row = self.c.execute("SELECT LENGTH(body) FROM outbox WHERE id=?", (row_id,)).fetchone()
+        if row:
+            self.c.execute("DELETE FROM outbox WHERE id=?", (row_id,))
+            self.outbox_size -= row[0]
 
     def queue(self, route, body):
+        text = json.dumps(body, allow_nan=False)
         with self.lock, self.c:
-            self.c.execute("INSERT INTO outbox(route,body) VALUES (?,?)", (route, json.dumps(body, allow_nan=False)))
+            self._push(route, text)
 
     def pending(self):
         with self.lock:
@@ -31,7 +45,7 @@ class AgentStore:
 
     def delivered(self, row_id):
         with self.lock, self.c:
-            self.c.execute("DELETE FROM outbox WHERE id=?", (row_id,))
+            self._drop(row_id)
 
     def park(self, row_id, status, reason):
         """Odkłada wiadomość, której centrala trwale nie przyjmuje (np. próba z innej bazy), żeby nie
@@ -41,7 +55,7 @@ class AgentStore:
             if row:
                 self.c.execute("INSERT OR REPLACE INTO parked VALUES (?,?,?,?,?,?)",
                                (row["id"], row["route"], row["body"], status, reason[:500], time.time()))
-                self.c.execute("DELETE FROM outbox WHERE id=?", (row_id,))
+                self._drop(row_id)
                 # Starsze odłożone wiadomości są usuwane, żeby plik nie rósł bez końca.
                 self.c.execute("DELETE FROM parked WHERE id NOT IN (SELECT id FROM parked ORDER BY id DESC LIMIT 200)")
 
@@ -57,7 +71,7 @@ class AgentStore:
     def result(self, command_id, status, result):
         with self.lock, self.c:
             self.c.execute("INSERT OR REPLACE INTO commands VALUES (?,?,?)", (command_id, status, json.dumps(result)))
-            self.c.execute("INSERT INTO outbox(route,body) VALUES (?,?)", (f"/api/agent/commands/{command_id}/result", json.dumps({"status": status, "result": result})))
+            self._push(f"/api/agent/commands/{command_id}/result", json.dumps({"status": status, "result": result}))
 
     def get(self, key):
         with self.lock:
@@ -75,8 +89,7 @@ class AgentStore:
             self.result(record[0], "unknown", {"error": "Agent został uruchomiony ponownie; operacja nie jest powtarzana automatycznie"})
 
     def size(self):
-        with self.lock:
-            return self.c.execute("SELECT COALESCE(SUM(LENGTH(body)),0) FROM outbox").fetchone()[0]
+        return self.outbox_size
 
     def close(self):
         self.c.close()

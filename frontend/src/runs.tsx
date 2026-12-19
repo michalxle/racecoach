@@ -68,9 +68,13 @@ function headline(run: Run) {
     case "running":
       return raceWaiting
         ? "Rozgrzewka. Gdy wszyscy są gotowi, daj sygnał „Start wyścigu”."
-        : run.scenario.race_laps
-          ? `Wyścig trwa (${run.scenario.race_laps} okr.). Stanowiska zakończą jazdę same po ostatnim okrążeniu.`
-          : "Jazda trwa. „Zakończ jazdę” zamknie grę i zapisze przejazd.";
+        : run.participants.some((p) =>
+              ["failed", "attention"].includes(p.status),
+            )
+          ? "Jazda trwa, ale nie na wszystkich stanowiskach – powód widać niżej. Pozostali jadą normalnie."
+          : run.scenario.race_laps
+            ? `Wyścig trwa (${run.scenario.race_laps} okr.). Stanowiska zakończą jazdę same po ostatnim okrążeniu.`
+            : "Jazda trwa. „Zakończ jazdę” zamknie grę i zapisze przejazd.";
     case "stopping":
       return "Kończenie: stanowiska zamykają grę i wysyłają nagrania.";
     case "attention":

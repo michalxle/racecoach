@@ -192,7 +192,9 @@ automatycznie w Edge przy starcie sesji (przydatne przy osobnym monitorze stanow
 **Wyścig:** w „Przygotuj sesję” wybierz „Wyścig na liczbę okrążeń”. Po ostatnim okrążeniu stanowisko
 kończy sesję, a panel pokazuje klasyfikację (okrążenia, łączny czas, strata, najlepsze okrążenie). W trybie
 grupowym bez skonfigurowanego serwera AC każdy jedzie na swoim stanowisku (wyścig wirtualny, deszcz działa
-lokalnie na każdym stanowisku), z serwerem — na wspólnym torze. Deszcz na wspólnym torze wymaga AssettoServer
+lokalnie na każdym stanowisku), z serwerem — na wspólnym torze. Na serwerze wyścig zaczyna się rozgrzewką: gdy
+wszyscy są w grze, kliknij **Start wyścigu**; kursanci klikają wtedy ikonę kierownicy w menu gry i stają na polach
+startowych. Deszcz na wspólnym torze wymaga AssettoServer
 (`-AcServer`, [instrukcja](docs/windows-station.md#deszcz-w-sesji-grupowej-assettoserver)).
 
 Kolejne uruchomienia: `START-Admin.bat` na centrali i `START-Stanowisko.bat` na stanowiskach — instalacja,

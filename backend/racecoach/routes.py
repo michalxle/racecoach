@@ -28,11 +28,26 @@ def expire_commands(db):
             payload = json.loads(row["payload"])
             if row["kind"] in ("prepare_session", "start_session", "stop_session"):
                 c.execute("UPDATE attempts SET status='attention' WHERE id=? AND status NOT IN ('completed','interrupted')", (payload.get("attempt_id"),))
-                c.execute("UPDATE runs SET status='attention' WHERE id=? AND status NOT IN ('completed','interrupted')", (payload.get("run_id"),))
+                if row["kind"] == "start_session":
+                    settle_start(c, payload.get("run_id"))
+                else:
+                    c.execute("UPDATE runs SET status='attention' WHERE id=? AND status NOT IN ('completed','interrupted')", (payload.get("run_id"),))
             if row["kind"] == "set_weather":
                 c.execute("UPDATE weather_changes SET state='expired',updated=? WHERE command_id=? AND state IN ('requested','accepted')",
                           (time.time(), row["id"]))
             db.audit("system", "command.expired", row["id"], result, c)
+
+
+def settle_start(c, run_id):
+    """Stan sesji po odpowiedzi jednego stanowiska na uruchomienie gry.
+
+    Nieudany start jednej gry nie zmienia stanu całej sesji: pozostali jadą, a instruktor nadal nimi steruje.
+    """
+    driving = c.execute("SELECT 1 FROM attempts WHERE run_id=? AND status='running' LIMIT 1", (run_id,)).fetchone()
+    waiting = c.execute("SELECT 1 FROM commands WHERE kind='start_session' AND json_extract(payload,'$.run_id')=? "
+                        "AND status IN ('queued','accepted','running') LIMIT 1", (run_id,)).fetchone()
+    c.execute("UPDATE runs SET status=? WHERE id=? AND status IN ('starting','running')",
+              ("running" if driving else "starting" if waiting else "attention", run_id))
 
 
 def register_routes(app, db):
@@ -156,7 +171,10 @@ def apply_command_result(db, station_id, command_id, status, result, server_mana
             attempt_id, run_id = payload["attempt_id"], payload["run_id"]
             if status != "succeeded":
                 c.execute("UPDATE attempts SET status='failed' WHERE id=?", (attempt_id,))
-                c.execute("UPDATE runs SET status='attention' WHERE id=?", (run_id,))
+                if row["kind"] == "start_session":
+                    settle_start(c, run_id)
+                else:
+                    c.execute("UPDATE runs SET status='attention' WHERE id=?", (run_id,))
             elif row["kind"] == "prepare_session":
                 c.execute("UPDATE attempts SET status='ready' WHERE id=? AND status='preparing'", (attempt_id,))
                 remaining = c.execute("SELECT COUNT(*) FROM commands WHERE kind='prepare_session' AND json_extract(payload,'$.run_id')=? AND status!='succeeded'", (run_id,)).fetchone()[0]
@@ -166,7 +184,7 @@ def apply_command_result(db, station_id, command_id, status, result, server_mana
                         auto_start = run_id
             else:
                 c.execute("UPDATE attempts SET status='running',config=? WHERE id=?", (dump(result.get("actual", {})), attempt_id))
-                c.execute("UPDATE runs SET status='running' WHERE id=? AND status IN ('starting','running')", (run_id,))
+                settle_start(c, run_id)
                 item = c.execute("SELECT plan_item_id FROM attempts WHERE id=?", (attempt_id,)).fetchone()[0]
                 if item:
                     c.execute("UPDATE plan_items SET status='running' WHERE id=?", (item,))

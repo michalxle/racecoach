@@ -55,11 +55,28 @@ protokołu odbioru stanowiska poniżej.
 | Automatyczna obsługa w boksie (paliwo, naprawa) | przeładowanie gry w 11 s, próba trwa dalej |
 | Zmiana mieszanki opon | bez CSP agent nie zna listy mieszanek i przekazuje wybór kursantowi |
 | Sterowanie ułożone w panelu od zera | gra wczytuje utworzony `controls.ini` |
-| Sesja grupowa na `acServer` | serwer uruchomiony przez centralę, gra połączona; sprawdzone z jednym uczestnikiem |
+| Sesja grupowa na `acServer` | patrz próba z dwoma stanowiskami poniżej |
 | Zakończenie z panelu | gra i serwer zamknięte w ok. 2 s, pliki ustawień gry i serwera przywrócone |
 
-Nadal do sprawdzenia: prawdziwa baza, pedały i kierownica, wyłącznik awaryjny na sprzęcie, dwa stanowiska naraz,
-deszcz i lista mieszanek z CSP, 30 minut ciągłej jazdy.
+### Sesja grupowa z dwoma stanowiskami (19.12.2026, jeden komputer)
+
+Centrala, prawdziwy `acServer.exe` i dwa agenty. Grę na stanowisku zastępował symulator łączący się z `acServer`
+protokołem AC; w ostatniej próbie na jednym stanowisku jechała prawdziwa gra (1.16.4, sterowana skryptem).
+
+| Sprawdzone | Wynik |
+|---|---|
+| Wspólny trening | obaj na serwerze, pozycje wymieniane ok. 17–18 razy na sekundę, rywal na minimapie i w prawdziwej grze |
+| Wyścig na sygnał, 3 okrążenia | kolejność zgodna z `acServer`, łączne czasy z różnicą do 1 ms |
+| Wyścig z prawdziwą grą, 1 okrążenie | czas okrążenia 1:47.850 w grze, na serwerze i w RaceCoach |
+| Obsługa w boksie w treningu i w wyścigu | gra wraca na serwer w tej samej próbie |
+| Jedna gra nie startuje albo zamyka się w trakcie | drugi kursant jedzie dalej, instruktor nadal steruje jego autem |
+| Awaria agenta | drugi kursant jedzie dalej; następna sesja rusza bez ręcznego przywracania plików |
+| Awaria centrali w trakcie jazdy | bez luk w nagraniu; centrala przejmuje działający serwer i zamyka go z sesją |
+| Anulowanie w trakcie przygotowania i ładowania, koniec czasu sesji, powtórzenie sesji | poprawne |
+
+Nadal do sprawdzenia: dwa osobne komputery z prawdziwą grą (dwa konta Steam), AssettoServer (kolizje wyłączone, deszcz
+w grupie), prawdziwa baza, pedały i kierownica, wyłącznik awaryjny na sprzęcie, deszcz i lista mieszanek z CSP,
+30 minut ciągłej jazdy. Postój w boksie z przeładowaniem gry nie jest doliczany do łącznego czasu wyścigu.
 
 ## Wcześniejsze sprawdzenia (28.10.2026, macOS, Python 3.12, Node 26.12)
 

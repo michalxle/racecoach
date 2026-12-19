@@ -523,6 +523,8 @@ def register_training_routes(app, db):
                     other = c.execute("SELECT r.id FROM runs r JOIN attempts a ON a.run_id=r.id JOIN stations s ON s.id=a.station_id WHERE r.mode='multiplayer' AND s.simulated=0 AND r.status NOT IN ('completed','interrupted') LIMIT 1").fetchone()
                     if other:
                         raise HTTPException(409, "Zarządzany serwer ma już aktywną lub nieuzgodnioną sesję grupową")
+                    # Na wspólnym serwerze wyścig zaczyna się rozgrzewką i rusza na sygnał instruktora (server_manager.start).
+                    scenario["grid_start"] = bool(body.race_laps)
                     check_shared_server_rates(scenario, [p.station_id for p in body.participants])
                     try:
                         scenario["connection"] = app.state.server_manager.start(run_id, scenario, body.participants)

@@ -91,6 +91,8 @@ def create_app(data_dir: str | Path | None = None, demo=False, bootstrap_admin=T
             raise
         tasks = []
         try:
+            app.state.server_manager.recover(lambda run_id: bool(db.one(
+                "SELECT id FROM runs WHERE id=? AND status NOT IN ('completed','interrupted')", (run_id,))))
             if bootstrap_admin and not db.one("SELECT id FROM users LIMIT 1"):
                 token = "Trening2026!" if demo else new_token()[:20]
                 email = "instruktor@demo.local" if demo else "instruktor@local"

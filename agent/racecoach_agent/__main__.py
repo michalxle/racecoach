@@ -2,6 +2,7 @@ import argparse
 import logging
 import os
 import socket
+import sys
 from pathlib import Path
 from urllib.parse import urlsplit
 
@@ -44,6 +45,9 @@ def main():
     logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(message)s")
     # Każde zapytanie do centrali (kilka na sekundę) zasłaniałoby ważne komunikaty agenta.
     logging.getLogger("httpx").setLevel(logging.WARNING)
+    # Domyślne 5 ms na wątek to pół okresu próbkowania: zajęty wątek sterownika bazy albo sieci spowalniał
+    # odczyt telemetrii (100 Hz) do kilkudziesięciu Hz.
+    sys.setswitchinterval(.0005)
     lock = socket.socket()
     try:
         lock.bind(("127.0.0.1", 31398))

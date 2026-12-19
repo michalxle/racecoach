@@ -142,10 +142,14 @@ def live_standings(app, db, run_id):
                for a in db.all(f"SELECT a.id,{PUBLIC_NAME} AS name,s.name AS station FROM attempts a JOIN users u ON u.id=a.trainee_id "
                                "JOIN stations s ON s.id=a.station_id WHERE a.run_id=?", (run_id,))]
     rows = app.state.race_tracker.standings(entries)
-    # Ukończone okrążenia są pewniejsze niż odczyt dystansu – kolejność najpierw po okrążeniach.
-    rows.sort(key=lambda r: (not r["finished"], -r["laps"], -r["distance"]))
+    # Ukończone okrążenia są pewniejsze niż odczyt dystansu – kolejność najpierw po okrążeniach. Na mecie liczy się
+    # czas: po niej każdy jedzie jeszcze chwilę, więc dystans mógłby zamienić kolejność.
+    rows.sort(key=lambda r: (not r["finished"], laps[r["attempt_id"]]["position"] if r["finished"] else 0, -r["laps"], -r["distance"]))
     for position, row in enumerate(rows, 1):
         row["position"] = position
+        if row["finished"]:
+            gap = laps[row["attempt_id"]]["gap_ms"]
+            row["gap_s"] = round(gap / 1000, 1) if gap and position > 1 else None
     return rows
 
 

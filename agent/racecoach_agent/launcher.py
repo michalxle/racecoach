@@ -106,7 +106,8 @@ class Launcher:
             if not self.weather.available():
                 raise RuntimeError("Deszcz wymaga Custom Shaders Patch z włączonym WeatherFX (folder extension w grze); nie zostanie uruchomiony jako suchy")
         if self.backup.exists() or self.existed.exists() or self.weather.pending_restore() or self.assists.pending_restore() or self.controls.pending_restore() or self.setup.pending_restore() or self.video.pending_restore():
-            raise RuntimeError("Pozostała kopia konfiguracji po poprzednim uruchomieniu. Uruchom agenta z --restore-config po zamknięciu gry")
+            # Agent został przerwany w trakcie jazdy (awaria, zanik zasilania). Gra jest zamknięta, więc oryginały wracają teraz.
+            self.restore()
         if scenario["mode"] == "multiplayer" and not scenario.get("connection"):
             raise RuntimeError("Brak konfiguracji serwera sesji grupowej")
         return {"verified": True, "contents": sorted(required), "simulated": False, "weather_control": live_weather}

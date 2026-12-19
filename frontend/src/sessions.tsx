@@ -937,8 +937,8 @@ export function SessionOptionsFields({
           title="Start na sygnał instruktora"
         >
           Najpierw rozgrzewka, a wyścig rusza po kliknięciu „Start wyścigu”
-          (odliczanie na stanowiskach, na serwerze AC – start z pól). Panel
-          pokazuje pozycje i straty na żywo.
+          (odliczanie na stanowiskach). Na serwerze AC tak jest zawsze: wyścig
+          rusza ze startem z pól. Panel pokazuje pozycje i straty na żywo.
         </Check>
       )}
       <details className="more-options">

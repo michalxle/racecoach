@@ -82,7 +82,7 @@ potrzebny jest własny reverse proxy HTTPS i `RACECOACH_SECURE_COOKIES=1`.
 - Prowadzenie sesji: jedno okno **Nowa sesja** (scenariusz albo szybki przejazd), start gry od razu po
   przygotowaniu, karta sesji z etapami, stanem każdego kursanta i powodem problemu, **Powtórz** dla
   zakończonej sesji, szablony składu (np. „Grupa wtorkowa”) i kolejka kursantów na stanowisku.
-- Wyścig startujący na sygnał instruktora (odliczanie, a na AssettoServer start z pól) z pozycjami
+- Wyścig startujący na sygnał instruktora (odliczanie, a na serwerze AC start z pól) z pozycjami
   i stratami na żywo; incydenty (wyjazdy, kontakty) na mapie; powtórka sesji z suwakiem czasu;
   porównanie dwóch kursantów; raport PDF kursanta.
 - W grze: znacznik okrążenia wzorcowego na torze (aplikacja Lua CSP) i komunikaty głosowe
