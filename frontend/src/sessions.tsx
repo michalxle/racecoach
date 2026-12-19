@@ -74,6 +74,7 @@ export function Stations({
       <PageIntro
         eyebrow="POŁĄCZONE STANOWISKA"
         title="Gotowość pod kontrolą."
+        short="Stanowiska"
         description="Wybierz, co i kto jedzie. Stanowiska przygotują się same, a gra uruchomi się bez podchodzenia do komputera."
       >
         <Button secondary onClick={() => onModal({ kind: "pair" })}>
@@ -134,7 +135,10 @@ export function Stations({
           const t = s.state.telemetry,
             h = s.state.hardware;
           return (
-            <section key={s.id} className="panel station-card">
+            <section
+              key={s.id}
+              className={`panel station-card ${s.state.game === "live" ? "" : "parked"}`}
+            >
               <div className="panel-heading">
                 <div className="station-title">
                   <Monitor size={23} />

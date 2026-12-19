@@ -1,5 +1,5 @@
 /** Wspólne elementy panelu: typy nawigacji, nazwy, przyciski, nagłówki i okna dialogowe. */
-import { useEffect, useId, useRef } from "react";
+import { createContext, useContext, useEffect, useId, useRef } from "react";
 import type { ReactNode } from "react";
 import {
   Activity,
@@ -171,17 +171,31 @@ export function Button({
   );
 }
 
+/** Czy strona jest pokazywana w próbnym nowym wyglądzie (newlook.tsx). */
+export const LookContext = createContext(false);
+
 export function PageIntro({
   eyebrow,
   title,
+  short,
   description,
   children,
 }: {
   eyebrow: string;
   title: string;
+  /** Krótki nagłówek nowego wyglądu: bez nadtytułu i opisu. */
+  short?: string;
   description: string;
   children?: ReactNode;
 }) {
+  const look = useContext(LookContext);
+  if (look && short)
+    return (
+      <div className="page-intro">
+        <h1>{short}</h1>
+        <div className="intro-actions">{children}</div>
+      </div>
+    );
   return (
     <div className="page-intro">
       <div>
