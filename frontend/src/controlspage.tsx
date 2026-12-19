@@ -307,19 +307,19 @@ export function ControlsPage({
   selfId: string;
   notify: (text: string, error?: boolean) => void;
   onDirty: (dirty: boolean) => void;
-  /** Ekran stanowiska: bez logowania, sterowanie tego stanowiska albo osoby wybranej z listy. */
-  screen?: { people: { id: string; name: string }[]; person: string };
+  /** Ekran stanowiska: sterowanie w grze tego stanowiska bez logowania, a własne i baza DD po zalogowaniu. */
+  screen?: { user: { id: string; name: string } | null; login: ReactNode };
 }) {
   // Sterowanie w grze na stanowisku jest otwarte; tylko baza DD czeka na zgodę instruktora.
   const choosing = privileged || !!screen;
-  const people = screen ? screen.people : data.trainees;
+  const [hardware, setHardware] = useState(false);
   const [stations, setStations] = useState<StationItem[]>([]);
   const [stationId, setStationId] = useState("");
   const [mode, setMode] = useState<"station" | "trainee">(
     choosing ? "station" : "trainee",
   );
   const [traineeId, setTraineeId] = useState(
-    screen ? screen.person : privileged ? "" : selfId,
+    screen ? (screen.user?.id ?? "") : privileged ? "" : selfId,
   );
   const [base, setBase] = useState<Profile | null>(null);
   const [own, setOwn] = useState<Profile>({ devices: [], sections: {} });
@@ -597,26 +597,22 @@ export function ControlsPage({
     );
   }
 
-  /** Baza DD: instruktor bez ograniczeń, kursant po zgodzie, a na ekranie stanowiska tylko we własnych ustawieniach. */
-  const wheelBase = (settings: ReactNode) => {
-    if (privileged) return settings;
-    if (mode === "trainee" && traineeId)
-      return (
-        <WheelGate key={traineeId} traineeId={traineeId} notify={notify}>
-          {settings}
-        </WheelGate>
-      );
-    return (
-      <section className="panel controls-section">
-        <h2>Baza kierownicy (jak w DD Control)</h2>
-        <p className="muted">
-          Ustawienia bazy zapisują się przy osobie. Wybierz u góry „Moje
-          ustawienia” i siebie z listy, a potem poproś instruktora o
-          odblokowanie.
-        </p>
-      </section>
+  /** Baza DD: instruktor bez ograniczeń, kursant po zgodzie instruktora. */
+  const wheelBase = (settings: ReactNode) =>
+    privileged ? (
+      settings
+    ) : (
+      <WheelGate key={traineeId} traineeId={traineeId} notify={notify}>
+        {settings}
+      </WheelGate>
     );
-  };
+  // Zalogowanie i wylogowanie na stanowisku: własne ustawienia należą do konta.
+  const account = screen?.user?.id;
+  useEffect(() => {
+    if (!screen) return;
+    setTraineeId(account ?? "");
+    if (!account) setMode("station");
+  }, [account]);
 
   const canEdit = mode === "station" ? choosing && !!stationId : !!traineeId;
   return (
@@ -626,7 +622,9 @@ export function ControlsPage({
         title="Kierownica, pedały i przyciski."
         description={
           screen
-            ? "Ustaw kierownicę, pedały i przyciski tego stanowiska albo swoje własne. Trafiają do gry przy następnym uruchomieniu jazdy."
+            ? hardware
+              ? "Moc, kąt obrotu i efekty samej kierownicy. Ustawienia należą do Twojego konta i działają na każdym stanowisku z taką bazą."
+              : "Kierownica, pedały i przyciski w grze. Trafiają do gry przy następnym uruchomieniu jazdy."
             : privileged
               ? "Przypisz osie i przyciski stanowiska albo popraw ustawienia kursanta. Trafiają do gry przed każdą jazdą, a po niej wraca poprzedni stan."
               : "Ustaw kierownicę pod siebie. Twoje ustawienia działają na każdym stanowisku i włączają się same przy Twojej jeździe."
@@ -637,133 +635,163 @@ export function ControlsPage({
           Zapisz
         </Button>
       </PageIntro>
-      <section className="panel controls-head">
-        <div className="form-grid">
-          {choosing && (
-            <label>
-              Edytujesz
-              <select
-                value={mode}
-                onChange={(e) => {
-                  const next = e.target.value as "station" | "trainee";
-                  leave(() => setMode(next));
-                }}
-              >
-                <option value="station">
-                  {screen
-                    ? "To stanowisko (dla wszystkich)"
-                    : "Profil stanowiska (sprzęt, wspólny)"}
-                </option>
-                <option value="trainee">
-                  {screen
-                    ? "Moje ustawienia (na każdym stanowisku)"
-                    : "Ustawienia kursanta (nakładane przy jego jeździe)"}
-                </option>
-              </select>
-            </label>
-          )}
-          {choosing && mode === "trainee" && (
-            <label>
-              {screen ? "Kto siedzi przy stanowisku" : "Kursant"}
-              <select
-                value={traineeId}
-                onChange={(e) => {
-                  const next = e.target.value;
-                  leave(() => setTraineeId(next));
-                }}
-              >
-                <option value="">
-                  {screen ? "Wybierz siebie z listy" : "Wybierz kursanta"}
-                </option>
-                {people.map((t) => (
-                  <option key={t.id} value={t.id}>
-                    {t.name}
-                  </option>
-                ))}
-              </select>
-            </label>
-          )}
-          {!screen && (
-            <label>
-              Stanowisko {mode === "trainee" ? "(do mapowania i podglądu)" : ""}
-              <select
-                value={stationId}
-                onChange={(e) => {
-                  const next = e.target.value;
-                  leave(() => setStationId(next));
-                }}
-              >
-                {stations.map((s) => (
-                  <option key={s.id} value={s.id}>
-                    {s.name}
-                    {s.online ? "" : " · offline"}
-                  </option>
-                ))}
-              </select>
-            </label>
-          )}
+      {screen && (
+        <div className="tabs" role="tablist" aria-label="Rodzaj ustawień">
+          {(
+            [
+              [false, "Sterowanie w grze"],
+              [true, "Ustawienia kierownicy (sprzęt)"],
+            ] as const
+          ).map(([id, label]) => (
+            <button
+              key={label}
+              type="button"
+              role="tab"
+              aria-selected={hardware === id}
+              className={hardware === id ? "active" : ""}
+              onClick={() =>
+                leave(() => {
+                  setHardware(id);
+                  // Baza DD zapisuje się na koncie, nie w profilu stanowiska.
+                  if (screen.user) setMode(id ? "trainee" : "station");
+                })
+              }
+            >
+              {label}
+            </button>
+          ))}
         </div>
-        <div className="controls-actions">
-          {choosing && mode === "station" && (
+      )}
+      {screen && hardware && !screen.user && screen.login}
+      {!hardware && (
+        <section className="panel controls-head">
+          <div className="form-grid">
+            {choosing && (
+              <label>
+                Edytujesz
+                <select
+                  value={mode}
+                  onChange={(e) => {
+                    const next = e.target.value as "station" | "trainee";
+                    leave(() => setMode(next));
+                  }}
+                >
+                  <option value="station">
+                    {screen
+                      ? "To stanowisko (dla wszystkich)"
+                      : "Profil stanowiska (sprzęt, wspólny)"}
+                  </option>
+                  {(!screen || screen.user) && (
+                    <option value="trainee">
+                      {screen
+                        ? `Moje ustawienia: ${screen.user?.name} (na każdym stanowisku)`
+                        : "Ustawienia kursanta (nakładane przy jego jeździe)"}
+                    </option>
+                  )}
+                </select>
+              </label>
+            )}
+            {privileged && mode === "trainee" && (
+              <label>
+                Kursant
+                <select
+                  value={traineeId}
+                  onChange={(e) => {
+                    const next = e.target.value;
+                    leave(() => setTraineeId(next));
+                  }}
+                >
+                  <option value="">Wybierz kursanta</option>
+                  {data.trainees.map((t) => (
+                    <option key={t.id} value={t.id}>
+                      {t.name}
+                    </option>
+                  ))}
+                </select>
+              </label>
+            )}
+            {!screen && (
+              <label>
+                Stanowisko{" "}
+                {mode === "trainee" ? "(do mapowania i podglądu)" : ""}
+                <select
+                  value={stationId}
+                  onChange={(e) => {
+                    const next = e.target.value;
+                    leave(() => setStationId(next));
+                  }}
+                >
+                  {stations.map((s) => (
+                    <option key={s.id} value={s.id}>
+                      {s.name}
+                      {s.online ? "" : " · offline"}
+                    </option>
+                  ))}
+                </select>
+              </label>
+            )}
+          </div>
+          <div className="controls-actions">
+            {choosing && mode === "station" && (
+              <Button
+                secondary
+                disabled={!stationId || !!busy}
+                onClick={() => void importFromGame()}
+              >
+                <Download size={15} />
+                Wczytaj z gry na stanowisku
+              </Button>
+            )}
             <Button
               secondary
               disabled={!stationId || !!busy}
-              onClick={() => void importFromGame()}
+              onClick={() => void refreshDevices()}
             >
-              <Download size={15} />
-              Wczytaj z gry na stanowisku
+              <RefreshCw size={15} />
+              Urządzenia stanowiska
             </Button>
-          )}
-          <Button
-            secondary
-            disabled={!stationId || !!busy}
-            onClick={() => void refreshDevices()}
-          >
-            <RefreshCw size={15} />
-            Urządzenia stanowiska
-          </Button>
-        </div>
-        {mode === "trainee" && (
-          <p className="muted">
-            {screen
-              ? "Pola zaznaczone kolorem to Twoje ustawienia; pozostałe pochodzą ze stanowiska. Zapisane wczytają się same na każdym stanowisku, na którym pojedziesz."
-              : privileged
-                ? "Pola zaznaczone kolorem to własne ustawienia kursanta; pozostałe pochodzą ze stanowiska."
-                : "Pola zaznaczone kolorem to Twoje ustawienia; pozostałe pochodzą ze stanowiska. Żeby przypisać przycisk albo pedał, usiądź przy wybranym stanowisku, kliknij „Ustaw” i poruszaj nim."}
-          </p>
-        )}
-        {repeated.length > 0 && (
-          <div className="notice warning">
-            Powtórzone przypisania – popraw je przed zapisem. {repeatedText}
           </div>
-        )}
-        {busy && <div className="notice">{busy}</div>}
-        {live && (
-          <p className="muted">
-            Urządzenie pokazuje prawdziwe wartości dopiero po pierwszym ruchu.
-          </p>
-        )}
-        {live && (
-          <ul className="controls-devices">
-            {live.length === 0 && (
-              <li>Agent nie widzi żadnej kierownicy ani pedałów.</li>
-            )}
-            {live.map((d) => (
-              <li key={d.product_guid + d.name}>
-                <strong>{d.name}</strong>{" "}
-                <span className="muted">
-                  osie{" "}
-                  {(d.state?.axes ?? [])
-                    .map((v) => Math.round(v * 100) + "%")
-                    .join(" · ")}{" "}
-                  · wciśnięte: {(d.state?.buttons ?? []).join(", ") || "—"}
-                </span>
-              </li>
-            ))}
-          </ul>
-        )}
-      </section>
-
+          {mode === "trainee" && (
+            <p className="muted">
+              {screen
+                ? "Pola zaznaczone kolorem to Twoje ustawienia; pozostałe pochodzą ze stanowiska. Zapisane wczytają się same na każdym stanowisku, na którym pojedziesz."
+                : privileged
+                  ? "Pola zaznaczone kolorem to własne ustawienia kursanta; pozostałe pochodzą ze stanowiska."
+                  : "Pola zaznaczone kolorem to Twoje ustawienia; pozostałe pochodzą ze stanowiska. Żeby przypisać przycisk albo pedał, usiądź przy wybranym stanowisku, kliknij „Ustaw” i poruszaj nim."}
+            </p>
+          )}
+          {repeated.length > 0 && (
+            <div className="notice warning">
+              Powtórzone przypisania – popraw je przed zapisem. {repeatedText}
+            </div>
+          )}
+          {busy && <div className="notice">{busy}</div>}
+          {live && (
+            <p className="muted">
+              Urządzenie pokazuje prawdziwe wartości dopiero po pierwszym ruchu.
+            </p>
+          )}
+          {live && (
+            <ul className="controls-devices">
+              {live.length === 0 && (
+                <li>Agent nie widzi żadnej kierownicy ani pedałów.</li>
+              )}
+              {live.map((d) => (
+                <li key={d.product_guid + d.name}>
+                  <strong>{d.name}</strong>{" "}
+                  <span className="muted">
+                    osie{" "}
+                    {(d.state?.axes ?? [])
+                      .map((v) => Math.round(v * 100) + "%")
+                      .join(" · ")}{" "}
+                    · wciśnięte: {(d.state?.buttons ?? []).join(", ") || "—"}
+                  </span>
+                </li>
+              ))}
+            </ul>
+          )}
+        </section>
+      )}
       {!stationId ? (
         <section className="panel">
           <Empty title="Brak stanowiska">
@@ -772,286 +800,301 @@ export function ControlsPage({
         </section>
       ) : (
         <>
-          <section className="panel controls-section">
-            <div className="controls-title">
-              <h2>Osie</h2>
-              <Button
-                secondary
-                disabled={!station?.online || !!busy}
-                onClick={() => setPreview((p) => !p)}
-              >
-                <Activity size={15} />
-                {preview ? "Zamknij podgląd" : "Sprawdź pedały"}
-              </Button>
-            </div>
-            {preview && !busy && (
-              <PedalPreview
-                sections={shown.sections}
-                read={async () =>
-                  (
-                    (await runCommand(
-                      `/stations/${encodeURIComponent(stationId)}/controls/devices`,
-                    )) as { devices: LiveDevice[] }
-                  ).devices
-                }
-                onClose={(error) => {
-                  setPreview(false);
-                  if (error) notify(error, true);
-                }}
-              />
-            )}
-            {AXES.map(([id, label]) => {
-              const s = shown.sections[id] ?? {};
-              const bound =
-                s.JOY && s.JOY !== "-1" && s.AXLE && s.AXLE !== "-1";
-              const problem = axisProblem(id);
-              return (
-                <div key={id} className="controls-axis">
-                  <div className="controls-row">
-                    <strong>{label}</strong>
-                    <span
-                      className={isOwn(id, "AXLE") ? "controls-own" : "muted"}
-                    >
-                      {bound
-                        ? `${deviceName(s.JOY)} · oś ${AXIS_NAMES[Number(s.AXLE)] ?? s.AXLE}`
-                        : "nieprzypisana"}
-                    </span>
-                    <button
-                      className="text-button"
-                      disabled={!canEdit || !!busy}
-                      onClick={() =>
-                        void capture(id === "STEER" ? "axis" : "pedal", (r) => {
-                          const d = r.device as Device;
-                          const values: Record<string, string> = {
-                            JOY: d.product_guid,
-                            AXLE: String(r.axis),
-                          };
-                          if (id !== "STEER") {
-                            const from = Number(r.from),
-                              to = Number(r.to);
-                            // Oś w spoczynku → wciśnięta do końca: odwrócona, gdy maleje (jak w CM: zamiana MIN/MAX).
-                            values.MIN = to >= from ? "-1" : "1";
-                            values.MAX = to >= from ? "1" : "-1";
-                            if (r.calibrated) {
-                              // Zakres z pomiaru, z zapasem: pedał w spoczynku nie hamuje, a wciśnięty daje 100%.
-                              const file = (v: number) =>
-                                String(Math.round((v * 2 - 1) * 1000) / 1000);
-                              values.MIN = file(from + (to - from) * 0.04);
-                              values.MAX = file(to - (to - from) * 0.03);
-                            }
+          {!hardware && (
+            <section className="panel controls-section">
+              <div className="controls-title">
+                <h2>Osie</h2>
+                <Button
+                  secondary
+                  disabled={!station?.online || !!busy}
+                  onClick={() => setPreview((p) => !p)}
+                >
+                  <Activity size={15} />
+                  {preview ? "Zamknij podgląd" : "Sprawdź pedały"}
+                </Button>
+              </div>
+              {preview && !busy && (
+                <PedalPreview
+                  sections={shown.sections}
+                  read={async () =>
+                    (
+                      (await runCommand(
+                        `/stations/${encodeURIComponent(stationId)}/controls/devices`,
+                      )) as { devices: LiveDevice[] }
+                    ).devices
+                  }
+                  onClose={(error) => {
+                    setPreview(false);
+                    if (error) notify(error, true);
+                  }}
+                />
+              )}
+              {AXES.map(([id, label]) => {
+                const s = shown.sections[id] ?? {};
+                const bound =
+                  s.JOY && s.JOY !== "-1" && s.AXLE && s.AXLE !== "-1";
+                const problem = axisProblem(id);
+                return (
+                  <div key={id} className="controls-axis">
+                    <div className="controls-row">
+                      <strong>{label}</strong>
+                      <span
+                        className={isOwn(id, "AXLE") ? "controls-own" : "muted"}
+                      >
+                        {bound
+                          ? `${deviceName(s.JOY)} · oś ${AXIS_NAMES[Number(s.AXLE)] ?? s.AXLE}`
+                          : "nieprzypisana"}
+                      </span>
+                      <button
+                        className="text-button"
+                        disabled={!canEdit || !!busy}
+                        onClick={() =>
+                          void capture(
+                            id === "STEER" ? "axis" : "pedal",
+                            (r) => {
+                              const d = r.device as Device;
+                              const values: Record<string, string> = {
+                                JOY: d.product_guid,
+                                AXLE: String(r.axis),
+                              };
+                              if (id !== "STEER") {
+                                const from = Number(r.from),
+                                  to = Number(r.to);
+                                // Oś w spoczynku → wciśnięta do końca: odwrócona, gdy maleje (jak w CM: zamiana MIN/MAX).
+                                values.MIN = to >= from ? "-1" : "1";
+                                values.MAX = to >= from ? "1" : "-1";
+                                if (r.calibrated) {
+                                  // Zakres z pomiaru, z zapasem: pedał w spoczynku nie hamuje, a wciśnięty daje 100%.
+                                  const file = (v: number) =>
+                                    String(
+                                      Math.round((v * 2 - 1) * 1000) / 1000,
+                                    );
+                                  values.MIN = file(from + (to - from) * 0.04);
+                                  values.MAX = file(to - (to - from) * 0.03);
+                                }
+                              }
+                              void bind(id, label, values, d);
+                              if (id !== "STEER") setPreview(true);
+                            },
+                          )
+                        }
+                      >
+                        <Gamepad2 size={14} />
+                        {id === "STEER"
+                          ? "Ustaw (skręć)"
+                          : "Ustaw (wciśnij i puść)"}
+                      </button>
+                      {id !== "STEER" && bound && (
+                        <button
+                          className="text-button"
+                          disabled={!canEdit}
+                          title="Gdy pedał działa na odwrót, np. auto hamuje po puszczeniu hamulca"
+                          onClick={() =>
+                            set(id, { MIN: s.MAX ?? "1", MAX: s.MIN ?? "-1" })
                           }
-                          void bind(id, label, values, d);
-                          if (id !== "STEER") setPreview(true);
-                        })
-                      }
-                    >
-                      <Gamepad2 size={14} />
-                      {id === "STEER"
-                        ? "Ustaw (skręć)"
-                        : "Ustaw (wciśnij i puść)"}
-                    </button>
-                    {id !== "STEER" && bound && (
+                        >
+                          <ArrowLeftRight size={14} />
+                          Odwróć
+                        </button>
+                      )}
                       <button
                         className="text-button"
                         disabled={!canEdit}
-                        title="Gdy pedał działa na odwrót, np. auto hamuje po puszczeniu hamulca"
-                        onClick={() =>
-                          set(id, { MIN: s.MAX ?? "1", MAX: s.MIN ?? "-1" })
-                        }
+                        onClick={() => set(id, { JOY: "-1", AXLE: "-1" })}
                       >
-                        <ArrowLeftRight size={14} />
-                        Odwróć
+                        <X size={14} />
+                        Wyczyść
                       </button>
-                    )}
-                    <button
-                      className="text-button"
-                      disabled={!canEdit}
-                      onClick={() => set(id, { JOY: "-1", AXLE: "-1" })}
-                    >
-                      <X size={14} />
-                      Wyczyść
-                    </button>
+                    </div>
+                    {problem && <div className="notice warning">{problem}</div>}
+                    <div className="form-grid">
+                      {(id === "STEER"
+                        ? STEER_FIELDS
+                        : PEDAL_FIELDS(id).filter(
+                            (f) =>
+                              f.key !== "GAMMA" ||
+                              id === "BRAKES" ||
+                              id === "THROTTLE",
+                          )
+                      ).map(numberField)}
+                    </div>
                   </div>
-                  {problem && <div className="notice warning">{problem}</div>}
-                  <div className="form-grid">
-                    {(id === "STEER"
-                      ? STEER_FIELDS
-                      : PEDAL_FIELDS(id).filter(
-                          (f) =>
-                            f.key !== "GAMMA" ||
-                            id === "BRAKES" ||
-                            id === "THROTTLE",
-                        )
-                    ).map(numberField)}
-                  </div>
-                </div>
-              );
-            })}
-          </section>
-
-          {wheelBase(
-            <WheelBase
-              stationId={stationId}
-              traineeId={privileged ? undefined : traineeId}
-              online={!!stations.find((s) => s.id === stationId)?.online}
-              base={base?.wheel}
-              own={own.wheel}
-              mode={mode}
-              canEdit={canEdit}
-              run={runCommand}
-              notify={notify}
-              onChange={(wheel) => {
-                setOwn((p) => ({ ...p, wheel }));
-                setDirty(true);
-              }}
-            />,
+                );
+              })}
+            </section>
           )}
 
-          <section className="panel controls-section">
-            <h2>Siła zwrotna w grze (FFB)</h2>
-            <div className="form-grid">{FFB_FIELDS.map(numberField)}</div>
-            <label className="check-row">
-              <input
-                type="checkbox"
-                checked={value("FF_ENHANCEMENT_2", "UNDERSTEER") === "1"}
-                onChange={(e) =>
-                  set("FF_ENHANCEMENT_2", {
-                    UNDERSTEER: e.target.checked ? "1" : "0",
-                  })
-                }
-              />
-              Efekt podsterowności (lżejsza kierownica, gdy przód traci
-              przyczepność)
-            </label>
-          </section>
+          {(screen ? hardware && !!screen.user : true) &&
+            wheelBase(
+              <WheelBase
+                stationId={stationId}
+                online={!!stations.find((s) => s.id === stationId)?.online}
+                base={base?.wheel}
+                own={own.wheel}
+                mode={mode}
+                canEdit={canEdit}
+                run={runCommand}
+                notify={notify}
+                onChange={(wheel) => {
+                  setOwn((p) => ({ ...p, wheel }));
+                  setDirty(true);
+                }}
+              />,
+            )}
 
-          <section className="panel controls-section">
-            <h2>Przyciski</h2>
-            <div className="table-wrap">
-              <table>
-                <tbody>
-                  {BUTTONS.map(([id, label]) => {
-                    const s = shown.sections[id] ?? {};
-                    const same = sameBinding(shown.sections, id, [
-                      "BUTTON",
-                      "KEY",
-                    ]);
-                    const button =
-                      s.BUTTON && s.BUTTON !== "-1"
-                        ? `${deviceName(s.JOY)} · przycisk ${Number(s.BUTTON) + 1}`
-                        : "";
-                    const key =
-                      s.KEY && s.KEY !== "-1"
-                        ? `klawisz ${keyName(s.KEY)}`
-                        : "";
-                    return (
-                      <tr key={id}>
-                        <td>{label}</td>
-                        <td
-                          className={
-                            isOwn(id, "BUTTON") || isOwn(id, "KEY")
-                              ? "controls-own"
-                              : "muted"
+          {!hardware && (
+            <>
+              <section className="panel controls-section">
+                <h2>Siła zwrotna w grze (FFB)</h2>
+                <div className="form-grid">{FFB_FIELDS.map(numberField)}</div>
+                <label className="check-row">
+                  <input
+                    type="checkbox"
+                    checked={value("FF_ENHANCEMENT_2", "UNDERSTEER") === "1"}
+                    onChange={(e) =>
+                      set("FF_ENHANCEMENT_2", {
+                        UNDERSTEER: e.target.checked ? "1" : "0",
+                      })
+                    }
+                  />
+                  Efekt podsterowności (lżejsza kierownica, gdy przód traci
+                  przyczepność)
+                </label>
+              </section>
+
+              <section className="panel controls-section">
+                <h2>Przyciski</h2>
+                <div className="table-wrap">
+                  <table>
+                    <tbody>
+                      {BUTTONS.map(([id, label]) => {
+                        const s = shown.sections[id] ?? {};
+                        const same = sameBinding(shown.sections, id, [
+                          "BUTTON",
+                          "KEY",
+                        ]);
+                        const button =
+                          s.BUTTON && s.BUTTON !== "-1"
+                            ? `${deviceName(s.JOY)} · przycisk ${Number(s.BUTTON) + 1}`
+                            : "";
+                        const key =
+                          s.KEY && s.KEY !== "-1"
+                            ? `klawisz ${keyName(s.KEY)}`
+                            : "";
+                        return (
+                          <tr key={id}>
+                            <td>{label}</td>
+                            <td
+                              className={
+                                isOwn(id, "BUTTON") || isOwn(id, "KEY")
+                                  ? "controls-own"
+                                  : "muted"
+                              }
+                            >
+                              {[button, key].filter(Boolean).join(" · ") || "—"}
+                              {same.length > 0 && (
+                                <div className="controls-clash">
+                                  To samo steruje:{" "}
+                                  {same.map((u) => u.label).join(", ")}
+                                </div>
+                              )}
+                            </td>
+                            <td className="controls-buttons">
+                              <button
+                                className="text-button"
+                                disabled={!canEdit || !!busy}
+                                onClick={() =>
+                                  void capture("button", (r) => {
+                                    const d = r.device as Device;
+                                    void bind(
+                                      id,
+                                      label,
+                                      {
+                                        JOY: d.product_guid,
+                                        BUTTON: String(r.button),
+                                      },
+                                      d,
+                                    );
+                                  })
+                                }
+                              >
+                                <Gamepad2 size={14} />
+                                Ustaw
+                              </button>
+                              <KeyCapture
+                                disabled={!canEdit}
+                                onKey={(code) =>
+                                  void bind(id, label, { KEY: code })
+                                }
+                              />
+                              <button
+                                className="text-button"
+                                disabled={!canEdit}
+                                onClick={() =>
+                                  set(id, {
+                                    JOY: "-1",
+                                    BUTTON: "-1",
+                                    KEY: "-1",
+                                  })
+                                }
+                              >
+                                <X size={14} />
+                              </button>
+                            </td>
+                          </tr>
+                        );
+                      })}
+                    </tbody>
+                  </table>
+                </div>
+              </section>
+
+              <section className="panel controls-section">
+                <h2>Skrzynia H</h2>
+                <label className="check-row">
+                  <input
+                    type="checkbox"
+                    checked={value("SHIFTER", "ACTIVE") === "1"}
+                    onChange={(e) =>
+                      set("SHIFTER", { ACTIVE: e.target.checked ? "1" : "0" })
+                    }
+                  />
+                  Używaj skrzyni H (biegi przyciskami skrzyni)
+                </label>
+                {value("SHIFTER", "ACTIVE") === "1" && (
+                  <div className="controls-gears">
+                    {GEARS.map((g) => (
+                      <div key={g}>
+                        <span>{gearName(g)}</span>
+                        <strong>
+                          {value("SHIFTER", g) && value("SHIFTER", g) !== "-1"
+                            ? `przycisk ${Number(value("SHIFTER", g)) + 1}`
+                            : "—"}
+                        </strong>
+                        <button
+                          className="text-button"
+                          disabled={!canEdit || !!busy}
+                          onClick={() =>
+                            void capture("button", (r) => {
+                              const d = r.device as Device;
+                              void bind(
+                                "SHIFTER",
+                                gearName(g),
+                                { JOY: d.product_guid, [g]: String(r.button) },
+                                d,
+                              );
+                            })
                           }
                         >
-                          {[button, key].filter(Boolean).join(" · ") || "—"}
-                          {same.length > 0 && (
-                            <div className="controls-clash">
-                              To samo steruje:{" "}
-                              {same.map((u) => u.label).join(", ")}
-                            </div>
-                          )}
-                        </td>
-                        <td className="controls-buttons">
-                          <button
-                            className="text-button"
-                            disabled={!canEdit || !!busy}
-                            onClick={() =>
-                              void capture("button", (r) => {
-                                const d = r.device as Device;
-                                void bind(
-                                  id,
-                                  label,
-                                  {
-                                    JOY: d.product_guid,
-                                    BUTTON: String(r.button),
-                                  },
-                                  d,
-                                );
-                              })
-                            }
-                          >
-                            <Gamepad2 size={14} />
-                            Ustaw
-                          </button>
-                          <KeyCapture
-                            disabled={!canEdit}
-                            onKey={(code) =>
-                              void bind(id, label, { KEY: code })
-                            }
-                          />
-                          <button
-                            className="text-button"
-                            disabled={!canEdit}
-                            onClick={() =>
-                              set(id, { JOY: "-1", BUTTON: "-1", KEY: "-1" })
-                            }
-                          >
-                            <X size={14} />
-                          </button>
-                        </td>
-                      </tr>
-                    );
-                  })}
-                </tbody>
-              </table>
-            </div>
-          </section>
-
-          <section className="panel controls-section">
-            <h2>Skrzynia H</h2>
-            <label className="check-row">
-              <input
-                type="checkbox"
-                checked={value("SHIFTER", "ACTIVE") === "1"}
-                onChange={(e) =>
-                  set("SHIFTER", { ACTIVE: e.target.checked ? "1" : "0" })
-                }
-              />
-              Używaj skrzyni H (biegi przyciskami skrzyni)
-            </label>
-            {value("SHIFTER", "ACTIVE") === "1" && (
-              <div className="controls-gears">
-                {GEARS.map((g) => (
-                  <div key={g}>
-                    <span>{gearName(g)}</span>
-                    <strong>
-                      {value("SHIFTER", g) && value("SHIFTER", g) !== "-1"
-                        ? `przycisk ${Number(value("SHIFTER", g)) + 1}`
-                        : "—"}
-                    </strong>
-                    <button
-                      className="text-button"
-                      disabled={!canEdit || !!busy}
-                      onClick={() =>
-                        void capture("button", (r) => {
-                          const d = r.device as Device;
-                          void bind(
-                            "SHIFTER",
-                            gearName(g),
-                            { JOY: d.product_guid, [g]: String(r.button) },
-                            d,
-                          );
-                        })
-                      }
-                    >
-                      Ustaw
-                    </button>
+                          Ustaw
+                        </button>
+                      </div>
+                    ))}
                   </div>
-                ))}
-              </div>
-            )}
-          </section>
+                )}
+              </section>
+            </>
+          )}
         </>
       )}
     </>

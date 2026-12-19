@@ -92,7 +92,18 @@ local function skinTextures()
   return map
 end
 
--- style: 'ghost' – prosty półprzezroczysty model (bez wnętrza), 'full' – pełne auto z malowaniem.
+-- Duch: rysowany własnym shaderem, bo materiały aut różnie traktują przezroczystość (lakier wielu z nich jej nie ma).
+-- Krawędzie są wyraźniejsze niż środek, więc widać kształt auta, a przez nie tor.
+local ghostShader = [[
+  float4 main(PS_IN pin) {
+    float rim = 1 - abs(dot(normalize(pin.NormalW), normalize(pin.PosC)));
+    float alpha = saturate(gOpacity * (0.6 + 1.4 * rim * rim));
+    return pin.ApplyFog(float4(gColor.rgb * (0.7 + rim), alpha));
+  }
+]]
+local ghostDraw = { mesh = nil, transform = 'original', textures = {}, values = { gOpacity = 0, gColor = rgbm(0.25, 0.75, 1, 1) }, shader = ghostShader }
+
+-- style: 'ghost' – półprzezroczysta skorupa auta (rysuje ją draw), 'full' – pełne auto z malowaniem.
 function M.create(name, style)
   local id = ac.getCarID(0)
   local folder = ac.getFolder(ac.FolderID.ContentCars) .. '/' .. id .. '/'
@@ -113,20 +124,8 @@ function M.create(name, style)
       return
     end
     if style == 'ghost' then
-      local meshes = model:findMeshes('?')
-      meshes:ensureUniqueMaterials()
-      meshes:setMaterialTexture('txDiffuse', rgbm(0.25, 0.75, 1, 0.38))
-      meshes:setMaterialProperty('ksAmbient', 0.6)
-      meshes:setMaterialProperty('ksDiffuse', 0.25)
-      meshes:setMaterialProperty('ksSpecular', 0)
-      meshes:setMaterialProperty('ksEmissive', rgb(0.08, 0.3, 0.45))
-      meshes:setMaterialProperty('fresnelMaxLevel', 0)
-      meshes:setBlendMode(render.BlendMode.AlphaBlend)
-      meshes:setTransparent(true)
-      -- Zapis głębi: widać tylko zewnętrzną skorupę, a przez nią tor, nie wnętrze auta.
-      meshes:setDepthMode(render.DepthMode.Normal)
+      self.meshes = model:findMeshes('?')
       model:setShadows(false)
-      model:excludeFromCubemap(true)
     else
       model:applySkin(skinTextures())
     end
@@ -145,11 +144,29 @@ function M.create(name, style)
     root:loadKN5Async(folder .. main, loaded)
   end
 
+  -- Duch, z render.on('main.root.transparent'). Pierwsze przejście zapisuje samą głębię (krycie 0), drugie koloruje tylko
+  -- najbliższą powierzchnię – wnętrze i tylne ściany auta nigdy nie są widoczne. Ukryty model nie rysuje się wcale,
+  -- dlatego jest pokazany tylko na czas tych dwóch przejść (inaczej gra dorysowałaby go zwykłymi materiałami).
+  function self.draw(opacity)
+    if not self.ready or not self.visible or opacity <= 0 then return end
+    ghostDraw.mesh = self.meshes
+    root:setVisible(true)
+    render.setBlendMode(render.BlendMode.AlphaBlend)
+    render.setCullMode(render.CullMode.None)
+    render.setDepthMode(render.DepthMode.Normal)
+    ghostDraw.values.gOpacity = 0
+    render.mesh(ghostDraw)
+    render.setDepthMode(render.DepthMode.ReadOnlyLessEqual)
+    ghostDraw.values.gOpacity = opacity
+    render.mesh(ghostDraw)
+    root:setVisible(false)
+  end
+
   function self.show(visible)
     visible = visible and self.ready
     if visible ~= self.visible then
       self.visible = visible
-      root:setVisible(visible)
+      if style ~= 'ghost' then root:setVisible(visible) end
     end
   end
 

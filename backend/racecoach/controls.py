@@ -38,12 +38,7 @@ class WheelSettings(Model):
     values: dict[str, int] = Field(default_factory=dict, max_length=80)
 
 
-class WheelRead(Model):
-    # Na ekranie stanowiska nikt się nie loguje, więc zapytanie wskazuje osobę, której dotyczy zgoda instruktora.
-    trainee_id: str | None = Field(default=None, max_length=64)
-
-
-class WheelApply(WheelRead):
+class WheelApply(Model):
     values: dict[str, int] = Field(min_length=1, max_length=80)
 
 
@@ -227,7 +222,7 @@ def register_controls(app, db):
         if ((before or {}).get("wheel") or None) == (after.get("wheel") or None) or current["role"] in ("instructor", "service"):
             return
         if trainee_id is None:
-            raise HTTPException(403, "Ustawienia bazy całego stanowiska zmienia instruktor. Swoje zapiszesz po wybraniu osoby")
+            raise HTTPException(403, "Ustawienia bazy całego stanowiska zmienia instruktor. Swoje zapiszesz po zalogowaniu się")
         require_access(db, trainee_id)
 
     def can_trainee(current, trainee_id):
@@ -316,7 +311,7 @@ def register_controls(app, db):
         return command(station_id, "controls_capture", {"kind": body.kind, "timeout": 10}, current, ttl=40)
 
     @app.post("/api/stations/{station_id}/controls/wheel", status_code=202)
-    def wheel(station_id: str, body: WheelRead | None = None, current=Depends(user)):
+    def wheel(station_id: str, current=Depends(user)):
         if current["role"] == "trainee":
             require_access(db, current["id"])
         return command(station_id, "controls_wheel", {"role": current["role"]}, current)
@@ -337,5 +332,4 @@ def register_controls(app, db):
         return {"kind": row["kind"], "status": row["status"], "result": json.loads(row["result"] or "{}")}
 
     app.state.control_handlers = {"stations": controls_stations, "get_station": get_station_controls, "put_station": put_station_controls,
-                                  "get_trainee": get_trainee_controls, "put_trainee": put_trainee_controls, "import": import_controls,
-                                  "devices": list_devices, "capture": capture, "wheel": wheel, "wheel_apply": wheel_apply, "command": command_state}
+                                  "import": import_controls, "devices": list_devices, "capture": capture, "command": command_state}

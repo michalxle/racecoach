@@ -843,7 +843,7 @@ def register_training_routes(app, db):
 
     # Ekran stanowiska korzysta z tych samych odczytów (po sprawdzeniu, że stanowisko może widzieć próbę).
     app.state.attempt_handlers = {**getattr(app.state, "attempt_handlers", {}), "laps": laps, "analysis": analysis,
-                                  "export": export}
+                                  "export": export, "list": attempts}
 
     @app.post("/api/attempts/{attempt_id}/review")
     def review(attempt_id: str, body: AttemptReview, actor=Depends(instructor)):

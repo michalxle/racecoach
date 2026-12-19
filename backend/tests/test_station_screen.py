@@ -13,39 +13,27 @@ from racecoach_agent.overlay.server import OverlayServer, central_path
 STATION = {"Authorization": "Bearer internal-demo-demo-01"}
 
 
-def test_station_sees_own_and_reference_attempts_only(logged):
-    seed(logged.app.state.db)
-    data = logged.get("/api/agent/station/data", headers=STATION).json()
-    ids = {a["id"] for a in data["attempts"]}
-    assert data["station"]["name"] == "Stanowisko 01" and "seed-attempt-1" in ids
-    other = logged.app.state.db
-    with other.transaction() as c:
-        c.execute("UPDATE attempts SET station_id='demo-02' WHERE id='seed-attempt-2'")
-    assert logged.get("/api/agent/station/attempts/seed-attempt-2/laps", headers=STATION).status_code == 403
-    analysis = logged.get("/api/agent/station/attempts/seed-attempt-1/analysis",
-                          params={"reference_id": "seed-attempt-0"}, headers=STATION)
-    assert analysis.status_code == 200 and analysis.json()["reference_id"] == "seed-attempt-0"
-    assert logged.get("/api/agent/station/attempts/seed-attempt-1/coach", headers=STATION).status_code == 200
-    assert logged.get("/api/agent/station/data").status_code == 401  # bez tokenu stanowiska
-
-
 def test_shared_review_flows_both_ways_and_unlocks_shown_attempt(logged):
     seed(logged.app.state.db)
     db = logged.app.state.db
     with db.transaction() as c:
         c.execute("UPDATE attempts SET station_id='demo-02' WHERE id='seed-attempt-2'")
-    assert logged.get("/api/agent/station/attempts/seed-attempt-2/laps", headers=STATION).status_code == 403
+    assert logged.get("/api/agent/station/attempts/seed-attempt-2/laps", headers=STATION).status_code == 401
     started = logged.post("/api/stations/demo-01/review", json={"active": True, "attempt_id": "seed-attempt-2", "lap": 1}).json()
     assert started["active"] and started["by"] == "instructor"
     seen = logged.get("/api/agent/station/review", headers=STATION).json()
     assert seen["attempt_id"] == "seed-attempt-2" and seen["v"] == started["v"]
     assert logged.get("/api/agent/station/attempts/seed-attempt-2/laps", headers=STATION).status_code == 200
+    shown = logged.get("/api/agent/station/data", headers=STATION).json()           # bez logowania: tylko pokazywany przejazd i wzorzec
+    assert shown["user"] is None and {a["id"] for a in shown["attempts"]} == {"seed-attempt-2", "seed-attempt-0"}
+    compared = logged.get("/api/agent/station/attempts/seed-attempt-2/analysis", params={"reference_id": "seed-attempt-0"}, headers=STATION)
+    assert compared.status_code == 200
     # Kursant przesuwa kursor; nie może sam zakończyć wspólnej analizy.
     moved = logged.post("/api/agent/station/review", headers=STATION, json={"progress": .42, "active": False}).json()
     assert moved["progress"] == .42 and moved["active"] is True and moved["by"] == "station"
     assert logged.get("/api/stations/demo-01/review").json()["v"] == moved["v"]
     logged.post("/api/stations/demo-01/review", json={"active": False})
-    assert logged.get("/api/agent/station/attempts/seed-attempt-2/laps", headers=STATION).status_code == 403
+    assert logged.get("/api/agent/station/attempts/seed-attempt-2/laps", headers=STATION).status_code == 401
 
 
 def test_station_saves_its_own_overlay_layout(logged):

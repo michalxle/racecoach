@@ -119,6 +119,7 @@ def register_accounts(app, db):
             history = c.execute("SELECT id FROM attempts WHERE trainee_id=? LIMIT 1", (trainee_id,)).fetchone()
             c.execute("DELETE FROM auth_sessions WHERE user_id=?", (trainee_id,))
             c.execute("DELETE FROM station_queue WHERE trainee_id=?", (trainee_id,))
+            c.execute("DELETE FROM station_sessions WHERE trainee_id=?", (trainee_id,))
             if history:
                 c.execute("DELETE FROM wheel_access WHERE trainee_id=?", (trainee_id,))
                 c.execute("UPDATE ride_requests SET status='cancelled',decided=? WHERE trainee_id=? AND status='pending'",

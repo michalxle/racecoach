@@ -76,7 +76,8 @@ def register_rides(app, db):
         return {"stations": [{"id": s["id"], "name": s["name"], "description": s["description"], "blocked": blocked(s, current["id"]),
                               "notes": [] if s["simulated"] else trainee_notes(json.loads(s["state"] or "{}"), station_profile(db, s["id"])),
                               "rain": bool(s["simulated"]) or can_rain(json.loads(s["state"] or "{}"))}
-                             for s in db.all("SELECT * FROM stations WHERE archived=0 ORDER BY name")],
+                             for s in db.all("SELECT * FROM stations WHERE archived=0 ORDER BY name")
+                             if current.get("station_id") in (None, s["id"])],      # na ekranie stanowiska tylko to stanowisko
                 "active": own_active(current["id"]),
                 "requests": [describe(r) for r in
                              db.all(f"SELECT {FIELDS} {JOINS} WHERE q.trainee_id=? ORDER BY q.created DESC LIMIT 5", (current["id"],))]}

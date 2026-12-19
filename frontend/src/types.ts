@@ -232,6 +232,8 @@ export type Station = {
     car_live?: CarLive | null;
     voice?: { engine: string; problem: string } | null;
   };
+  /** Kursant zalogowany na ekranie stanowiska. */
+  session?: { trainee_id: string; trainee_name: string; since: number } | null;
   queue?: QueueEntry[];
   attempt: null | {
     id: string;

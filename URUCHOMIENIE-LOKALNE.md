@@ -195,12 +195,20 @@ niepotrzebne. Układ zapisuje się w centrali i w ciągu sekundy trafia do gry. 
 na ekranie stanowiska (zakładka **Nakładki**).
 
 **Ekran stanowiska:** `http://127.0.0.1:31399/stanowisko` na komputerze stanowiska (agent wypisuje adres
-przy starcie; `--screen` otwiera go od razu). Nie wymaga logowania. Zakładki: **Moje przejazdy** (analiza, powtórka
-**Na mapie** i **Odtwórz w grze**), **Analiza**, **Sterowanie**, **Nakładki** (układ pod siebie) i **Na żywo**.
-W zakładce Sterowanie ustawisz osie, pedały, przyciski i siłę w grze: „To stanowisko” dla wszystkich albo „Moje ustawienia”,
-które wczytają się na każdym stanowisku. Ustawienia bazy DD odblokowuje instruktor (niżej). Gdy instruktor w Analizie kliknie **Pokaż na stanowisku**, ekran przechodzi
+przy starcie; `--screen` otwiera go od razu).
+
+- **Bez logowania:** **Sterowanie** w grze (osie, pedały, przyciski i siła tego stanowiska), **Nakładki** i **Na żywo**.
+- **Po zalogowaniu** kontem kursanta: **Jazda** (sesja z własnego planu od razu, szybki przejazd za zgodą instruktora),
+  **Moje przejazdy** (analiza, **Na mapie**, **Odtwórz w grze**), **Analiza**, „Moje ustawienia” sterowania, które wczytują się na
+  każdym stanowisku, oraz **Ustawienia kierownicy (sprzęt)** – te odblokowuje instruktor (niżej).
+- **Wylogowanie:** przycisk na ekranie, instruktor z karty stanowiska, zalogowanie się tej osoby gdzie indziej albo 30 minut bez
+  używania ekranu (trwająca jazda się nie liczy).
+- **Instruktor** widzi zalogowanego na karcie stanowiska i w zakładce Kursanci. „Uruchom z planu” włącza mu następną sesję
+  jednym kliknięciem. Scenariusze są tylko w panelu instruktora.
+
+Gdy instruktor w Analizie kliknie **Pokaż na stanowisku**, ekran przechodzi
 do wspólnej analizy: obie strony widzą ten sam przejazd, okrążenie, sekcję i kursor i mogą je zmieniać.
-Stanowisko widzi przejazdy, które odbyły się na nim, wzorce ćwiczeń i to, co instruktor pokazuje.
+Przejazd pokazywany przez instruktora widać także bez logowania.
 
 **Komunikaty głosowe:** wiadomości instruktora, wezwania do boksu, zmiany ABS/TC i odliczanie startu są
 czytane zawsze. Wskazówki po okrążeniu („Zakręt 3: hamuj później.”) to opcja sesji „Więcej opcji →

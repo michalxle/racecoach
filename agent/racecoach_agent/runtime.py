@@ -212,7 +212,7 @@ class Agent:
             detail = json.dumps({"detail": "Stanowisko nie jest połączone z centralą"}, ensure_ascii=False)
             return 503, detail.encode(), "application/json"
         try:
-            if method in ("POST", "PUT"):
+            if method != "GET":
                 response = self.screen_client.request(method, url, content=body, headers={"Content-Type": "application/json"})
             else:
                 response = self.screen_client.get(url)

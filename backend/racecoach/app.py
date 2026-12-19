@@ -45,7 +45,14 @@ def user(request: Request):
     token = request.cookies.get(COOKIE, "")
     row = request.app.state.db.one(
         "SELECT u.id,u.email,u.name,u.role FROM auth_sessions s JOIN users u ON u.id=s.user_id "
-        "WHERE s.token_hash=? AND s.expires>?", (digest(token), time.time()))
+        "WHERE s.token_hash=? AND s.expires>?", (digest(token), time.time())) if token else None
+    if not row and request.headers.get("authorization", "").startswith("Bearer "):
+        # Ekran stanowiska: kursant zalogowany na tym stanowisku ma te same uprawnienia co w swoim panelu.
+        from .station_session import account
+        source = station(request)
+        row = account(request.app.state.db, source["id"])
+        if row:
+            return {**row, "station_id": source["id"], "station_name": source["name"]}
     if not row:
         raise HTTPException(401, "Zaloguj się, aby kontynuować")
     return row
@@ -189,9 +196,8 @@ def create_app(data_dir: str | Path | None = None, demo=False, bootstrap_admin=T
         return {"demo": demo, "weather_bridge": demo or bool(os.getenv("RACECOACH_WEATHER_BRIDGE") and os.getenv("RACECOACH_WEATHER_TOKEN")),
                 "demo_login": {"email": "instruktor@demo.local", "password": "Trening2026!"} if demo else None}
 
-    @app.post("/api/auth/login")
-    def login(body: Login, request: Request, response: Response):
-        key = request.client.host if request.client else "local"
+    def verify_login(body, key):
+        """Konto dla poprawnego e-maila i hasła; wspólne dla panelu i ekranu stanowiska."""
         if not limiter.allow(key):
             raise HTTPException(429, "Zbyt wiele prób logowania. Spróbuj ponownie za 5 minut")
         account = db.one("SELECT * FROM users WHERE email=?", (body.email.strip().lower(),))
@@ -199,6 +205,13 @@ def create_app(data_dir: str | Path | None = None, demo=False, bootstrap_admin=T
             raise HTTPException(401, "Niepoprawny e-mail lub hasło")
         if is_archived(db, account["id"]):
             raise HTTPException(403, "To konto zostało wyłączone; skontaktuj się z instruktorem")
+        return account
+
+    app.state.verify_login = verify_login
+
+    @app.post("/api/auth/login")
+    def login(body: Login, request: Request, response: Response):
+        account = verify_login(body, request.client.host if request.client else "local")
         token = new_token()
         with db.transaction() as c:
             c.execute("DELETE FROM auth_sessions WHERE expires<?", (time.time(),))
@@ -335,6 +348,7 @@ def create_app(data_dir: str | Path | None = None, demo=False, bootstrap_admin=T
                       (time.time(), station_id))
             history = c.execute("SELECT id FROM attempts WHERE station_id=? LIMIT 1", (station_id,)).fetchone()
             c.execute("DELETE FROM station_queue WHERE station_id=?", (station_id,))
+            c.execute("DELETE FROM station_sessions WHERE station_id=?", (station_id,))
             if history:
                 c.execute("UPDATE commands SET status='rejected',result=? WHERE station_id=? AND status IN ('queued','accepted','running')",
                           (dump({"error": "Stanowisko usunięte"}), station_id))
@@ -379,11 +393,13 @@ def create_app(data_dir: str | Path | None = None, demo=False, bootstrap_admin=T
     @app.get("/api/stations")
     def list_stations(actor=Depends(instructor)):
         from .agent_update import version_state
+        from .station_session import current as signed_in
         records = db.all("SELECT id,name,description,simulated,last_seen,state,max_strength,token_secret IS NOT NULL AS token_stored "
                          "FROM stations WHERE archived=0 ORDER BY name")
         for row in records:
             row["token_stored"] = bool(row["token_stored"])
             row["state"] = json.loads(row["state"])
+            row["session"] = signed_in(db, row["id"])
             row["online"] = row["last_seen"] is not None and time.time() - row["last_seen"] < 12
             row["version"] = "" if row["simulated"] else version_state(row["state"], app.state.agent_build)
             row["attempt"] = db.one("SELECT a.id,a.trainee_id,u.name AS trainee_name,a.run_id FROM attempts a JOIN users u ON u.id=a.trainee_id WHERE a.station_id=? AND a.status IN ('preparing','ready','running','stopping','attention') ORDER BY a.created DESC LIMIT 1", (row["id"],))

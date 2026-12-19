@@ -127,6 +127,10 @@ CREATE TABLE IF NOT EXISTS user_settings (
 CREATE TABLE IF NOT EXISTS settings (
  key TEXT PRIMARY KEY, value TEXT NOT NULL, updated REAL NOT NULL
 );
+CREATE TABLE IF NOT EXISTS station_sessions (
+ station_id TEXT PRIMARY KEY REFERENCES stations(id), trainee_id TEXT NOT NULL REFERENCES trainees(user_id),
+ started REAL NOT NULL, seen REAL NOT NULL
+);
 CREATE TABLE IF NOT EXISTS wheel_access (
  trainee_id TEXT PRIMARY KEY REFERENCES trainees(user_id), status TEXT NOT NULL, until REAL, reason TEXT NOT NULL DEFAULT '',
  place TEXT NOT NULL DEFAULT '', updated REAL NOT NULL

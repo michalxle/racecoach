@@ -100,6 +100,13 @@ export function Trainees({
                               {t.nickname ? ` „${t.nickname}”` : ""}
                             </strong>
                             <span>{t.email}</span>
+                            {data.stations
+                              .filter((s) => s.session?.trainee_id === t.id)
+                              .map((s) => (
+                                <span key={s.id} className="at-station">
+                                  Zalogowany: {s.name}
+                                </span>
+                              ))}
                           </div>
                         </div>
                       </td>

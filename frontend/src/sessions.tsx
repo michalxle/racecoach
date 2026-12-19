@@ -16,6 +16,7 @@ import {
   Wifi,
   X,
   ListOrdered,
+  LogIn,
   SkipForward,
   Save,
   Trash2,
@@ -187,6 +188,14 @@ export function Stations({
                   </>
                 )}
               </div>
+              {s.session && (
+                <SignedIn
+                  station={s}
+                  data={data}
+                  action={action}
+                  pending={pending}
+                />
+              )}
               <StationReadiness station={s} notify={notify} />
               <div className="station-readout">
                 <div>
@@ -1150,11 +1159,98 @@ export const defaultSession: SessionSettings = {
 function firstRow(data: Data, station?: string): ParticipantRow[] {
   return [
     {
-      trainee_id: data.trainees[0]?.id || "",
+      // Na stanowisku z zalogowanym kursantem sesja jest zwykle dla niego.
+      trainee_id:
+        data.stations.find((s) => s.id === (station || freeStation(data)))
+          ?.session?.trainee_id ||
+        data.trainees[0]?.id ||
+        "",
       station_id: station || freeStation(data),
       plan_item_id: "",
     },
   ];
+}
+
+/** Zalogowany kursant na karcie stanowiska: następna sesja z jego planu jednym kliknięciem. */
+function SignedIn({
+  station,
+  data,
+  action,
+  pending,
+}: {
+  station: Station;
+  data: Data;
+  action: Action;
+  pending: boolean;
+}) {
+  const session = station.session!;
+  const next = data.plans
+    .filter((p) => p.trainee_id === session.trainee_id)
+    .flatMap((p) => p.items)
+    .filter(
+      (i) =>
+        ["planned", "ready", "repeat"].includes(i.status) &&
+        i.mode !== "multiplayer",
+    )
+    .sort(
+      (a, b) =>
+        (a.scheduled ?? "9999").localeCompare(b.scheduled ?? "9999") ||
+        a.sequence - b.sequence,
+    )[0];
+  return (
+    <div className="signed-in">
+      <span>
+        <LogIn size={15} />
+        Zalogowany: <strong>{session.trainee_name}</strong>
+        <small>
+          {next
+            ? `Następna z planu: ${next.title}`
+            : "Brak sesji do zrobienia w planie"}
+        </small>
+      </span>
+      {next && !station.attempt && (
+        <button
+          className="button small"
+          disabled={pending || !station.online || station.state.game !== "idle"}
+          onClick={() =>
+            void action(
+              "/runs",
+              {
+                exercise_id: next.exercise_id,
+                mode: "individual",
+                auto_start: true,
+                voice: true,
+                participants: [
+                  {
+                    trainee_id: session.trainee_id,
+                    station_id: station.id,
+                    plan_item_id: next.id,
+                  },
+                ],
+              },
+              `Gra uruchomi się sama: ${next.title}, ${session.trainee_name}.`,
+            )
+          }
+        >
+          <Play size={13} />
+          Uruchom z planu
+        </button>
+      )}
+      <button
+        className="text-button"
+        disabled={pending}
+        onClick={() =>
+          void action(
+            `/stations/${station.id}/logout`,
+            {},
+            `Wylogowano: ${session.trainee_name}.`,
+          )
+        }
+      >
+        Wyloguj
+      </button>
+    </div>
+  );
 }
 
 /** Nowa sesja: ze scenariusza albo szybki przejazd – jedno okno, wspólne zasady. */

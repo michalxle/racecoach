@@ -64,7 +64,7 @@ def register_wheel_access(app, db):
     @app.post("/api/trainees/{trainee_id}/wheel-access")
     def request_access(trainee_id: str, current=Depends(user)):
         own(current, trainee_id)
-        return ask(db, trainee_id)
+        return ask(db, trainee_id, current.get("station_name", ""))
 
     @app.get("/api/wheel-access")
     def list_access(actor=Depends(instructor)):

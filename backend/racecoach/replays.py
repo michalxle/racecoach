@@ -138,7 +138,7 @@ def register_replays(app, db):
             db.audit(actor["id"], "replay.stop", station_id, conn=c)
         return {"command_id": command}
 
-    app.state.replay_handlers = {"stations": replay_stations, "start": start_replay, "status": replay_status, "stop": stop_replay}
+    app.state.replay_handlers = {"stations": replay_stations, "stop": stop_replay}
 
     @app.get("/api/agent/replays/{command_id}")
     def agent_replay(command_id: str, source=Depends(station)):

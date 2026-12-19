@@ -4537,3 +4537,52 @@ label.toggle-archived input {
 .tip-bubble:not(:popover-open) {
   display: none !important;
 }
+
+/* Logowanie na stanowisku */
+.station-login {
+  margin: 0 auto 22px;
+  max-width: 440px;
+  padding: 26px 28px;
+}
+.station-login form {
+  margin: 18px 0;
+}
+.station-user {
+  align-items: center;
+  color: #fff;
+  display: inline-flex;
+  font-size: 13px;
+  gap: 12px;
+}
+.station-user button {
+  align-items: center;
+  background: none;
+  border: 0;
+  color: #c9d4dc;
+  display: inline-flex;
+  font-size: 13px;
+  gap: 6px;
+}
+.signed-in {
+  align-items: center;
+  background: #edf6f1;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px 14px;
+  padding: 12px 24px;
+}
+.signed-in > span {
+  flex: 1 1 200px;
+}
+.signed-in svg {
+  margin-right: 6px;
+  vertical-align: -2px;
+}
+.signed-in small {
+  color: #5b6c78;
+  display: block;
+  margin-top: 2px;
+}
+.person-cell span.at-station {
+  color: #347c6c;
+}

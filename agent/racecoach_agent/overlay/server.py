@@ -27,14 +27,25 @@ TYPES = {".html": "text/html; charset=utf-8", ".js": "text/javascript; charset=u
 ATTEMPT = re.compile(r"^/api/attempts/([0-9a-f]{32}|seed-attempt-\d+)/(laps|analysis|incidents|coach|export)$")
 API_GET = {"/api/station/data": "/api/agent/station/data", "/api/review": "/api/agent/station/review",
            "/api/overlay-layout": "/api/agent/station/overlay"}
-API_POST = {"/api/review": "/api/agent/station/review", "/api/overlay-layout": "/api/agent/station/overlay"}
-# Sterowanie, powtórki i zgoda na ustawienia bazy: te same ścieżki co w panelu, w centrali pod /api/agent/station.
-SCREEN = {method: re.compile("^/api(" + "|".join(paths) + ")$") for method, paths in {
-    "GET": ("/tracks", "/controls/stations", "/replay/stations", "/(replay/)?commands/ID", "/runs/ID/replay", "/stations/ID/controls",
-            "/trainees/ID/(controls|wheel-access)"),
-    "POST": ("/stations/ID/controls/(import|devices|capture|wheel|wheel/apply)", "/stations/ID/replay/stop", "/attempts/ID/replay",
-             "/trainees/ID/wheel-access"),
-    "PUT": ("/(stations|trainees)/ID/controls",)}.items() for paths in [[p.replace("ID", "[A-Za-z0-9_-]{1,64}") for p in paths]]}
+API_POST = {**{"/api/station/" + name: "/api/agent/station/" + name for name in ("login", "logout", "activity")},
+            "/api/review": "/api/agent/station/review", "/api/overlay-layout": "/api/agent/station/overlay"}
+
+
+def allowed(paths):
+    return {method: re.compile("^/api(" + "|".join(items).replace("ID", "[A-Za-z0-9_-]{1,64}") + ")$") for method, items in paths.items()}
+
+
+# Bez logowania: w centrali pod /api/agent/station, zawsze dla tego stanowiska.
+SCREEN = allowed({
+    "GET": ("/controls/stations", "/replay/stations", "/commands/ID", "/stations/ID/controls"),
+    "POST": ("/stations/ID/controls/(import|devices|capture)", "/stations/ID/replay/stop"),
+    "PUT": ("/stations/ID/controls",)})
+# Zwykłe adresy panelu: centrala odpowiada na nie kursantowi zalogowanemu na stanowisku, a bez logowania odmawia (401).
+ACCOUNT = allowed({
+    "GET": ("/plans", "/exercises", "/tracks", "/content", "/ride", "/runs/ID/replay", "/replay/commands/ID", "/trainees/ID/(controls|wheel-access)"),
+    "POST": ("/content/tracks", "/ride/(plan|stop|requests)", "/attempts/ID/replay", "/trainees/ID/wheel-access", "/stations/ID/controls/wheel(/apply)?"),
+    "PUT": ("/trainees/ID/controls",),
+    "DELETE": ("/ride/requests/ID",)})
 MAX_BODY = 1_000_000   # profil sterowania z dużego controls.ini ma setki kB
 ASSET = re.compile(r"^/assets/[A-Za-z0-9._-]+\.(js|css|svg|png|woff2?)$")
 
@@ -55,6 +66,8 @@ def central_path(method, path):
         return API_POST[path]
     if method in SCREEN and SCREEN[method].match(path):
         return "/api/agent/station" + path[len("/api"):]
+    if method in ACCOUNT and ACCOUNT[method].match(path):
+        return path
     return None
 
 
@@ -139,6 +152,9 @@ class OverlayServer:
 
             def do_PUT(self):
                 self.change("PUT")
+
+            def do_DELETE(self):
+                self.change("DELETE")
 
             def do_POST(self):
                 self.change("POST")

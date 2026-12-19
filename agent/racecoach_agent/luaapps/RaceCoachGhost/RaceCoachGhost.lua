@@ -81,6 +81,9 @@ local function ghostPath()
   end), t[1], t[#t]
 end
 
+-- Krycie z daleka i odległości (m), na których duch znika: im bliżej kamery albo własnego auta, tym bardziej przezroczysty,
+-- a przed zetknięciem się aut nie ma go wcale – nie zasłania toru i nie da się wjechać do środka.
+local OPACITY, FADE_FROM, FADE_TO = 0.3, 22, 6
 local ghostLast, ghostTime, path, pathFrom, pathTo, pathId = nil, nil, nil, 0, 0, nil
 
 -- Duch: model tego samego auta, półprzezroczysty, tam gdzie wzorzec był w tej samej chwili okrążenia.
@@ -109,13 +112,19 @@ local function updateGhost(car, dt)
   local moved = ghostLast and pos:distance(ghostLast) or 0
   ghostLast = pos:clone()
   ghost.place(pos, look:normalize(), up:normalize(), moved < 20 and moved or 0, 0)
-  -- Tuż przy własnym aucie duch zasłaniałby widok z kabiny.
-  ghost.show(pos:distance(car.position) > (ghost.visible and 2.5 or 4))
+  ghost.show(true)
+end
+
+local function drawGhost(car)
+  if not ghost or not ghost.visible or not ghostLast or not car then return end
+  local near = math.min(ghostLast:distance(car.position), ghostLast:distance(ac.getSim().cameraPosition))
+  ghost.draw(OPACITY * math.saturate((near - FADE_TO) / (FADE_FROM - FADE_TO)))
 end
 
 render.on('main.root.transparent', function ()
   local car = ac.getCar(0)
   if pitStatus and pit and car and not replay.active then pitguide.draw(car, pitStatus) end
+  drawGhost(car)
 end)
 
 ui.onExclusiveHUD(function ()
