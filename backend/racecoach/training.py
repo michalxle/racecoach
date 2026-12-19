@@ -7,6 +7,7 @@ import os
 
 from fastapi import Depends, HTTPException
 
+from .accounts import require_trainee
 from .app import instructor, require_row, station, user
 from .db import dump, uid
 from .models import (AttemptFinish, AttemptReview, CarSettings, Conditions, ExerciseCreate, ExerciseReference, ExerciseUpdate,
@@ -110,6 +111,20 @@ def finish_attempt(db, attempt_id, status, config, note):
         if not active:
             failed = c.execute("SELECT COUNT(*) FROM attempts WHERE run_id=? AND status!='completed'", (row["run_id"],)).fetchone()[0]
             c.execute("UPDATE runs SET status=?,ended=? WHERE id=?", ("interrupted" if failed else "completed", time.time(), row["run_id"]))
+
+
+def release_station(db, station_id, note="Stanowisko usunięte"):
+    """Kończy próby stanowiska w nierozliczonych sesjach (stanowisko usunięte – agent już ich nie potwierdzi)."""
+    for p in db.all("SELECT a.id FROM attempts a JOIN runs r ON r.id=a.run_id WHERE a.station_id=? AND a.status NOT IN "
+                    "('completed','interrupted') AND r.status NOT IN ('completed','interrupted')", (station_id,)):
+        close_attempt(db, p["id"], note)
+
+
+def close_attempt(db, attempt_id, note):
+    """Zamyka próbę bez potwierdzenia agenta; także „failed”, która blokuje rozliczenie sesji."""
+    with db.transaction() as c:
+        c.execute("UPDATE attempts SET status='stopping' WHERE id=? AND status='failed'", (attempt_id,))
+    finish_attempt(db, attempt_id, "interrupted", {}, note)
 
 
 def station_car_settings(scenario, station_id):
@@ -445,6 +460,8 @@ def register_training_routes(app, db):
                     c.execute("DELETE FROM exercises WHERE id=?", (exercise_id,))
             raise
 
+    app.state.quick_run = quick_run
+
     def prepare_run(body, exercise, actor, auto_start=False):
         track = decode_track(require_row(db, "tracks", exercise["track_id"]))
         if exercise["mode"] not in (body.mode, "either"):
@@ -465,8 +482,7 @@ def register_training_routes(app, db):
         sources = []
         for p in body.participants:
             source = require_row(db, "stations", p.station_id)
-            if not db.one("SELECT user_id FROM trainees WHERE user_id=?", (p.trainee_id,)):
-                raise HTTPException(404, "Nie znaleziono kursanta")
+            require_trainee(db, p.trainee_id)
             if not source["last_seen"] or time.time() - source["last_seen"] > 12:
                 raise HTTPException(409, "Stanowisko " + source["name"] + " jest offline")
             state = json.loads(source["state"])
@@ -535,19 +551,36 @@ def register_training_routes(app, db):
         begin_run(db, run_id, actor["id"], app.state.server_manager)
         return {"ok": True}
 
-    @app.post("/api/runs/{run_id}/stop")
-    def stop_run(run_id: str, actor=Depends(instructor)):
+    def end_run(run_id, actor):
+        abandoned = []
         with db.transaction() as c:
             run = require_row(db, "runs", run_id)
             if run["status"] in ("completed", "interrupted"):
                 return {"ok": True}
             for p in db.all("SELECT * FROM attempts WHERE run_id=? AND status NOT IN ('completed','interrupted','stopping')", (run_id,)):
-                enqueue(c, p["station_id"], "stop_session", {"run_id": run_id, "attempt_id": p["id"]})
+                source = require_row(db, "stations", p["station_id"])
+                offline = not source["last_seen"] or time.time() - source["last_seen"] > 12
+                # Usunięte stanowisko albo ponowne „Zakończ” bez odpowiedzi stanowiska: sesję zamyka centrala,
+                # inaczej kursant i stanowisko zostałyby zajęte bez końca.
+                if source["archived"] or (p["status"] == "attention" and offline):
+                    abandoned.append(p["id"])
+                if not source["archived"]:
+                    enqueue(c, p["station_id"], "stop_session", {"run_id": run_id, "attempt_id": p["id"]})
                 c.execute("UPDATE attempts SET status='stopping' WHERE id=?", (p["id"],))
             c.execute("UPDATE commands SET status='rejected',result=? WHERE kind IN ('start_session','prepare_session') AND json_extract(payload,'$.run_id')=? AND status IN ('queued','accepted')", (dump({"error": "Anulowane przez instruktora"}), run_id))
             c.execute("UPDATE runs SET status='stopping' WHERE id=?", (run_id,))
             db.audit(actor["id"], "run.stop", run_id, conn=c)
+        for attempt_id in abandoned:
+            close_attempt(db, attempt_id, "Zakończone bez potwierdzenia stanowiska")
+        if abandoned and require_row(db, "runs", run_id)["status"] in ("completed", "interrupted"):
+            app.state.server_manager.stop(run_id)
         return {"ok": True}
+
+    app.state.stop_run = end_run
+
+    @app.post("/api/runs/{run_id}/stop")
+    def stop_run(run_id: str, actor=Depends(instructor)):
+        return end_run(run_id, actor)
 
     @app.post("/api/runs/{run_id}/weather", status_code=202)
     def weather(run_id: str, body: WeatherChange, actor=Depends(instructor)):

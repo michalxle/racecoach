@@ -62,7 +62,7 @@ def register_content_routes(app, db):
         return merged_content(db)
 
     @app.post("/api/content/tracks")
-    def track_from_game(body: TrackFromGame, actor=Depends(instructor)):
+    def track_from_game(body: TrackFromGame, actor=Depends(user)):
         """Zwraca tor gotowy do scenariusza; w razie potrzeby eksportuje go na stanowisku."""
         existing = db.one("SELECT id FROM tracks WHERE COALESCE(game_id,id)=? AND layout=? AND source!='demo' ORDER BY rowid DESC LIMIT 1",
                           (body.track, body.layout))

@@ -6,6 +6,44 @@ export class ApiError extends Error {
     super(message);
   }
 }
+const fieldNames: Record<string, string> = {
+  name: "Nazwa",
+  email: "E-mail",
+  password: "Hasło",
+  current: "Obecne hasło",
+  nickname: "Nick",
+  title: "Nazwa",
+  goal: "Cel sesji",
+  text: "Wiadomość",
+  duration: "Długość sesji",
+  max_strength: "Limit mocy",
+};
+type Invalid = {
+  type?: string;
+  msg: string;
+  loc?: (string | number)[];
+  ctx?: Record<string, unknown>;
+};
+/** Błąd walidacji centrali po polsku, z nazwą pola. */
+function invalid({ type = "", msg, loc = [], ctx = {} }: Invalid) {
+  const field = String(loc[loc.length - 1] ?? "");
+  const label = fieldNames[field] ?? field;
+  const texts: Record<string, string> = {
+    string_too_short: `co najmniej ${ctx.min_length} znaków`,
+    string_too_long: `najwyżej ${ctx.max_length} znaków`,
+    greater_than_equal: `co najmniej ${ctx.ge}`,
+    less_than_equal: `najwyżej ${ctx.le}`,
+    missing: "pole jest wymagane",
+    string_pattern_mismatch: "zawiera niedozwolone znaki",
+    int_parsing: "podaj liczbę całkowitą",
+    int_from_float: "podaj liczbę całkowitą",
+    float_parsing: "podaj liczbę",
+  };
+  // Własne komunikaty centrali są już pełnymi zdaniami po polsku.
+  if (type === "value_error") return msg.replace(/^Value error, /, "");
+  return `${label}: ${texts[type] ?? msg}`;
+}
+
 export async function api<T>(
   path: string,
   options: RequestInit = {},
@@ -27,7 +65,7 @@ export async function api<T>(
       typeof data.detail === "string"
         ? data.detail
         : Array.isArray(data.detail)
-          ? data.detail.map((x: { msg: string }) => x.msg).join("; ")
+          ? data.detail.map(invalid).join("; ")
           : "Nie udało się wykonać operacji";
     throw new ApiError(message, response.status);
   }

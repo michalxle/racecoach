@@ -3,6 +3,7 @@ export type User = {
   name: string;
   email: string;
   role: "instructor" | "trainee" | "service";
+  nickname?: string;
 };
 export type Trainee = User & { notes: string; created: number };
 export type Section = { id: string; name: string; start: number; end: number };
@@ -99,6 +100,8 @@ export type Hardware = {
   strength?: number;
   error?: string;
   max_strength?: number;
+  /** Zatrzymanie awaryjne w firmware bazy – bez momentu do skasowania w DD Control. */
+  estop?: boolean;
   live?: { position: number; torque: number; clipping: boolean };
   controllers?: { id: number; name: string; axes: number[]; buttons: number }[];
 };
@@ -154,6 +157,8 @@ export type Station = {
   name: string;
   description?: string;
   token_stored?: boolean;
+  /** Limit mocy bazy ustawiony w panelu; null = limit podany przy starcie stanowiska. */
+  max_strength?: number | null;
   online: boolean;
   simulated: number;
   last_seen: number | null;

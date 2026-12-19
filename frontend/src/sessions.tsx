@@ -234,6 +234,13 @@ export function Stations({
                   {h?.degrees ?? "—"}° <i /> {h?.strength ?? "—"}%
                 </strong>
               </div>
+              {s.online && h?.estop && (
+                <div className="notice error">
+                  Zatrzymanie awaryjne bazy – kierownica nie ma momentu. Zwolnij
+                  grzybek i skasuj zatrzymanie w DD Control na stanowisku
+                  (najpierw zamknij agenta).
+                </div>
+              )}
               {s.online && s.state.voice?.problem && (
                 <div className="notice warning">
                   Głos: {s.state.voice.problem}

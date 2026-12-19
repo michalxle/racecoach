@@ -6,13 +6,14 @@ import re
 import shutil
 import subprocess
 import time
+from os import environ
 from pathlib import Path
 
 from . import car_settings as car
 from .csp_weather import CspWeather
 from .borderless import VideoFile, make_borderless
 from .live_car import ControlsFile, SetupFile
-from .shared_memory import ACReader
+from .shared_memory import ACReader, same_id
 
 
 def game_running():
@@ -20,6 +21,15 @@ def game_running():
         return False
     result = subprocess.run(["tasklist", "/FI", "IMAGENAME eq acs.exe", "/FO", "CSV", "/NH"], capture_output=True, text=True, timeout=10)
     return '"acs.exe"' in result.stdout.lower()
+
+
+STEAM_APP = "244210"
+
+
+def steam_env():
+    """Środowisko procesu gry. Bez identyfikatora aplikacji acs.exe uruchomiony bezpośrednio zamyka się
+    i prosi Steam o ponowny start, a ten otwiera zwykły launcher zamiast przygotowanej sesji."""
+    return {**environ, "SteamAppId": STEAM_APP, "SteamGameId": STEAM_APP}
 
 
 class Launcher:
@@ -171,7 +181,7 @@ class Launcher:
                 # AC czyta "KLUCZ=wartość"; spacje wokół "=" trafiają do wartości (TRACK NOT FOUND).
                 config.write(f, space_around_delimiters=False)
             temporary.replace(race_file)
-            self.process = subprocess.Popen([str(self.game_dir / "acs.exe")], cwd=self.game_dir)
+            self.process = subprocess.Popen([str(self.game_dir / "acs.exe")], cwd=self.game_dir, env=steam_env())
         except Exception:
             self.restore()
             raise
@@ -186,7 +196,7 @@ class Launcher:
                 self.keep_borderless()
                 try:
                     actual = reader.identity()
-                    if all(actual[k] == scenario[k] for k in ("track_id", "layout", "car")):
+                    if all(same_id(actual[k], scenario[k]) for k in ("track_id", "layout", "car")):
                         assists = self.documents / "cfg/assists.ini"
                         import hashlib
                         actual["assists_file_sha256"] = hashlib.sha256(assists.read_bytes()).hexdigest() if assists.exists() else None
@@ -242,7 +252,7 @@ class Launcher:
         with temporary.open("w", encoding="utf-8") as f:
             config.write(f, space_around_delimiters=False)
         temporary.replace(race_file)
-        self.process = subprocess.Popen([str(self.game_dir / "acs.exe")], cwd=self.game_dir)
+        self.process = subprocess.Popen([str(self.game_dir / "acs.exe")], cwd=self.game_dir, env=steam_env())
         reader = ACReader()
         try:
             deadline = time.monotonic() + timeout
@@ -258,7 +268,7 @@ class Launcher:
                     actual = reader.identity()
                     physics, graphics = reader.maps[0].read(), reader.maps[1].read()
                     fresh = frozen is None or physics.packet_id != frozen
-                    if fresh and graphics.status == 2 and all(actual[k] == scenario[k] for k in ("track_id", "layout", "car")):
+                    if fresh and graphics.status == 2 and all(same_id(actual[k], scenario[k]) for k in ("track_id", "layout", "car")):
                         state = reader.car_state()
                         if state.get("tyre_compound"):
                             return {**state, "setup": str(path)}

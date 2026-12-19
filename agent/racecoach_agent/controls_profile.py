@@ -104,6 +104,8 @@ def export_ini(profile):
         for key in ("JOY", "JOY_MODIFICATOR"):
             if key in values:
                 values[key] = index.get(values[key], "-1")
+    # Gra oczekuje tego klucza; profil ułożony w panelu od zera go nie ma, a panel pokazuje tę samą wartość domyślną.
+    sections.setdefault("STEER", {}).setdefault("DEBOUNCING_MS", "50")
     header = sections.pop("HEADER", {})
     header["INPUT_METHOD"] = "WHEEL"
     controllers = {}

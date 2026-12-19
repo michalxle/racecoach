@@ -292,6 +292,7 @@ class Agent:
             if kind == "prepare_session":
                 if self.active:
                     raise RuntimeError("Stanowisko prowadzi już inną próbę")
+                self.hardware.check_estop()
                 result = self.launcher.prepare(payload["scenario"])
                 if payload["scenario"].get("hardware_profile"):
                     result["hardware"] = self.hardware.apply(payload["scenario"]["hardware_profile"])
@@ -832,6 +833,8 @@ class Agent:
                     self.clock_offset = sample if not self.clock_offset else self.clock_offset * .8 + sample * .2
                 self.overlay_layout = reply.get("overlay") or {}
                 self.rivals = reply.get("rivals") or []
+                if "max_strength" in reply:
+                    self.hardware.set_panel_limit(reply["max_strength"], idle=not self.active and self.game == "idle")
                 if self.content and reply.get("content_hash") != self.content["hash"]:
                     self.client.post("/api/agent/content", json=self.content).raise_for_status()
                     log.info("Wysłano katalog treści gry (%d aut, %d torów)", len(self.content["cars"]), len(self.content["tracks"]))

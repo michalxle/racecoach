@@ -106,6 +106,34 @@ te same ustawienia, co w Content Managerze.
   i przywraca oryginał po jeździe. Urządzenia są rozpoznawane po identyfikatorze produktu, więc profil
   pasuje do każdego stanowiska z takim samym sprzętem.
 
+## Konta, plany i usuwanie
+
+- **Moje konto** (ikona przy nazwisku): nick i zmiana hasła. Nick widać w rankingach, nakładkach i jako nazwę kierowcy
+  w grze. Imię, nazwisko i e-mail kursanta zmienia instruktor.
+- **Kursanci → Zarządzaj:** dane, nick, notatki (kursant ich nie widzi), nowe hasło i usunięcie konta. Konto
+  z przejazdami trafia do archiwum i można je przywrócić; bez przejazdów znika całkowicie.
+- **Instruktorzy** są na dole zakładki Kursanci. Własnego konta nie da się usunąć.
+- **Plany szkolenia:** ołówek i kosz przy planie oraz przy każdej sesji. Wykonane przejazdy zostają w historii.
+- **Przejazdy:** kosz usuwa przejazd na stałe, razem z telemetrią i wynikiem w rankingu.
+- Gdy nikt nie może się zalogować, na komputerze centrali, w folderze `backend`:
+  `..\.venv\Scripts\python.exe -m racecoach --reset-password instruktor@local`
+
+## Jazda uruchamiana przez kursanta
+
+- **Sesja z planu:** kursant w zakładce Plany szkolenia klika „Rozpocznij jazdę” i wybiera wolne stanowisko. Zgoda nie
+  jest potrzebna, bo scenariusz ustalił instruktor. Sesję grupową uruchamia tylko instruktor.
+- **Szybki przejazd:** kursant wybiera w Przeglądzie auto, tor, warunki i stanowisko. Instruktor widzi zgłoszenie
+  na górze każdej strony panelu (z sygnałem dźwiękowym) i je zatwierdza albo odrzuca z powodem. Zgłoszenie bez
+  decyzji wygasa po 30 minutach.
+- Kursant może zakończyć swoją jazdę przyciskiem „Zakończ jazdę” w Przeglądzie.
+
+## Limit mocy i zatrzymanie awaryjne bazy
+
+- **Stanowiska → Zarządzaj → Limit mocy bazy DD** zastępuje `-MaxStrength`. Poza jazdą agent obniża też moc już
+  ustawioną w bazie. Puste pole = limit podany przy starcie stanowiska.
+- Po zadziałaniu wyłącznika awaryjnego (firmware z obsługą `E_STOP`) panel to pokazuje i nie pozwala zacząć sesji.
+  Skasowanie: zwolnij grzybek, zamknij agenta, w DD Control „Skasuj zatrzymanie awaryjne”, uruchom stanowisko ponownie.
+
 ## Nakładki w grze i trener
 
 **Co pokazują** (układ jak w SimTrainer):

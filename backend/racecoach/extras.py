@@ -13,6 +13,7 @@ from collections import deque
 
 from fastapi import Depends, HTTPException, Query
 
+from .accounts import PUBLIC_NAME, require_trainee
 from .app import instructor, require_row, station, user
 from .db import dump, uid
 from .models import IncidentBatch, KeepQuick, QueueEntry, RunCreate, SessionTemplate
@@ -138,7 +139,7 @@ def live_standings(app, db, run_id):
     entries = [{"attempt_id": a["id"], "name": a["name"], "station": a["station"],
                 "laps": laps.get(a["id"], {}).get("laps", 0), "best_ms": laps.get(a["id"], {}).get("best_ms"),
                 "finished": laps.get(a["id"], {}).get("finished", False)}
-               for a in db.all("SELECT a.id,u.name,s.name AS station FROM attempts a JOIN users u ON u.id=a.trainee_id "
+               for a in db.all(f"SELECT a.id,{PUBLIC_NAME} AS name,s.name AS station FROM attempts a JOIN users u ON u.id=a.trainee_id "
                                "JOIN stations s ON s.id=a.station_id WHERE a.run_id=?", (run_id,))]
     rows = app.state.race_tracker.standings(entries)
     # Ukończone okrążenia są pewniejsze niż odczyt dystansu – kolejność najpierw po okrążeniach.
@@ -156,7 +157,7 @@ def replay(db, run_id, hz=2.0):
     Czas ścienny próbki = czas przyjęcia pierwszej porcji telemetrii − czas ostatniej próbki tej porcji + t.
     Porcje są wysyłane co ok. sekundę, więc wyrównanie między stanowiskami ma dokładność ~1 s.
     """
-    attempts = db.all("SELECT a.id,u.name,s.name AS station FROM attempts a JOIN users u ON u.id=a.trainee_id "
+    attempts = db.all(f"SELECT a.id,{PUBLIC_NAME} AS name,s.name AS station FROM attempts a JOIN users u ON u.id=a.trainee_id "
                       "JOIN stations s ON s.id=a.station_id WHERE a.run_id=? ORDER BY a.created", (run_id,))
     tracks, starts, offsets = [], [], {}
     for attempt in attempts:
@@ -207,7 +208,7 @@ def current_version(db, exercise_id):
 def nearest_rival(db, attempt, x, z, radius=25.0):
     """Kto był najbliżej w chwili kontaktu (ostatnia pozycja z sygnału życia innych stanowisk tej sesji)."""
     best, name = radius, ""
-    for row in db.all("SELECT u.name,s.state,s.last_seen FROM attempts a JOIN users u ON u.id=a.trainee_id "
+    for row in db.all(f"SELECT {PUBLIC_NAME} AS name,s.state,s.last_seen FROM attempts a JOIN users u ON u.id=a.trainee_id "
                       "JOIN stations s ON s.id=a.station_id WHERE a.run_id=? AND a.id!=? AND a.status='running'",
                       (attempt["run_id"], attempt["id"])):
         live = json.loads(row["state"] or "{}").get("telemetry") or {}
@@ -263,8 +264,7 @@ def register_extras(app, db):
         exercise = require_row(db, "exercises", body.exercise_id)
         if exercise["archived"] or exercise["kind"] != "scenario":
             raise HTTPException(409, "Do kolejki można dodać tylko aktualny scenariusz")
-        if not db.one("SELECT user_id FROM trainees WHERE user_id=?", (body.trainee_id,)):
-            raise HTTPException(404, "Nie znaleziono kursanta")
+        require_trainee(db, body.trainee_id)
         row_id = uid()
         with db.transaction() as c:
             c.execute("INSERT INTO station_queue VALUES (?,?,?,?,?)", (row_id, station_id, body.trainee_id, body.exercise_id, time.time()))

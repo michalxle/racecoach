@@ -13,6 +13,7 @@ from fastapi.staticfiles import StaticFiles
 
 from .db import Database, dump, uid
 from .models import Login, PlanCreate, PlanItemCreate, PlanItemUpdate, StationCreate, StationUpdate, TraineeCreate
+from .accounts import ARCHIVED, email_taken, is_archived, nickname, register_accounts, require_trainee, set_settings
 from .security import LoginLimiter, digest, new_token, password_hash, password_matches
 from .instance_lock import InstanceLock
 
@@ -26,6 +27,17 @@ def require_row(db, table, row_id):
     if not row:
         raise HTTPException(404, "Nie znaleziono rekordu")
     return row
+
+
+def usable_exercise(db, exercise_id):
+    """Scenariusz, który może trafić do planu: nie archiwum i nie szybki przejazd (A06)."""
+    exercise = require_row(db, "exercises", exercise_id)
+    if exercise["kind"] != "scenario":
+        raise HTTPException(422, "Szybkiego przejazdu nie można dodać do planu; zapisz go jako scenariusz")
+    if exercise["archived"]:
+        hint = f" Aktualna wersja: {exercise['successor_id']}." if exercise["successor_id"] else ""
+        raise HTTPException(409, "Ten scenariusz jest w archiwum i nie może trafić do planu." + hint)
+    return exercise
 
 
 def user(request: Request):
@@ -118,6 +130,7 @@ def create_app(data_dir: str | Path | None = None, demo=False, bootstrap_admin=T
     app.state.db = db
     app.state.demo = demo
     app.state.data_dir = data_dir
+    app.state.login_limiter = limiter
     from .server_manager import ServerManager
     from .weather import record_server_status
     app.state.server_manager = ServerManager(data_dir)
@@ -174,17 +187,19 @@ def create_app(data_dir: str | Path | None = None, demo=False, bootstrap_admin=T
         account = db.one("SELECT * FROM users WHERE email=?", (body.email.strip().lower(),))
         if not account or not password_matches(body.password, account["password_hash"]):
             raise HTTPException(401, "Niepoprawny e-mail lub hasło")
+        if is_archived(db, account["id"]):
+            raise HTTPException(403, "To konto zostało wyłączone; skontaktuj się z instruktorem")
         token = new_token()
         with db.transaction() as c:
             c.execute("DELETE FROM auth_sessions WHERE expires<?", (time.time(),))
             c.execute("INSERT INTO auth_sessions VALUES (?,?,?)", (digest(token), account["id"], time.time() + 43200))
         response.set_cookie(COOKIE, token, max_age=43200, httponly=True, samesite="strict",
                             secure=os.getenv("RACECOACH_SECURE_COOKIES") == "1")
-        return {k: account[k] for k in ("id", "email", "name", "role")}
+        return {**{k: account[k] for k in ("id", "email", "name", "role")}, "nickname": nickname(db, account["id"])}
 
     @app.get("/api/auth/me")
     def me(current=Depends(user)):
-        return current
+        return {**current, "nickname": nickname(db, current["id"])}
 
     @app.post("/api/auth/logout")
     def logout(request: Request, response: Response):
@@ -195,9 +210,14 @@ def create_app(data_dir: str | Path | None = None, demo=False, bootstrap_admin=T
 
     @app.get("/api/trainees")
     def trainees(current=Depends(user)):
-        condition = " WHERE u.id=?" if current["role"] == "trainee" else ""
-        args = (current["id"],) if condition else ()
-        return db.all("SELECT u.id,u.name,u.email,t.notes,u.created FROM trainees t JOIN users u ON t.user_id=u.id" + condition + " ORDER BY u.name", args)
+        own = current["role"] == "trainee"
+        rows = db.all(f"SELECT u.id,u.name,u.email,t.notes,u.created FROM trainees t JOIN users u ON t.user_id=u.id WHERE NOT {ARCHIVED}"
+                      + (" AND u.id=?" if own else "") + " ORDER BY u.name", (current["id"],) if own else ())
+        for row in rows:
+            row["nickname"] = nickname(db, row["id"])
+            if own:
+                row["notes"] = ""   # notatki o kursancie są dla instruktora
+        return rows
 
     @app.post("/api/trainees", status_code=201)
     def create_trainee(body: TraineeCreate, actor=Depends(instructor)):
@@ -206,9 +226,10 @@ def create_app(data_dir: str | Path | None = None, demo=False, bootstrap_admin=T
             with db.transaction() as c:
                 c.execute("INSERT INTO users VALUES (?,?,?,?,?,?)", (row_id, body.email, body.name, "trainee", password_hash(body.password), time.time()))
                 c.execute("INSERT INTO trainees VALUES (?,?)", (row_id, body.notes))
+                set_settings(c, row_id, nickname=body.nickname)
                 db.audit(actor["id"], "trainee.create", row_id, conn=c)
         except sqlite3.IntegrityError:
-            raise HTTPException(409, "Konto o tym adresie już istnieje")
+            raise HTTPException(409, email_taken(db, body.email))
         return {"id": row_id, "name": body.name, "email": body.email, "notes": body.notes}
 
     @app.get("/api/plans")
@@ -218,6 +239,8 @@ def create_app(data_dir: str | Path | None = None, demo=False, bootstrap_admin=T
         if current["role"] == "trainee":
             query += " WHERE p.trainee_id=?"
             args = (current["id"],)
+        else:
+            query += f" WHERE NOT {ARCHIVED}"
         records = db.all(query + " ORDER BY p.created DESC", args)
         for p in records:
             p["items"] = db.all("SELECT * FROM plan_items WHERE plan_id=? ORDER BY sequence", (p["id"],))
@@ -227,8 +250,7 @@ def create_app(data_dir: str | Path | None = None, demo=False, bootstrap_admin=T
 
     @app.post("/api/plans", status_code=201)
     def create_plan(body: PlanCreate, actor=Depends(instructor)):
-        if not db.one("SELECT user_id FROM trainees WHERE user_id=?", (body.trainee_id,)):
-            raise HTTPException(404, "Nie znaleziono kursanta")
+        require_trainee(db, body.trainee_id)
         row_id = uid()
         with db.transaction() as c:
             c.execute("INSERT INTO plans VALUES (?,?,?,?)", (row_id, body.trainee_id, body.title, time.time()))
@@ -238,13 +260,7 @@ def create_app(data_dir: str | Path | None = None, demo=False, bootstrap_admin=T
     @app.post("/api/plans/{plan_id}/items", status_code=201)
     def add_item(plan_id: str, body: PlanItemCreate, actor=Depends(instructor)):
         require_row(db, "plans", plan_id)
-        exercise = require_row(db, "exercises", body.exercise_id)
-        # Ta sama reguła co przy starcie sesji: archiwum i szybkie przejazdy nie trafiają do planów (A06).
-        if exercise["kind"] != "scenario":
-            raise HTTPException(422, "Szybkiego przejazdu nie można dodać do planu; zapisz go jako scenariusz")
-        if exercise["archived"]:
-            hint = f" Aktualna wersja: {exercise['successor_id']}." if exercise["successor_id"] else ""
-            raise HTTPException(409, "Ten scenariusz jest w archiwum i nie może trafić do planu." + hint)
+        usable_exercise(db, body.exercise_id)
         row_id = uid()
         with db.transaction() as c:
             sequence = c.execute("SELECT COALESCE(MAX(sequence),0)+1 FROM plan_items WHERE plan_id=?", (plan_id,)).fetchone()[0]
@@ -288,6 +304,8 @@ def create_app(data_dir: str | Path | None = None, demo=False, bootstrap_admin=T
         managed_station(station_id)
         with db.transaction() as c:
             c.execute("UPDATE stations SET name=?,description=? WHERE id=?", (body.name.strip(), body.description.strip(), station_id))
+            if "max_strength" in body.model_fields_set:
+                c.execute("UPDATE stations SET max_strength=? WHERE id=?", (body.max_strength, station_id))
             db.audit(actor["id"], "station.update", station_id, body.model_dump(), c)
         return {"ok": True}
 
@@ -300,7 +318,11 @@ def create_app(data_dir: str | Path | None = None, demo=False, bootstrap_admin=T
             raise HTTPException(409, "Stanowisk demonstracyjnych nie można usuwać")
         if busy(station_id):
             raise HTTPException(409, "Na stanowisku trwa albo czeka sesja – zakończ ją przed usunięciem")
+        # Nieudane próby w nierozliczonej sesji: bez stanowiska nikt by ich nie zakończył, a kursant zostałby zablokowany.
+        release_station(db, station_id)
         with db.transaction() as c:
+            c.execute("UPDATE ride_requests SET status='cancelled',reason='Stanowisko usunięte',decided=? WHERE station_id=? AND status='pending'",
+                      (time.time(), station_id))
             history = c.execute("SELECT id FROM attempts WHERE station_id=? LIMIT 1", (station_id,)).fetchone()
             c.execute("DELETE FROM station_queue WHERE station_id=?", (station_id,))
             if history:
@@ -310,7 +332,8 @@ def create_app(data_dir: str | Path | None = None, demo=False, bootstrap_admin=T
                 c.execute("UPDATE stations SET archived=1,token_hash=?,token_secret=NULL,last_seen=NULL WHERE id=?",
                           (digest(new_token()), station_id))
             else:
-                c.execute("DELETE FROM commands WHERE station_id=?", (station_id,))
+                for table in ("commands", "station_controls", "ride_requests"):
+                    c.execute(f"DELETE FROM {table} WHERE station_id=?", (station_id,))
                 c.execute("DELETE FROM stations WHERE id=?", (station_id,))
             db.audit(actor["id"], "station.archive" if history else "station.delete", station_id, {"name": row["name"]}, c)
         return {"ok": True, "archived": bool(history)}
@@ -345,7 +368,7 @@ def create_app(data_dir: str | Path | None = None, demo=False, bootstrap_admin=T
 
     @app.get("/api/stations")
     def list_stations(actor=Depends(instructor)):
-        records = db.all("SELECT id,name,description,simulated,last_seen,state,token_secret IS NOT NULL AS token_stored "
+        records = db.all("SELECT id,name,description,simulated,last_seen,state,max_strength,token_secret IS NOT NULL AS token_stored "
                          "FROM stations WHERE archived=0 ORDER BY name")
         for row in records:
             row["token_stored"] = bool(row["token_stored"])
@@ -374,6 +397,15 @@ def create_app(data_dir: str | Path | None = None, demo=False, bootstrap_admin=T
     # Feature routers are registered before the built frontend fallback.
     from .routes import register_routes
     register_routes(app, db)
+    from .manage import register_manage
+    from .rides import register_rides
+    from .training import release_station
+    register_accounts(app, db)
+    register_manage(app, db)
+    register_rides(app, db)
+    # Sesje zostawione przez stanowiska usunięte w starszej wersji blokowały kursantów – rozliczamy je przy starcie.
+    for row in db.all("SELECT id FROM stations WHERE archived=1"):
+        release_station(db, row["id"])
 
     dist = ROOT / "frontend" / "dist"
     if dist.exists():

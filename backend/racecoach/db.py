@@ -121,6 +121,14 @@ CREATE TABLE IF NOT EXISTS exercise_references (
  exercise_id TEXT PRIMARY KEY REFERENCES exercises(id), attempt_id TEXT NOT NULL REFERENCES attempts(id),
  lap INTEGER NOT NULL, actor TEXT NOT NULL REFERENCES users(id), updated REAL NOT NULL
 );
+CREATE TABLE IF NOT EXISTS user_settings (
+ user_id TEXT PRIMARY KEY REFERENCES users(id), nickname TEXT NOT NULL DEFAULT '', archived INTEGER NOT NULL DEFAULT 0
+);
+CREATE TABLE IF NOT EXISTS ride_requests (
+ id TEXT PRIMARY KEY, trainee_id TEXT NOT NULL REFERENCES trainees(user_id), station_id TEXT NOT NULL REFERENCES stations(id),
+ payload TEXT NOT NULL, status TEXT NOT NULL, reason TEXT NOT NULL DEFAULT '', run_id TEXT, created REAL NOT NULL,
+ decided REAL, decided_by TEXT
+);
 """
 
 
@@ -184,7 +192,10 @@ class Database:
                 self.connection.execute("ALTER TABLE stations ADD COLUMN token_secret TEXT")
             if "archived" not in station_columns:
                 self.connection.execute("ALTER TABLE stations ADD COLUMN archived INTEGER NOT NULL DEFAULT 0")
-            self.connection.execute("PRAGMA user_version=8")
+            # max_strength: limit mocy bazy ustawiony w panelu (NULL = limit podany przy starcie agenta).
+            if "max_strength" not in station_columns:
+                self.connection.execute("ALTER TABLE stations ADD COLUMN max_strength INTEGER")
+            self.connection.execute("PRAGMA user_version=9")
             self.connection.commit()
 
     @contextmanager

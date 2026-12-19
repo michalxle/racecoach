@@ -6,6 +6,7 @@ import {
   Gauge,
   Plus,
   SlidersHorizontal,
+  Trash2,
   X,
 } from "lucide-react";
 import { api, post, statusNames } from "./api";
@@ -35,6 +36,18 @@ export function Exercises({
   const [showArchived, setShowArchived] = useState(false);
   const archivedCount = data.exercises.filter((e) => e.archived).length;
   const visible = data.exercises.filter((e) => showArchived || !e.archived);
+  async function removeTrack(t: Data["tracks"][number]) {
+    if (!window.confirm(`Usunąć z centrali mapę toru „${t.name}”?`)) return;
+    try {
+      await api(`/tracks/${t.id}`, { method: "DELETE" });
+      await refresh();
+      notify(
+        "Mapa toru usunięta. Pobierze się ponownie, gdy będzie potrzebna.",
+      );
+    } catch (err) {
+      notify((err as Error).message, true);
+    }
+  }
   async function remove(e: Data["exercises"][number]) {
     const history = (e.runs ?? 0) > 0;
     const question = history
@@ -207,6 +220,35 @@ export function Exercises({
             stanowiskach. Do jednorazowej jazdy użyj „Szybki przejazd”.
           </Empty>
         </section>
+      )}
+      {data.tracks.length > 0 && (
+        <details className="more-options track-list">
+          <summary>
+            Mapy torów w centrali
+            <span className="muted">{data.tracks.length}</span>
+          </summary>
+          <div className="account-list">
+            {data.tracks.map((t) => (
+              <div key={t.id}>
+                <span>
+                  <strong>{t.name}</strong>{" "}
+                  <small>
+                    {t.layout || "pełna pętla"} · {(t.length / 1000).toFixed(2)}{" "}
+                    km
+                  </small>
+                </span>
+                <button
+                  className="icon-button"
+                  aria-label={`Usuń tor ${t.name}`}
+                  title="Usuń mapę toru (tylko nieużywaną)"
+                  onClick={() => void removeTrack(t)}
+                >
+                  <Trash2 size={15} />
+                </button>
+              </div>
+            ))}
+          </div>
+        </details>
       )}
     </>
   );

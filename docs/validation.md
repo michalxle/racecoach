@@ -37,6 +37,30 @@ w przeglądarce na danych demo.
 | ABS/TC z panelu i wezwanie do boksu w trakcie jazdy: klawisze w `controls.ini` z przywróceniem, naciśnięcia tylko na prostej i w aktywnym oknie gry, potwierdzenie odczytem z gry, zgłoszenie zmiany przez kursanta, etapy pit stopu, automatyczna zmiana opon w boksie (przeładowanie gry z setupem, przywrócenie ABS/TC, lista mieszanek z `tyres.ini`) i sprawdzenie mieszanki, odcinki jazdy i ostrzeżenia w Analizie, symulacja w demo | `test_live_car.py` (39 testów); **do sprawdzenia na AC**: klawisze F13–F16 i SendInput w pełnym ekranie, znaczenie `physics.abs`/`physics.tc`, flagi `isInPit`/`isInPitLane` przy postoju, wczytanie częściowego setupu przez `[CAR_0] SETUP` i ponowne dołączenie do serwera |
 | Asystent głosowy: przyjazne frazy, polskie liczebniki, okrążenie z boksu bez komentarza, nieaktualne wskazówki pomijane, brak polskiego głosu, polski głos Windows | `test_agent_extras.py::test_voice_*`, `test_polish_numbers_*`, `test_outlap_*`, `test_stale_*`, `test_instructor_message_*`, `test_without_polish_*`, `test_windows_polish_voice_*` |
 
+## Próba na prawdziwej grze (19.12.2026, jeden komputer)
+
+Windows 10, Assetto Corsa 1.16.4 (Steam, bez CSP), centrala i agent na tym samym PC, `wheel-control` `2be5f1a`,
+bez podłączonej bazy i pedałów. Auto prowadził skrypt naciskający klawisze strzałek, nie człowiek. To nie zastępuje
+protokołu odbioru stanowiska poniżej.
+
+| Sprawdzenie | Wynik |
+| --- | --- |
+| Start sesji z panelu | gra gotowa po 13–17 s; tor, auto, warunki i nazwa kierowcy zgodne ze scenariuszem |
+| Tor z długą nazwą wariantu (`ks_vallelunga` / `extended_circuit`) | uruchamia się (wcześniej błąd po 90 s) |
+| Czas okrążenia, Magione, Abarth 500 | gra 1:50.163 i 1:50.168, RaceCoach 1:50.163 i 1:50.168 |
+| Częstotliwość odczytu | 100,0 Hz na okrążeniu; pozycja i czas w pamięci gry zmieniają się co klatkę (tu limit 50 FPS, co 20 ms) |
+| Okno bez ramki i nakładki nad grą | widoczne: czas, delta, wskazówki, instruktor, minimapa |
+| ABS i TC z panelu (F13–F16) | poziom zmieniony w 2–3 s, potwierdzony odczytem z gry |
+| Wezwanie do boksu i wiadomość | widoczne w nakładce z odległością do boksu |
+| Automatyczna obsługa w boksie (paliwo, naprawa) | przeładowanie gry w 11 s, próba trwa dalej |
+| Zmiana mieszanki opon | bez CSP agent nie zna listy mieszanek i przekazuje wybór kursantowi |
+| Sterowanie ułożone w panelu od zera | gra wczytuje utworzony `controls.ini` |
+| Sesja grupowa na `acServer` | serwer uruchomiony przez centralę, gra połączona; sprawdzone z jednym uczestnikiem |
+| Zakończenie z panelu | gra i serwer zamknięte w ok. 2 s, pliki ustawień gry i serwera przywrócone |
+
+Nadal do sprawdzenia: prawdziwa baza, pedały i kierownica, wyłącznik awaryjny na sprzęcie, dwa stanowiska naraz,
+deszcz i lista mieszanek z CSP, 30 minut ciągłej jazdy.
+
 ## Wcześniejsze sprawdzenia (28.10.2026, macOS, Python 3.12, Node 26.12)
 
 - 25 testów backendu, domeny i adapterów — pozytywnie.
@@ -134,8 +158,8 @@ bez sekretów oraz opisz oczekiwane i zaobserwowane działanie.
 - Diagramy i analizy 2D. Brak rendererów KN5/3D ani automatycznej interpretacji wideo/replays.
 - Formalna ważność okrążenia nie jest utożsamiana z ciągłością telemetrii; ocena jest zatwierdzana przez instruktora.
 - Deszcz wymaga CSP z WeatherFX; fizyka deszczu – aktywnego RainFX. Bez niego zmiana jest „niepewna”, nie „potwierdzona”.
-- Profile DD obejmują zakres i procent siły; firmware pedałów i kierownicy ESP32 nie ma tu kanału zapisu.
-- Brak instalatora EXE/MSI, automatycznej dystrybucji modów i pełnego systemu administracji kontami.
+- Z ustawień bazy dostępna jest strona „Force Feedback” z DD Control; silnik, enkoder i kalibracja zostają w DD Control. Firmware pedałów i kierownicy ESP32 nie ma tu kanału zapisu.
+- Brak instalatora EXE/MSI i automatycznej dystrybucji modów. Wszyscy instruktorzy mają te same uprawnienia.
 - Przyjęto pętle zamknięte; automatyczny podział i ocena tras punkt–punkt są dalszym etapem.
 
 ## Odtworzenie sprawdzeń

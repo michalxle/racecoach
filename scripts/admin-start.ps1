@@ -91,7 +91,15 @@ Write-Step "Centrala (panel instruktora)"
 $central = Start-Process -FilePath $Python -ArgumentList @("-m", "racecoach", "--host", "0.0.0.0", "--port", "$Port") -NoNewWindow -PassThru
 try {
     if (-not (Wait-Server $baseUrl 60)) { Stop-WithError "Centrala nie odpowiada po 60 s - sprawdź komunikaty powyżej (np. zajęty port: -Port 8002)." }
-    $panel = Connect-Panel $baseUrl
+    # Dane startowe tylko do wyświetlenia. Hasło można zmienić w panelu, więc logowanie nim nie może być warunkiem startu.
+    $bootstrap = Join-Path $LiveDir "bootstrap.json"
+    $panel = $null
+    if (Test-Path $bootstrap) {
+        $panel = Get-Content $bootstrap -Raw -Encoding UTF8 | ConvertFrom-Json
+        $login = @{ email = $panel.email; password = $panel.password } | ConvertTo-Json
+        try { Invoke-RestMethod -Uri "$baseUrl/api/auth/login" -Method Post -Body $login -ContentType "application/json" | Out-Null }
+        catch { $panel = $null }
+    }
     $addresses = @(Get-NetIPConfiguration -ErrorAction SilentlyContinue | Where-Object { $_.IPv4DefaultGateway -and $_.NetAdapter.Status -eq "Up" } |
         ForEach-Object { @($_.IPv4Address)[0].IPAddress })
     if (-not $NoBrowser) { Start-Process $baseUrl }
@@ -99,8 +107,10 @@ try {
     Write-Host "==================== Centrala RaceCoach działa ====================" -ForegroundColor Green
     Write-Host "  Panel na tym komputerze:  $baseUrl"
     foreach ($ip in $addresses) { Write-Host "  Adres dla stanowisk:      $ip   (wpisz go w START-Stanowisko)" }
-    Write-Host "  Login:  $($panel.Email)"
-    Write-Host "  Hasło:  $($panel.Password)"
+    if ($panel) {
+        Write-Host "  Login:  $($panel.email)"
+        Write-Host "  Hasło:  $($panel.password)   (zmienisz je w panelu: Moje konto)"
+    } else { Write-Host "  Logowanie: konto i hasło ustawione w panelu" }
     Write-Host ""
     Write-Host "  Stanowiska -> Zarejestruj agenta: token dla każdego komputera kursanta."
     Write-Host "  To okno musi pozostać otwarte. Zatrzymanie: Ctrl+C (port w zaporze zamknie się sam)."

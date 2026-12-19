@@ -1,10 +1,13 @@
 import { useCallback, useEffect, useRef, useState } from "react";
+import { MyAccount, OtherAccounts } from "./accounts";
+import { RideRequests, TraineeRide, useRide } from "./rides";
 import {
   Activity,
   CheckCircle2,
   ChevronRight,
   LogOut,
   Radio,
+  UserCog,
   X,
 } from "lucide-react";
 import { ApiError, api, post } from "./api";
@@ -39,7 +42,8 @@ export default function App() {
       weather_bridge?: boolean;
       demo_login?: { email: string; password: string } | null;
     }>({ demo: false });
-  const [page, setPage] = useState<Page>("overview"),
+  const [page, showPage] = useState<Page>("overview"),
+    [account, setAccount] = useState(false),
     [data, setData] = useState<Data>(empty),
     [modal, setModal] = useState<Modal | null>(null);
   const [toast, setToast] = useState<{ text: string; error?: boolean } | null>(
@@ -52,21 +56,43 @@ export default function App() {
     );
   const [pending, setPending] = useState(false),
     [migration, setMigration] = useState<Migration | null>(null);
+  // Niezapisane zmiany (zakładka Sterowanie) nie mogą zniknąć po przypadkowym kliknięciu w menu.
+  const unsaved = useRef(false);
+  const onDirty = useCallback((dirty: boolean) => {
+    unsaved.current = dirty;
+  }, []);
+  const setPage = (next: Page) => {
+    if (
+      unsaved.current &&
+      next !== page &&
+      !window.confirm("Masz niezapisane zmiany sterowania. Porzucić je?")
+    )
+      return;
+    unsaved.current = false;
+    showPage(next);
+  };
+  useEffect(() => {
+    const warn = (e: BeforeUnloadEvent) => {
+      if (unsaved.current) e.preventDefault();
+    };
+    window.addEventListener("beforeunload", warn);
+    return () => window.removeEventListener("beforeunload", warn);
+  }, []);
+  const [ride, reloadRide] = useRide(session?.role === "trainee");
   // Zmiana konta (np. instruktor → kursant): start od przeglądu, bez wyborów poprzedniej osoby (A12).
   useEffect(() => {
-    setPage("overview");
+    unsaved.current = false;
+    showPage("overview");
+    setAccount(false);
     setAttemptId("");
     setModal(null);
     setMigration(null);
   }, [session?.id]);
-  const carNames = useRef<Record<string, string> | null>(null);
+  const carNames = useRef<Record<string, string>>({}),
+    namesAt = useRef(0);
   const refresh = useCallback(async () => {
     if (!session) return;
     try {
-      if (!carNames.current)
-        carNames.current = await api<Content>("/content")
-          .then((c) => Object.fromEntries(c.cars.map((x) => [x.id, x.name])))
-          .catch(() => null);
       const privileged = session.role !== "trainee";
       const [
         trainees,
@@ -87,6 +113,17 @@ export default function App() {
         privileged ? api<Run[]>("/runs") : Promise.resolve([]),
         privileged ? api<Command[]>("/commands") : Promise.resolve([]),
       ]);
+      // Nazwy aut zna centrala dopiero po połączeniu stanowiska, więc brakujące dociągamy później.
+      if (
+        Date.now() - namesAt.current > 20000 &&
+        (!Object.keys(carNames.current).length ||
+          exercises.some((e) => !carNames.current[e.car]))
+      ) {
+        namesAt.current = Date.now();
+        carNames.current = await api<Content>("/content")
+          .then((c) => Object.fromEntries(c.cars.map((x) => [x.id, x.name])))
+          .catch(() => carNames.current);
+      }
       setData({
         trainees,
         plans,
@@ -96,7 +133,7 @@ export default function App() {
         attempts,
         runs,
         commands,
-        carNames: carNames.current ?? {},
+        carNames: carNames.current,
       });
       setConnected(true);
     } catch (error) {
@@ -126,6 +163,10 @@ export default function App() {
     const timer = setTimeout(() => setToast(null), 8000);
     return () => clearTimeout(timer);
   }, [toast]);
+  const notify = useCallback(
+    (text: string, error?: boolean) => setToast({ text, error }),
+    [],
+  );
   function openAnalysis(id: string) {
     setAttemptId(id);
     setPage("analysis");
@@ -165,6 +206,16 @@ export default function App() {
       weather: `/runs/${id}/weather`,
       message: `/stations/${id}/message`,
     };
+    if (kind === "plan-edit" || kind === "item-edit") {
+      await api(kind === "plan-edit" ? `/plans/${id}` : `/plan-items/${id}`, {
+        method: kind === "plan-edit" ? "PATCH" : "PUT",
+        body: JSON.stringify(body),
+      });
+      await refresh();
+      setModal(null);
+      setToast({ text: "Zmiany zostały zapisane." });
+      return;
+    }
     if (kind === "exercise" && id) {
       const edited = await api<{
         id: string;
@@ -289,11 +340,19 @@ export default function App() {
           <div className="user-block">
             <Initials name={session.name} />
             <div>
-              <strong>{session.name}</strong>
+              <strong>{session.nickname || session.name}</strong>
               <small>
                 {privileged ? "Panel instruktora" : "Panel kursanta"}
               </small>
             </div>
+            <button
+              className="icon-button"
+              aria-label="Moje konto"
+              title="Moje konto: nick i hasło"
+              onClick={() => setAccount(true)}
+            >
+              <UserCog size={17} />
+            </button>
             <button
               className="icon-button"
               aria-label="Wyloguj"
@@ -329,6 +388,13 @@ export default function App() {
             </span>
             <button
               className="icon-button mobile-logout"
+              aria-label="Moje konto"
+              onClick={() => setAccount(true)}
+            >
+              <UserCog size={17} />
+            </button>
+            <button
+              className="icon-button mobile-logout"
               aria-label="Wyloguj"
               onClick={async () => {
                 await post("/auth/logout");
@@ -356,6 +422,22 @@ export default function App() {
               nieaktualne; sprawdź połączenie przed zlecaniem operacji.
             </div>
           )}
+          {privileged ? (
+            <RideRequests
+              carNames={data.carNames}
+              refresh={refresh}
+              notify={notify}
+            />
+          ) : (
+            current === "overview" && (
+              <TraineeRide
+                data={data}
+                ride={ride}
+                reload={reloadRide}
+                notify={notify}
+              />
+            )
+          )}
           {current === "overview" && (
             <Overview
               data={data}
@@ -376,12 +458,21 @@ export default function App() {
             />
           )}
           {current === "trainees" && privileged && (
-            <Trainees
-              data={data}
-              onModal={setModal}
-              onPage={setPage}
-              onAnalysis={openAnalysis}
-            />
+            <>
+              <Trainees
+                data={data}
+                onModal={setModal}
+                onPage={setPage}
+                onAnalysis={openAnalysis}
+                refresh={refresh}
+                notify={notify}
+              />
+              <OtherAccounts
+                refresh={refresh}
+                notify={notify}
+                trainees={data.trainees}
+              />
+            </>
           )}
           {current === "plans" && (
             <Plans
@@ -389,7 +480,9 @@ export default function App() {
               privileged={privileged}
               onModal={setModal}
               refresh={refresh}
-              notify={(text) => setToast({ text })}
+              notify={notify}
+              ride={ride}
+              reloadRide={reloadRide}
             />
           )}
           {current === "exercises" && privileged && (
@@ -409,6 +502,7 @@ export default function App() {
               privileged={privileged}
               onAnalysis={openAnalysis}
               onModal={setModal}
+              action={action}
             />
           )}
           {current === "analysis" && (
@@ -437,7 +531,8 @@ export default function App() {
               data={data}
               privileged={privileged}
               selfId={session.id}
-              notify={(text, error) => setToast({ text, error })}
+              notify={notify}
+              onDirty={onDirty}
             />
           )}
           {current === "settings" && privileged && (
@@ -448,6 +543,14 @@ export default function App() {
           RaceCoach <span>System szkolenia techniki jazdy · v0.1</span>
         </footer>
       </div>
+      {account && (
+        <MyAccount
+          user={session}
+          onClose={() => setAccount(false)}
+          onSaved={setSession}
+          notify={notify}
+        />
+      )}
       {toast && (
         <div className={`toast ${toast.error ? "error" : ""}`} role="status">
           {toast.error ? <Activity size={18} /> : <CheckCircle2 size={18} />}

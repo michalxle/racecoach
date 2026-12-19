@@ -177,6 +177,9 @@ class DirectInput:
             self.di = None
 
 
+AXIS_MOVE = 0.15
+
+
 def capture(kind, timeout=10.0, poll=0.02, source=None, clock=None, sleep=None):
     """Czeka na naciśnięcie przycisku (kind="button") albo wyraźny ruch osi (kind="axis").
 
@@ -189,7 +192,6 @@ def capture(kind, timeout=10.0, poll=0.02, source=None, clock=None, sleep=None):
     try:
         baseline = {d["instance_guid"]: d["state"] for d in di.snapshot() if d["state"]}
         deadline = clock() + timeout
-        peak = {}
         while clock() < deadline:
             for d in di.snapshot():
                 state, before = d["state"], baseline.get(d["instance_guid"])
@@ -201,11 +203,11 @@ def capture(kind, timeout=10.0, poll=0.02, source=None, clock=None, sleep=None):
                     if pressed:
                         return {"device": device, "button": pressed[0]}
                 else:
-                    for i, (v0, v1) in enumerate(zip(before["axes"], state["axes"])):
-                        if abs(v1 - v0) > 0.4:
-                            key = (d["instance_guid"], i)
-                            peak[key] = v1
-                            return {"device": device, "axis": i, "from": v0, "to": v1}
+                    # Oś, która ruszyła się najbardziej; 15% zakresu to przy kierownicy 900° ok. 135° obrotu.
+                    move, i, v0, v1 = max(((abs(v1 - v0), i, v0, v1) for i, (v0, v1) in
+                                           enumerate(zip(before["axes"], state["axes"]))), default=(0, 0, 0, 0))
+                    if move > AXIS_MOVE:
+                        return {"device": device, "axis": i, "from": v0, "to": v1}
             sleep(poll)
         return None
     finally:

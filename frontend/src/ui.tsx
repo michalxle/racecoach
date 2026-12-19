@@ -45,6 +45,8 @@ export type Modal = {
     | "weather"
     | "message";
   id?: string;
+  /** Edycja istniejącego planu albo pozycji planu zamiast tworzenia nowej. */
+  edit?: string;
 };
 
 /** Niezaczęta pozycja planu, którą instruktor może przenieść na nowszą wersję scenariusza. */

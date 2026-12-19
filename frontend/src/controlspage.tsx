@@ -317,11 +317,13 @@ export function ControlsPage({
   privileged,
   selfId,
   notify,
+  onDirty,
 }: {
   data: Data;
   privileged: boolean;
   selfId: string;
   notify: (text: string, error?: boolean) => void;
+  onDirty: (dirty: boolean) => void;
 }) {
   const [stations, setStations] = useState<StationItem[]>([]);
   const [stationId, setStationId] = useState("");
@@ -335,15 +337,26 @@ export function ControlsPage({
   const [busy, setBusy] = useState("");
   const [live, setLive] = useState<LiveDevice[] | null>(null);
 
+  useEffect(() => onDirty(dirty), [dirty, onDirty]);
   useEffect(() => {
-    api<StationItem[]>("/controls/stations")
-      .then((rows) => {
-        const real = rows.filter((r) => !r.simulated);
-        setStations(real);
-        setStationId((current) => current || real[0]?.id || "");
-      })
-      .catch(() => setStations([]));
+    // Stanowisko może zostać włączone już po otwarciu strony, więc stan odświeżamy na bieżąco.
+    const load = () =>
+      api<StationItem[]>("/controls/stations")
+        .then((rows) => {
+          const real = rows.filter((r) => !r.simulated);
+          setStations(real);
+          setStationId((current) => current || real[0]?.id || "");
+        })
+        .catch(() => {});
+    void load();
+    const timer = setInterval(load, 3000);
+    return () => clearInterval(timer);
   }, []);
+  // Zmiana stanowiska lub kursanta wczytuje inny profil – najpierw pytamy o niezapisane zmiany.
+  const leave = (change: () => void) => {
+    if (!dirty || window.confirm("Masz niezapisane zmiany. Porzucić je?"))
+      change();
+  };
   useEffect(() => {
     if (!stationId) return setBase(null);
     api<{ profile: Profile | null }>(
@@ -409,7 +422,7 @@ export function ControlsPage({
       return notify("Wybierz stanowisko, przy którym siedzisz", true);
     setBusy(
       kind === "axis"
-        ? "Porusz osią (do końca)…"
+        ? "Porusz osią: kierownicą co najmniej pół obrotu, pedałem do końca…"
         : "Naciśnij przycisk na kierownicy lub pedałach…",
     );
     try {
@@ -525,9 +538,10 @@ export function ControlsPage({
               Edytujesz
               <select
                 value={mode}
-                onChange={(e) =>
-                  setMode(e.target.value as "station" | "trainee")
-                }
+                onChange={(e) => {
+                  const next = e.target.value as "station" | "trainee";
+                  leave(() => setMode(next));
+                }}
               >
                 <option value="station">
                   Profil stanowiska (sprzęt, wspólny)
@@ -543,7 +557,10 @@ export function ControlsPage({
               Kursant
               <select
                 value={traineeId}
-                onChange={(e) => setTraineeId(e.target.value)}
+                onChange={(e) => {
+                  const next = e.target.value;
+                  leave(() => setTraineeId(next));
+                }}
               >
                 <option value="">Wybierz kursanta</option>
                 {data.trainees.map((t) => (
@@ -558,7 +575,10 @@ export function ControlsPage({
             Stanowisko {mode === "trainee" ? "(do mapowania i podglądu)" : ""}
             <select
               value={stationId}
-              onChange={(e) => setStationId(e.target.value)}
+              onChange={(e) => {
+                const next = e.target.value;
+                leave(() => setStationId(next));
+              }}
             >
               {stations.map((s) => (
                 <option key={s.id} value={s.id}>

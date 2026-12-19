@@ -13,11 +13,14 @@ class Login(Model):
     password: str = Field(max_length=200)
 
 
-class TraineeCreate(Model):
+# Nick trafia do race.ini i nakładek: bez znaków sterujących i znaków składni plików INI.
+Nickname = Annotated[str, Field(max_length=30, pattern=r"^[^\x00-\x1f\[\]=;]*$")]
+
+
+class AccountUpdate(Model):
     name: str = Field(min_length=2, max_length=100)
     email: str = Field(min_length=3, max_length=200)
-    password: str = Field(min_length=10, max_length=200)
-    notes: str = Field(default="", max_length=4000)
+    nickname: Nickname = ""
 
     @field_validator("email")
     @classmethod
@@ -28,8 +31,37 @@ class TraineeCreate(Model):
         return value
 
 
+class InstructorCreate(AccountUpdate):
+    password: str = Field(min_length=10, max_length=200)
+
+
+class TraineeCreate(InstructorCreate):
+    notes: str = Field(default="", max_length=4000)
+
+
+class TraineeUpdate(AccountUpdate):
+    notes: str | None = Field(default=None, max_length=4000)
+
+
+class OwnAccount(Model):
+    nickname: Nickname = ""
+    name: str | None = Field(default=None, min_length=2, max_length=100)
+
+
+class PasswordReset(Model):
+    password: str = Field(min_length=10, max_length=200)
+
+
+class PasswordChange(PasswordReset):
+    current: str = Field(max_length=200)
+
+
 class PlanCreate(Model):
     trainee_id: str
+    title: str = Field(min_length=2, max_length=150)
+
+
+class PlanUpdate(Model):
     title: str = Field(min_length=2, max_length=150)
 
 
@@ -135,6 +167,8 @@ class StationCreate(Model):
 class StationUpdate(Model):
     name: str = Field(min_length=2, max_length=100)
     description: str = Field(default="", max_length=300)
+    # Limit mocy bazy DD (%); null = limit podany przy starcie stanowiska. Brak pola = bez zmian.
+    max_strength: int | None = Field(default=None, ge=0, le=100)
 
 
 class Participant(Model):
@@ -405,3 +439,22 @@ class Incident(Model):
 
 class IncidentBatch(Model):
     incidents: list[Incident] = Field(min_length=1, max_length=200)
+
+
+class RideStart(Model):
+    plan_item_id: str
+    station_id: str
+
+
+class RideRequestIn(Model):
+    """Szybki przejazd zgłaszany przez kursanta (uruchamia go zgoda instruktora)."""
+    station_id: str
+    track_id: str
+    car: str = Field(min_length=1, max_length=100, pattern=r"^[A-Za-z0-9_.-]+$")
+    conditions: Conditions = Field(default_factory=Conditions)
+    duration: int = Field(default=20, ge=1, le=180)
+    car_settings: CarSettings | None = None
+
+
+class RideDecision(Model):
+    reason: str = Field(default="", max_length=500)

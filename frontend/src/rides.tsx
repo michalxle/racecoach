@@ -1,0 +1,450 @@
+/** Jazda uruchamiana przez kursanta (z planu albo za zgodą instruktora) i zgłoszenia u instruktora. */
+import { useCallback, useEffect, useRef, useState } from "react";
+import { Check, Flag, Gauge, Hourglass, Square, X } from "lucide-react";
+import { api, date, post, statusNames } from "./api";
+import { carSettingsSummary, ExerciseForm } from "./content";
+import type { CarSettings, Conditions, Data, PlanItem } from "./types";
+import { Badge, Button, Dialog, weatherName } from "./ui";
+
+type Notify = (text: string, error?: boolean) => void;
+
+export type RideRequest = {
+  id: string;
+  trainee_name: string;
+  station_name: string;
+  status: string;
+  reason: string;
+  created: number;
+  car: string;
+  track_name: string;
+  layout: string;
+  duration: number;
+  conditions: Conditions;
+  car_settings?: CarSettings | null;
+};
+type RideStation = {
+  id: string;
+  name: string;
+  description: string;
+  blocked: string;
+};
+export type Ride = {
+  stations: RideStation[];
+  active: null | {
+    id: string;
+    status: string;
+    mode: string;
+    station_name: string;
+    title: string;
+  };
+  requests: RideRequest[];
+};
+
+const requestNames: Record<string, string> = {
+  pending: "Czeka na instruktora",
+  approved: "Zatwierdzone",
+  rejected: "Odrzucone",
+  cancelled: "Wycofane",
+  expired: "Wygasło",
+};
+
+function usePoll<T>(path: string, enabled: boolean, ms = 2000) {
+  const [value, setValue] = useState<T | null>(null);
+  const load = useCallback(
+    () =>
+      enabled
+        ? api<T>(path)
+            .then(setValue)
+            .catch(() => {})
+        : Promise.resolve(),
+    [path, enabled],
+  );
+  useEffect(() => {
+    void load();
+    const timer = setInterval(load, ms);
+    return () => clearInterval(timer);
+  }, [load, ms]);
+  return [value, load] as const;
+}
+
+export const useRide = (enabled: boolean) => usePoll<Ride>("/ride", enabled);
+
+function StationPick({
+  ride,
+  value,
+  onChange,
+}: {
+  ride: Ride;
+  value: string;
+  onChange: (id: string) => void;
+}) {
+  return (
+    <label>
+      Stanowisko, przy którym siedzisz
+      <select required value={value} onChange={(e) => onChange(e.target.value)}>
+        <option value="">Wybierz wolne stanowisko</option>
+        {ride.stations.map((s) => (
+          <option key={s.id} value={s.id} disabled={!!s.blocked}>
+            {s.name}
+            {s.description ? ` · ${s.description}` : ""}
+            {s.blocked ? ` · ${s.blocked}` : ""}
+          </option>
+        ))}
+      </select>
+    </label>
+  );
+}
+
+const onlyFree = (ride: Ride) => {
+  const free = ride.stations.filter((s) => !s.blocked);
+  return free.length === 1 ? free[0].id : "";
+};
+
+/** „Rozpocznij jazdę” przy pozycji planu kursanta. */
+export function StartPlanItem({
+  item,
+  ride,
+  reload,
+  notify,
+}: {
+  item: PlanItem;
+  ride: Ride | null;
+  reload: () => Promise<void>;
+  notify: Notify;
+}) {
+  const [open, setOpen] = useState(false),
+    [station, setStation] = useState(""),
+    [busy, setBusy] = useState(false),
+    [error, setError] = useState("");
+  if (!ride || ["passed", "skipped", "running"].includes(item.status))
+    return null;
+  if (item.mode === "multiplayer")
+    return <span className="muted">Sesję grupową uruchamia instruktor</span>;
+  return (
+    <>
+      <button
+        className="button small"
+        disabled={!!ride.active}
+        title={ride.active ? "Najpierw zakończ trwającą jazdę" : undefined}
+        onClick={() => {
+          setError("");
+          setStation(onlyFree(ride));
+          setOpen(true);
+        }}
+      >
+        <Flag size={14} /> Rozpocznij jazdę
+      </button>
+      {open && (
+        <Dialog
+          title="Rozpocznij jazdę"
+          subtitle={item.title}
+          onClose={() => setOpen(false)}
+        >
+          <form
+            onSubmit={async (e) => {
+              e.preventDefault();
+              setBusy(true);
+              setError("");
+              try {
+                await post("/ride/plan", {
+                  plan_item_id: item.id,
+                  station_id: station,
+                });
+                await reload();
+                setOpen(false);
+                notify("Gra uruchomi się sama na wybranym stanowisku.");
+              } catch (err) {
+                setError((err as Error).message);
+              } finally {
+                setBusy(false);
+              }
+            }}
+          >
+            <StationPick ride={ride} value={station} onChange={setStation} />
+            <p className="muted">
+              Auto, tor i warunki pochodzą ze scenariusza instruktora.
+              Sterowanie i siłę zwrotną weźmiemy z Twoich ustawień.
+            </p>
+            {error && (
+              <div className="notice error" role="alert">
+                {error}
+              </div>
+            )}
+            <div className="dialog-actions">
+              <button
+                type="button"
+                className="button secondary"
+                onClick={() => setOpen(false)}
+              >
+                Anuluj
+              </button>
+              <button className="button" disabled={busy || !station}>
+                {busy ? "Uruchamianie…" : "Uruchom grę"}
+              </button>
+            </div>
+          </form>
+        </Dialog>
+      )}
+    </>
+  );
+}
+
+/** Pulpit kursanta: trwająca jazda, zgłoszenie szybkiego przejazdu i decyzje instruktora. */
+export function TraineeRide({
+  data,
+  ride,
+  reload,
+  notify,
+}: {
+  data: Data;
+  ride: Ride | null;
+  reload: () => Promise<void>;
+  notify: Notify;
+}) {
+  const [open, setOpen] = useState(false),
+    [station, setStation] = useState("");
+  if (!ride) return null;
+  const pending = ride.requests.some((r) => r.status === "pending");
+  const run = (action: () => Promise<unknown>, done: string) =>
+    action()
+      .then(reload)
+      .then(() => notify(done))
+      .catch((e: Error) => notify(e.message, true));
+  return (
+    <section className="panel ride-panel">
+      <div className="panel-heading">
+        <div>
+          <span className="eyebrow">TWOJA JAZDA</span>
+          <h2>
+            {ride.active
+              ? ride.active.title
+              : "Siądź przy stanowisku i zacznij"}
+          </h2>
+        </div>
+        {!ride.active && (
+          <Button
+            disabled={pending}
+            onClick={() => {
+              setStation(onlyFree(ride));
+              setOpen(true);
+            }}
+          >
+            <Gauge size={16} />
+            Poproś o szybki przejazd
+          </Button>
+        )}
+      </div>
+      <div className="ride-body">
+        {ride.active ? (
+          <div className="ride-row">
+            <Badge status={ride.active.status} />
+            <span>{ride.active.station_name}</span>
+            {ride.active.mode === "individual" ? (
+              <button
+                className="button secondary small"
+                disabled={ride.active.status === "stopping"}
+                onClick={() =>
+                  void run(
+                    () => post("/ride/stop"),
+                    "Kończymy jazdę i zapisujemy dane.",
+                  )
+                }
+              >
+                <Square size={13} /> Zakończ jazdę
+              </button>
+            ) : (
+              <span className="muted">Sesję grupową kończy instruktor</span>
+            )}
+          </div>
+        ) : (
+          <p className="muted">
+            Sesje z planu uruchomisz w zakładce Plany szkolenia. Szybki przejazd
+            z własnym autem i torem rusza po zgodzie instruktora.
+          </p>
+        )}
+        {ride.requests.slice(0, 3).map((r) => (
+          <div className="ride-row" key={r.id}>
+            <Badge
+              status={
+                r.status === "rejected"
+                  ? "failed"
+                  : r.status === "approved"
+                    ? "succeeded"
+                    : r.status === "pending"
+                      ? "queued"
+                      : "skipped"
+              }
+              label={requestNames[r.status] ?? statusNames[r.status]}
+            />
+            <span>
+              {r.track_name} · {data.carNames[r.car] ?? r.car} ·{" "}
+              {r.station_name}
+              <small>
+                {date(r.created)}
+                {r.reason ? ` · ${r.reason}` : ""}
+              </small>
+            </span>
+            {r.status === "pending" && (
+              <button
+                className="text-button"
+                onClick={() =>
+                  void run(
+                    () =>
+                      api(`/ride/requests/${r.id}`, {
+                        method: "DELETE",
+                      }),
+                    "Zgłoszenie wycofane.",
+                  )
+                }
+              >
+                Wycofaj
+              </button>
+            )}
+          </div>
+        ))}
+      </div>
+      {open && (
+        <Dialog
+          title="Szybki przejazd"
+          subtitle="Instruktor zobaczy zgłoszenie i je zatwierdzi albo odrzuci."
+          onClose={() => setOpen(false)}
+        >
+          <ExerciseForm
+            data={data}
+            quick
+            onClose={() => setOpen(false)}
+            submitLabel="Wyślij do instruktora"
+            extra={
+              <StationPick ride={ride} value={station} onChange={setStation} />
+            }
+            onSubmit={async (body) => {
+              await post("/ride/requests", {
+                station_id: station,
+                track_id: body.track_id,
+                car: body.car,
+                duration: body.duration,
+                conditions: body.conditions,
+                car_settings: body.car_settings,
+              });
+              await reload();
+              setOpen(false);
+              notify("Zgłoszenie wysłane do instruktora.");
+            }}
+          />
+        </Dialog>
+      )}
+    </section>
+  );
+}
+
+/** Krótki sygnał dźwiękowy nowego zgłoszenia (przeglądarka może go zablokować przed pierwszym kliknięciem). */
+function chime() {
+  try {
+    const context = new AudioContext();
+    const tone = context.createOscillator(),
+      volume = context.createGain();
+    tone.frequency.value = 880;
+    volume.gain.setValueAtTime(0.08, context.currentTime);
+    volume.gain.exponentialRampToValueAtTime(0.001, context.currentTime + 0.5);
+    tone.connect(volume).connect(context.destination);
+    tone.start();
+    tone.stop(context.currentTime + 0.5);
+    tone.onended = () => void context.close();
+  } catch {
+    /* bez dźwięku zostaje baner */
+  }
+}
+
+/** Zgłoszenia kursantów – baner na każdej stronie panelu instruktora. */
+export function RideRequests({
+  carNames,
+  refresh,
+  notify,
+}: {
+  carNames: Record<string, string>;
+  refresh: () => Promise<void>;
+  notify: Notify;
+}) {
+  const [rows, load] = usePoll<RideRequest[]>("/ride/requests", true);
+  const [busy, setBusy] = useState("");
+  const seen = useRef(new Set<string>());
+  const count = rows?.length ?? 0;
+  useEffect(() => {
+    if (!rows) return;
+    if (rows.some((r) => !seen.current.has(r.id))) chime();
+    seen.current = new Set(rows.map((r) => r.id));
+  }, [rows]);
+  useEffect(() => {
+    const title = document.title.replace(/^\(\d+\) /, "");
+    document.title = count ? `(${count}) ${title}` : title;
+    return () => {
+      document.title = title;
+    };
+  }, [count]);
+  async function decide(r: RideRequest, approve: boolean) {
+    let reason: string | null = "";
+    if (!approve) {
+      reason = window.prompt(
+        `Odrzucić zgłoszenie (${r.trainee_name})? Powód dla kursanta (opcjonalnie):`,
+      );
+      if (reason === null) return;
+    }
+    setBusy(r.id);
+    try {
+      await post(
+        `/ride/requests/${r.id}/${approve ? "approve" : "reject"}`,
+        approve ? {} : { reason },
+      );
+      notify(
+        approve
+          ? `Zatwierdzono – gra uruchomi się na: ${r.station_name}.`
+          : "Zgłoszenie odrzucone.",
+      );
+    } catch (e) {
+      notify((e as Error).message, true);
+    } finally {
+      setBusy("");
+      await Promise.all([load(), refresh()]);
+    }
+  }
+  if (!rows?.length) return null;
+  return (
+    <section className="panel ride-requests" aria-live="polite">
+      {rows.map((r) => (
+        <div className="ride-row" key={r.id}>
+          <Hourglass size={18} />
+          <span>
+            <strong>{r.trainee_name}</strong> prosi o szybki przejazd na
+            stanowisku <strong>{r.station_name}</strong>
+            <small>
+              {r.track_name}
+              {r.layout ? ` (${r.layout})` : ""} · {carNames[r.car] ?? r.car} ·{" "}
+              {r.duration} min · {weatherName(r.conditions.weather)}
+              {r.conditions.rain
+                ? ` · deszcz ${Math.round(r.conditions.rain * 100)}%`
+                : ""}{" "}
+              · {r.conditions.time} · powietrze {r.conditions.air_temp}°C, tor{" "}
+              {r.conditions.road_temp}°C · przyczepność{" "}
+              {Math.round(r.conditions.grip * 100)}%
+              {r.car_settings ? ` · ${carSettingsSummary(r.car_settings)}` : ""}
+            </small>
+          </span>
+          <button
+            className="button small"
+            disabled={!!busy}
+            onClick={() => void decide(r, true)}
+          >
+            <Check size={14} /> Zatwierdź
+          </button>
+          <button
+            className="button secondary small"
+            disabled={!!busy}
+            onClick={() => void decide(r, false)}
+          >
+            <X size={14} /> Odrzuć
+          </button>
+        </div>
+      ))}
+    </section>
+  );
+}

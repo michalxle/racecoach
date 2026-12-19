@@ -16,6 +16,11 @@ def text(array):
     return bytes(array).decode("utf-16-le").split("\0", 1)[0]
 
 
+def same_id(actual, expected):
+    """Identyfikator z gry zgodny ze scenariuszem; pola gry mieszczą 33 znaki, dłuższe nazwy są ucięte."""
+    return actual == expected or (len(actual) >= 32 and expected.startswith(actual))
+
+
 class Physics(C.LittleEndianStructure):
     _pack_ = 4
     _fields_ = [("packet_id", I), ("gas", F), ("brake", F), ("fuel", F), ("gear", I), ("rpm", I),
@@ -43,7 +48,7 @@ class Static(C.LittleEndianStructure):
                 ("tyre_radius", V4), ("max_turbo", F), ("air_temp", F), ("road_temp", F), ("penalties", I),
                 ("fuel_rate", F), ("tyre_rate", F), ("damage_rate", F), ("tyre_blankets", I), ("stability", F),
                 ("auto_clutch", I), ("auto_blip", I), ("has_drs", I), ("has_ers", I), ("has_kers", I), ("kers_max", F),
-                ("engine_brakes", I), ("ers_controllers", I), ("spline_length", F), ("layout", C.c_uint16 * 15)]
+                ("engine_brakes", I), ("ers_controllers", I), ("spline_length", F), ("layout", S33)]
 
 
 class NamedMapping:

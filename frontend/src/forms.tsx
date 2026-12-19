@@ -24,17 +24,20 @@ export function FormModal({
     // Formularz pogody zaczyna od ostatniego celu albo warunków startowych sesji, nie od zer (A08).
     weatherNow = data.runs.find((r) => r.id === modal.id)?.weather?.current,
     pct = (value: number | undefined) => String(Math.round((value ?? 0) * 100));
+  const plan = data.plans.find((p) => p.id === modal.edit),
+    item = data.plans.flatMap((p) => p.items).find((i) => i.id === modal.edit);
   const [values, setValues] = useState<Record<string, string>>({
     name: "",
     email: "",
     password: "",
-    title: "",
+    title: item?.title ?? plan?.title ?? "",
     trainee_id:
       modal.kind === "plan"
         ? modal.id || data.trainees[0]?.id || ""
         : data.trainees[0]?.id || "",
-    exercise_id: data.exercises.find((e) => !e.archived)?.id || "",
-    mode: "either",
+    exercise_id:
+      item?.exercise_id || data.exercises.find((e) => !e.archived)?.id || "",
+    mode: item?.mode ?? "either",
     track_id: data.tracks[0]?.id || "",
     car: "abarth500",
     duration: "15",
@@ -51,9 +54,10 @@ export function FormModal({
     profile: "off",
     degrees: String(station?.state.hardware?.degrees ?? 900),
     strength: String(station?.state.hardware?.strength ?? 15),
-    goal: "",
-    criteria: "Ocena instruktora i trzy powtarzalne okrążenia.",
-    scheduled: "",
+    goal: item?.goal ?? "",
+    criteria:
+      item?.criteria ?? "Ocena instruktora i trzy powtarzalne okrążenia.",
+    scheduled: item?.scheduled ?? "",
     note: review?.note || "",
     decision: review?.result?.decision || "none",
     json: "",
@@ -65,8 +69,8 @@ export function FormModal({
   }
   const titles = {
     trainee: "Nowy kursant",
-    plan: "Indywidualny plan szkolenia",
-    item: "Sesja w planie kursanta",
+    plan: plan ? "Zmień nazwę planu" : "Indywidualny plan szkolenia",
+    item: item ? "Edytuj sesję planu" : "Sesja w planie kursanta",
     exercise: modal.id ? "Edytuj scenariusz" : "Nowy scenariusz treningowy",
     run: "Nowa sesja",
     quick: "Nowa sesja",
@@ -91,7 +95,9 @@ export function FormModal({
           notes: "",
         };
       if (modal.kind === "plan")
-        body = { trainee_id: values.trainee_id, title: values.title };
+        body = plan
+          ? { title: values.title }
+          : { trainee_id: values.trainee_id, title: values.title };
       if (modal.kind === "item")
         body = {
           exercise_id: values.exercise_id,
@@ -141,7 +147,11 @@ export function FormModal({
         body = { note: values.note, decision: values.decision };
       if (modal.kind === "message") body = { text: values.text };
       if (modal.kind === "import") body = JSON.parse(values.json);
-      await onSubmit(modal.kind, body, modal.id);
+      await onSubmit(
+        modal.edit ? `${modal.kind}-edit` : modal.kind,
+        body,
+        modal.edit ?? modal.id,
+      );
     } catch (e) {
       setError((e as Error).message);
     } finally {
@@ -233,20 +243,22 @@ export function FormModal({
           )}
           {modal.kind === "plan" && (
             <>
-              <label>
-                Kursant
-                <select
-                  required
-                  value={values.trainee_id}
-                  onChange={(e) => set("trainee_id", e.target.value)}
-                >
-                  {data.trainees.map((t) => (
-                    <option key={t.id} value={t.id}>
-                      {t.name}
-                    </option>
-                  ))}
-                </select>
-              </label>
+              {!plan && (
+                <label>
+                  Kursant
+                  <select
+                    required
+                    value={values.trainee_id}
+                    onChange={(e) => set("trainee_id", e.target.value)}
+                  >
+                    {data.trainees.map((t) => (
+                      <option key={t.id} value={t.id}>
+                        {t.name}
+                      </option>
+                    ))}
+                  </select>
+                </label>
+              )}
               {field("title", "Nazwa planu")}
             </>
           )}
@@ -260,14 +272,21 @@ export function FormModal({
                   onChange={(e) => set("exercise_id", e.target.value)}
                 >
                   {data.exercises
-                    .filter((e) => !e.archived)
+                    .filter((e) => !e.archived || e.id === item?.exercise_id)
                     .map((e) => (
                       <option key={e.id} value={e.id}>
                         {e.title}
+                        {e.archived ? " · archiwum" : ""}
                       </option>
                     ))}
                 </select>
               </label>
+              {item && values.exercise_id !== item.exercise_id && (
+                <div className="notice">
+                  Po zmianie scenariusza pozycja zaczyna się od nowa –
+                  wcześniejsze próby jej nie zaliczają.
+                </div>
+              )}
               {field("title", "Nazwa sesji")}
               <label>
                 Cel sesji

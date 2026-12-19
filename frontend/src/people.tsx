@@ -6,27 +6,37 @@ import {
   ChevronRight,
   Flag,
   Map,
+  Pencil,
   Plus,
   Target,
   Timer,
+  Trash2,
 } from "lucide-react";
+import { AccountManage } from "./accounts";
 import { api, statusNames } from "./api";
 import type { Data, PlanItem } from "./types";
 import { modeName, Badge, Initials, Empty, Button, PageIntro } from "./ui";
 import type { Page, Modal } from "./ui";
+import { StartPlanItem } from "./rides";
+import type { Ride } from "./rides";
 
 export function Trainees({
   data,
   onModal,
-  onPage,
   onAnalysis,
+  refresh,
+  notify,
 }: {
   data: Data;
   onModal: (m: Modal) => void;
   onPage: (p: Page) => void;
   onAnalysis: (id: string) => void;
+  refresh: () => Promise<void>;
+  notify: (text: string, error?: boolean) => void;
 }) {
-  const [search, setSearch] = useState("");
+  const [search, setSearch] = useState(""),
+    [managed, setManaged] = useState("");
+  const account = data.trainees.find((t) => t.id === managed);
   return (
     <>
       <PageIntro
@@ -84,7 +94,10 @@ export function Trainees({
                         <div className="person-cell">
                           <Initials name={t.name} />
                           <div>
-                            <strong>{t.name}</strong>
+                            <strong>
+                              {t.name}
+                              {t.nickname ? ` „${t.nickname}”` : ""}
+                            </strong>
                             <span>{t.email}</span>
                           </div>
                         </div>
@@ -114,6 +127,13 @@ export function Trainees({
                             Dodaj plan
                             <Plus size={13} />
                           </button>
+                          <button
+                            className="text-button"
+                            onClick={() => setManaged(t.id)}
+                          >
+                            Zarządzaj
+                            <Pencil size={13} />
+                          </button>
                           {attempts.length > 0 && (
                             <button
                               className="icon-button"
@@ -137,6 +157,17 @@ export function Trainees({
           </Empty>
         )}
       </section>
+      {account && (
+        <AccountManage
+          key={account.id}
+          account={account}
+          kind="trainees"
+          hasRides={data.attempts.some((a) => a.trainee_id === account.id)}
+          onClose={() => setManaged("")}
+          onChanged={refresh}
+          notify={notify}
+        />
+      )}
     </>
   );
 }
@@ -147,16 +178,33 @@ export function Plans({
   onModal,
   refresh,
   notify,
+  ride,
+  reloadRide,
 }: {
   data: Data;
   privileged: boolean;
   onModal: (m: Modal) => void;
   refresh: () => Promise<void>;
-  notify: (s: string) => void;
+  notify: (text: string, error?: boolean) => void;
+  ride: Ride | null;
+  reloadRide: () => Promise<void>;
 }) {
   const [selected, setSelected] = useState(""),
     [busy, setBusy] = useState(false);
   const plan = data.plans.find((p) => p.id === selected) || data.plans[0];
+  async function remove(path: string, question: string, done: string) {
+    if (!window.confirm(question)) return;
+    setBusy(true);
+    try {
+      await api(path, { method: "DELETE" });
+      await refresh();
+      notify(done);
+    } catch (e) {
+      notify((e as Error).message, true);
+    } finally {
+      setBusy(false);
+    }
+  }
   async function status(item: PlanItem, value: string) {
     // Przy „Powtórzyć” i „Pominięte” instruktor może zostawić kursantowi krótką uwagę (co poprawić).
     let note = "";
@@ -178,7 +226,7 @@ export function Plans({
       });
       await refresh();
     } catch (e) {
-      notify((e as Error).message);
+      notify((e as Error).message, true);
     } finally {
       setBusy(false);
     }
@@ -224,13 +272,38 @@ export function Plans({
                 <h2>{plan.title}</h2>
               </div>
               {privileged && (
-                <Button
-                  secondary
-                  onClick={() => onModal({ kind: "item", id: plan.id })}
-                >
-                  <Plus size={16} />
-                  Dodaj sesję
-                </Button>
+                <div className="row-actions">
+                  <button
+                    className="icon-button"
+                    aria-label="Zmień nazwę planu"
+                    title="Zmień nazwę planu"
+                    onClick={() => onModal({ kind: "plan", edit: plan.id })}
+                  >
+                    <Pencil size={16} />
+                  </button>
+                  <button
+                    className="icon-button"
+                    aria-label="Usuń plan"
+                    title="Usuń plan"
+                    disabled={busy}
+                    onClick={() =>
+                      void remove(
+                        `/plans/${plan.id}`,
+                        `Usunąć plan „${plan.title}” (${plan.trainee_name})? Przejazdy zostaną w historii, ale bez powiązania z planem.`,
+                        "Plan usunięty.",
+                      )
+                    }
+                  >
+                    <Trash2 size={16} />
+                  </button>
+                  <Button
+                    secondary
+                    onClick={() => onModal({ kind: "item", id: plan.id })}
+                  >
+                    <Plus size={16} />
+                    Dodaj sesję
+                  </Button>
+                </div>
               )}
             </div>
             <div className="plan-progress">
@@ -300,6 +373,49 @@ export function Plans({
                           {attempts.length} zapisanych prób · rewizja{" "}
                           {item.revision}
                         </span>
+                        {!privileged && (
+                          <StartPlanItem
+                            item={item}
+                            ride={ride}
+                            reload={async () => {
+                              await Promise.all([reloadRide(), refresh()]);
+                            }}
+                            notify={notify}
+                          />
+                        )}
+                        {privileged && (
+                          <button
+                            className="icon-button"
+                            aria-label={`Edytuj sesję: ${item.title}`}
+                            title="Edytuj sesję"
+                            onClick={() =>
+                              onModal({
+                                kind: "item",
+                                id: plan.id,
+                                edit: item.id,
+                              })
+                            }
+                          >
+                            <Pencil size={15} />
+                          </button>
+                        )}
+                        {privileged && (
+                          <button
+                            className="icon-button"
+                            aria-label={`Usuń sesję: ${item.title}`}
+                            title="Usuń sesję z planu"
+                            disabled={busy}
+                            onClick={() =>
+                              void remove(
+                                `/plan-items/${item.id}`,
+                                `Usunąć sesję „${item.title}” z planu? Wykonane przejazdy zostaną w historii.`,
+                                "Sesja usunięta z planu.",
+                              )
+                            }
+                          >
+                            <Trash2 size={15} />
+                          </button>
+                        )}
                         {privileged && (
                           <select
                             aria-label={`Status: ${item.title}`}

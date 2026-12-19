@@ -12,6 +12,7 @@ import time
 
 from fastapi import Depends, HTTPException, Query
 
+from .accounts import PUBLIC_NAME
 from .app import instructor, require_row, station, user
 from .db import dump
 from .models import LapEvent, MessageIn, OverlayLayout
@@ -63,7 +64,7 @@ def personal_best(db, trainee_id, exercise_id):
 
 def coach_payload(db, attempt, run, exercise):
     """Dane trenera do polecenia start_session: wzorzec, rekord, opis sesji do nakładek."""
-    trainee = db.one("SELECT name FROM users WHERE id=?", (attempt["trainee_id"],))
+    trainee = db.one(f"SELECT {PUBLIC_NAME} AS name FROM users u WHERE u.id=?", (attempt["trainee_id"],))
     item = db.one("SELECT title,goal FROM plan_items WHERE id=?", (attempt["plan_item_id"],)) if attempt["plan_item_id"] else None
     scenario = json.loads(run["scenario"])
     pb = personal_best(db, attempt["trainee_id"], exercise["id"])
@@ -83,7 +84,7 @@ def coach_payload(db, attempt, run, exercise):
 
 
 def classification(db, run_id, race_laps):
-    rows = db.all("SELECT a.id,a.trainee_id,a.status,u.name AS trainee_name,s.name AS station_name FROM attempts a "
+    rows = db.all(f"SELECT a.id,a.trainee_id,a.status,{PUBLIC_NAME} AS trainee_name,s.name AS station_name FROM attempts a "
                   "JOIN users u ON u.id=a.trainee_id JOIN stations s ON s.id=a.station_id WHERE a.run_id=?", (run_id,))
     result = []
     for row in rows:
@@ -113,7 +114,7 @@ COND = ("(CASE WHEN COALESCE(json_extract(r.scenario,'$.conditions.rain'),0)>0 "
 def leaderboard(db, track, layout, car, cond=None):
     where = f"l.valid=1 AND {COMBO[0]}=? AND {COMBO[1]}=? AND {COMBO[2]}=?" + (f" AND {COND}=?" if cond else "")
     args = (track, layout, car) + ((cond,) if cond else ())
-    rows = db.all(f"SELECT a.trainee_id,u.name,MIN(l.time_ms) AS best_ms,COUNT(*) AS laps FROM laps l JOIN attempts a ON a.id=l.attempt_id "
+    rows = db.all(f"SELECT a.trainee_id,{PUBLIC_NAME} AS name,MIN(l.time_ms) AS best_ms,COUNT(*) AS laps FROM laps l JOIN attempts a ON a.id=l.attempt_id "
                   f"JOIN runs r ON r.id=a.run_id JOIN users u ON u.id=a.trainee_id WHERE {where} GROUP BY a.trainee_id ORDER BY best_ms", args)
     leader = rows[0]["best_ms"] if rows else None
     for rank, row in enumerate(rows, 1):

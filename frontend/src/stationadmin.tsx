@@ -19,6 +19,9 @@ export function StationManage({
 }) {
   const [name, setName] = useState(station.name);
   const [description, setDescription] = useState(station.description ?? "");
+  const [limit, setLimit] = useState(
+    station.max_strength == null ? "" : String(station.max_strength),
+  );
   const [token, setToken] = useState<string | null>(null);
   const [visible, setVisible] = useState(false);
   const [note, setNote] = useState("");
@@ -88,9 +91,25 @@ export function StationManage({
         className="station-manage"
         onSubmit={(e) => {
           e.preventDefault();
+          const strength = limit === "" ? null : Number(limit);
+          const now =
+            station.max_strength ?? station.state.hardware?.max_strength ?? 25;
+          // Większa moc bazy to większe ryzyko urazu, więc podniesienie limitu wymaga potwierdzenia.
+          if (
+            strength !== null &&
+            strength > now &&
+            !window.confirm(
+              `Podnieść limit mocy bazy z ${now}% do ${strength}%? Kierownica może szarpnąć dużo mocniej. Limit w programie nie zastępuje wyłącznika awaryjnego.`,
+            )
+          )
+            return;
           void action(
             base,
-            { name: name.trim(), description: description.trim() },
+            {
+              name: name.trim(),
+              description: description.trim(),
+              max_strength: strength,
+            },
             "Zapisano stanowisko.",
             "PATCH",
           );
@@ -115,6 +134,28 @@ export function StationManage({
             onChange={(e) => setDescription(e.target.value)}
           />
         </label>
+        {!demo && (
+          <label>
+            Limit mocy bazy DD (%)
+            <input
+              type="number"
+              min={0}
+              max={100}
+              value={limit}
+              placeholder={`z uruchomienia stanowiska${
+                station.state.hardware?.max_strength != null
+                  ? ` (teraz ${station.state.hardware.max_strength}%)`
+                  : ""
+              }`}
+              onChange={(e) => setLimit(e.target.value)}
+            />
+            <small className="muted">
+              Najwyższa moc, jaką można ustawić z RaceCoach. Poza jazdą agent
+              obniży też moc już ustawioną w bazie. Puste = limit podany przy
+              starcie stanowiska.
+            </small>
+          </label>
+        )}
         <button className="button small" disabled={pending}>
           Zapisz
         </button>

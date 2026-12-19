@@ -17,7 +17,8 @@ class Hardware:
         self.info = None
         self.error = None
         self.revision = 0
-        self.max_strength = max_strength
+        self.max_strength = self.local_limit = max_strength
+        self.panel_limit = None
         self.lock = threading.RLock()
         self.reader = None
         if driver != "off":
@@ -54,6 +55,8 @@ class Hardware:
                 if event.kind == "settings":
                     self.settings = event.data
                     self.revision += 1
+                    if not self.estopped() and (self.error or "").startswith("Zatrzymanie awaryjne"):
+                        self.error = None
                 elif event.kind == "connected":
                     self.info = event.data
                     self.error = None
@@ -62,6 +65,31 @@ class Hardware:
                     self.settings = {}
                 elif event.kind == "error":
                     self.error = str(event.data)
+
+    def estopped(self):
+        """Zatrzymanie awaryjne w firmware bazy (main.estop); starszy firmware go nie zgłasza."""
+        return self.settings.get("main.0.estop") == 1
+
+    def check_estop(self):
+        """Baza zatrzymana grzybkiem nie daje momentu także po jego zwolnieniu, więc jazda nie ma sensu.
+        Kasowanie zostaje w DD Control: osoba przy kierownicy potwierdza, że nikt jej nie trzyma."""
+        self.drain()
+        if self.estopped():
+            raise RuntimeError("Aktywne zatrzymanie awaryjne bazy. Zwolnij grzybek, zamknij agenta i skasuj zatrzymanie "
+                               "w DD Control (Baza i silnik), a potem uruchom stanowisko ponownie")
+
+    def set_panel_limit(self, value, idle=True):
+        """Limit mocy z panelu (None = limit podany przy starcie agenta). Poza jazdą obniża też moc już ustawioną w bazie."""
+        self.panel_limit = value
+        self.max_strength = self.local_limit if value is None else value
+        if value is None or not idle or not self.link or not self.link.connected:
+            return
+        self.drain()
+        key = self.link.spec.strength_key
+        with self.lock:
+            current = self.settings.get(key)
+        if current is not None and self._limit(self.link.spec, key, current) != current:
+            self.link.set_setting(key, self._limit(self.link.spec, key, current))
 
     def snapshot(self):
         self.drain()
@@ -72,7 +100,7 @@ class Hardware:
                 spec = self.link.spec
                 field = spec.fields()[spec.strength_key]
                 raw = self.settings.get(spec.strength_key)
-                data.update({"firmware": spec.name, "degrees": self.settings.get(spec.range_key),
+                data.update({"estop": self.estopped(), "firmware": spec.name, "degrees": self.settings.get(spec.range_key),
                              "strength": round((raw - field.minimum) * 100 / (field.maximum - field.minimum)) if raw is not None else None})
                 live = self.link.latest_state
                 if live:
@@ -200,7 +228,8 @@ class Hardware:
         previous, self.session_previous = self.session_previous, {}
         if previous and self.link and self.link.connected:
             for key, value in previous.items():
-                self.link.set_setting(key, value)
+                # Limit mógł się zmienić w trakcie jazdy – nie przywracamy mocy powyżej niego.
+                self.link.set_setting(key, value if self.panel_limit is None else self._limit(self.link.spec, key, value))
 
     def close(self):
         self.end_session()

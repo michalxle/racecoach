@@ -5,6 +5,7 @@ import time
 
 from fastapi import Depends, HTTPException
 
+from .accounts import PUBLIC_NAME
 from .app import station
 from .db import dump
 from .models import CommandResult, Heartbeat
@@ -43,10 +44,11 @@ def register_routes(app, db):
         record_heartbeat(db, source["id"], body.weather)
         from .extras import record_race_progress
         record_race_progress(app, db, source["id"], body.telemetry)
-        row = db.one("SELECT content,overlay FROM stations WHERE id=?", (source["id"],))
+        row = db.one("SELECT content,overlay,max_strength FROM stations WHERE id=?", (source["id"],))
         # Agent porównuje skrót katalogu i wysyła go ponownie, gdy centrala go nie ma (np. nowa baza).
         return {"server_time": time.time(), "content_hash": json.loads(row["content"] or "{}").get("hash"),
-                "overlay": json.loads(row["overlay"] or "{}"), "rivals": rivals(db, source["id"])}
+                "overlay": json.loads(row["overlay"] or "{}"), "rivals": rivals(db, source["id"]),
+                "max_strength": row["max_strength"]}
 
     @app.get("/api/agent/commands")
     def poll_commands(source=Depends(station)):
@@ -94,7 +96,7 @@ def rivals(db, station_id):
     if not scenario.get("show_rivals", True) or not shared_session(scenario):
         return []
     result = []
-    for other in db.all("SELECT a.station_id,u.name,s.state,s.last_seen FROM attempts a JOIN users u ON u.id=a.trainee_id "
+    for other in db.all(f"SELECT a.station_id,{PUBLIC_NAME} AS name,s.state,s.last_seen FROM attempts a JOIN users u ON u.id=a.trainee_id "
                         "JOIN stations s ON s.id=a.station_id WHERE a.run_id=? AND a.station_id!=? AND a.status='running'",
                         (own["run_id"], station_id)):
         live = json.loads(other["state"]).get("telemetry") or {}

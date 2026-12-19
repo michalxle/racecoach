@@ -9,6 +9,7 @@ import {
   FileText,
   History,
   Target,
+  Trash2,
   X,
 } from "lucide-react";
 import { api, date, lapTime } from "./api";
@@ -19,6 +20,7 @@ import type { Analysis, Attempt, Data, Incident, Lap } from "./types";
 import { DeltaValue, TelemetryChart, TrackMap } from "./visuals";
 import { modeName, Badge, Empty, Button, PageIntro } from "./ui";
 import type { Modal } from "./ui";
+import type { Action } from "./runs";
 
 export function useLapSummaries(attempts: Attempt[]) {
   const [laps, setLaps] = useState<Record<string, Lap[]>>({});
@@ -51,13 +53,23 @@ export function Attempts({
   privileged,
   onAnalysis,
   onModal,
+  action,
 }: {
   data: Data;
   privileged: boolean;
   onAnalysis: (id: string) => void;
   onModal: (m: Modal) => void;
+  action: Action;
 }) {
   const [student, setStudent] = useState("");
+  function remove(a: Attempt) {
+    if (
+      window.confirm(
+        `Trwale usunąć przejazd (${a.trainee_name}, ${date(a.created)})? Znikną też telemetria, okrążenia i wyniki w rankingach. Tego nie da się cofnąć.`,
+      )
+    )
+      void action(`/attempts/${a.id}`, {}, "Przejazd usunięty.", "DELETE");
+  }
   const laps = useLapSummaries(data.attempts);
   return (
     <>
@@ -144,6 +156,19 @@ export function Attempts({
                                 }
                               >
                                 <ClipboardList size={17} />
+                              </button>
+                            )}
+                          {privileged &&
+                            ["completed", "interrupted", "failed"].includes(
+                              a.status,
+                            ) && (
+                              <button
+                                className="icon-button"
+                                aria-label={`Usuń przejazd ${a.trainee_name}`}
+                                title="Usuń przejazd"
+                                onClick={() => remove(a)}
+                              >
+                                <Trash2 size={16} />
                               </button>
                             )}
                         </div>
