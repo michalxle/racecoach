@@ -123,7 +123,11 @@ te same ustawienia, co w Content Managerze.
   i FFBeast. „Odczytaj ustawienia bazy” pobiera je ze stanowiska, „Zastosuj teraz” zmienia bazę od razu (poza
   jazdą), „Zapisz” zapamiętuje na kolejne jazdy; po jeździe wracają wartości sprzed niej. Kursant zmienia
   ustawienia z profilu użytkownika DD Control, instruktor także filtry. Moc nie przekroczy limitu stanowiska
-  (`-MaxStrength`, domyślnie 25%). Ustawienia silnika, enkodera, zasilania i kalibracja zostają w DD Control.
+  (`-MaxStrength`, domyślnie 25%).
+- **Zgoda na ustawienia bazy:** kursant klika „Poproś o odblokowanie” (w panelu albo na ekranie stanowiska), a instruktor widzi
+  prośbę na górze każdej strony, wpisuje, na ile minut, i wybiera „Zezwól” albo „Odmów”. Zgoda należy do osoby i działa na każdym
+  stanowisku; instruktor może ją wcześniej cofnąć („Zablokuj”). Zapisane ustawienia bazy zostają osobie także po tym czasie.
+- Ustawienia silnika, enkodera, zasilania i kalibracja zostają w DD Control.
   Wymaga sterownika `wheel-control`: instaluje go panel, a kopię obok folderu `racecoach` albo w `C:\sim_soft` skrypt wykrywa sam.
 - Zmiany działają od następnego uruchomienia sesji: agent zapisuje sterowanie do `controls.ini` przed grą
   i przywraca oryginał po jeździe. Urządzenia są rozpoznawane po identyfikatorze produktu, więc profil
@@ -191,8 +195,10 @@ niepotrzebne. Układ zapisuje się w centrali i w ciągu sekundy trafia do gry. 
 na ekranie stanowiska (zakładka **Nakładki**).
 
 **Ekran stanowiska:** `http://127.0.0.1:31399/stanowisko` na komputerze stanowiska (agent wypisuje adres
-przy starcie; `--screen` otwiera go od razu). Zakładki: **Moje przejazdy**, **Analiza**, **Nakładki**
-(układ pod siebie) i **Na żywo**. Gdy instruktor w Analizie kliknie **Pokaż na stanowisku**, ekran przechodzi
+przy starcie; `--screen` otwiera go od razu). Nie wymaga logowania. Zakładki: **Moje przejazdy** (analiza, powtórka
+**Na mapie** i **Odtwórz w grze**), **Analiza**, **Sterowanie**, **Nakładki** (układ pod siebie) i **Na żywo**.
+W zakładce Sterowanie ustawisz osie, pedały, przyciski i siłę w grze: „To stanowisko” dla wszystkich albo „Moje ustawienia”,
+które wczytają się na każdym stanowisku. Ustawienia bazy DD odblokowuje instruktor (niżej). Gdy instruktor w Analizie kliknie **Pokaż na stanowisku**, ekran przechodzi
 do wspólnej analizy: obie strony widzą ten sam przejazd, okrążenie, sekcję i kursor i mogą je zmieniać.
 Stanowisko widzi przejazdy, które odbyły się na nim, wzorce ćwiczeń i to, co instruktor pokazuje.
 

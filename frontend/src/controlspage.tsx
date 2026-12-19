@@ -1,6 +1,7 @@
 /** Sterowanie Assetto Corsa: osie, przyciski i siła zwrotna jak w Content Managerze.
  *  Instruktor edytuje profil stanowiska (sprzęt), kursant – swoje ustawienia nakładane na profil stanowiska. */
 import { useEffect, useMemo, useRef, useState } from "react";
+import type { ReactNode } from "react";
 import {
   Activity,
   ArrowLeftRight,
@@ -27,6 +28,7 @@ import { PedalPreview } from "./pedalpreview";
 import type { Data } from "./types";
 import { WheelBase } from "./wheelbase";
 import type { Wheel } from "./wheelbase";
+import { WheelGate } from "./wheelaccess";
 import { Button, Empty, PageIntro } from "./ui";
 
 type Device = { name: string; product_guid: string };
@@ -298,19 +300,27 @@ export function ControlsPage({
   selfId,
   notify,
   onDirty,
+  screen,
 }: {
   data: Data;
   privileged: boolean;
   selfId: string;
   notify: (text: string, error?: boolean) => void;
   onDirty: (dirty: boolean) => void;
+  /** Ekran stanowiska: bez logowania, sterowanie tego stanowiska albo osoby wybranej z listy. */
+  screen?: { people: { id: string; name: string }[]; person: string };
 }) {
+  // Sterowanie w grze na stanowisku jest otwarte; tylko baza DD czeka na zgodę instruktora.
+  const choosing = privileged || !!screen;
+  const people = screen ? screen.people : data.trainees;
   const [stations, setStations] = useState<StationItem[]>([]);
   const [stationId, setStationId] = useState("");
   const [mode, setMode] = useState<"station" | "trainee">(
-    privileged ? "station" : "trainee",
+    choosing ? "station" : "trainee",
   );
-  const [traineeId, setTraineeId] = useState(privileged ? "" : selfId);
+  const [traineeId, setTraineeId] = useState(
+    screen ? screen.person : privileged ? "" : selfId,
+  );
   const [base, setBase] = useState<Profile | null>(null);
   const [own, setOwn] = useState<Profile>({ devices: [], sections: {} });
   const [dirty, setDirty] = useState(false);
@@ -587,16 +597,39 @@ export function ControlsPage({
     );
   }
 
-  const canEdit = mode === "station" ? privileged && !!stationId : !!traineeId;
+  /** Baza DD: instruktor bez ograniczeń, kursant po zgodzie, a na ekranie stanowiska tylko we własnych ustawieniach. */
+  const wheelBase = (settings: ReactNode) => {
+    if (privileged) return settings;
+    if (mode === "trainee" && traineeId)
+      return (
+        <WheelGate key={traineeId} traineeId={traineeId} notify={notify}>
+          {settings}
+        </WheelGate>
+      );
+    return (
+      <section className="panel controls-section">
+        <h2>Baza kierownicy (jak w DD Control)</h2>
+        <p className="muted">
+          Ustawienia bazy zapisują się przy osobie. Wybierz u góry „Moje
+          ustawienia” i siebie z listy, a potem poproś instruktora o
+          odblokowanie.
+        </p>
+      </section>
+    );
+  };
+
+  const canEdit = mode === "station" ? choosing && !!stationId : !!traineeId;
   return (
     <>
       <PageIntro
         eyebrow="STEROWANIE ASSETTO CORSA"
         title="Kierownica, pedały i przyciski."
         description={
-          privileged
-            ? "Przypisz osie i przyciski stanowiska albo popraw ustawienia kursanta. Trafiają do gry przed każdą jazdą, a po niej wraca poprzedni stan."
-            : "Ustaw kierownicę pod siebie. Twoje ustawienia działają na każdym stanowisku i włączają się same przy Twojej jeździe."
+          screen
+            ? "Ustaw kierownicę, pedały i przyciski tego stanowiska albo swoje własne. Trafiają do gry przy następnym uruchomieniu jazdy."
+            : privileged
+              ? "Przypisz osie i przyciski stanowiska albo popraw ustawienia kursanta. Trafiają do gry przed każdą jazdą, a po niej wraca poprzedni stan."
+              : "Ustaw kierownicę pod siebie. Twoje ustawienia działają na każdym stanowisku i włączają się same przy Twojej jeździe."
         }
       >
         <Button disabled={!dirty || !canEdit} onClick={() => void save()}>
@@ -606,7 +639,7 @@ export function ControlsPage({
       </PageIntro>
       <section className="panel controls-head">
         <div className="form-grid">
-          {privileged && (
+          {choosing && (
             <label>
               Edytujesz
               <select
@@ -617,17 +650,21 @@ export function ControlsPage({
                 }}
               >
                 <option value="station">
-                  Profil stanowiska (sprzęt, wspólny)
+                  {screen
+                    ? "To stanowisko (dla wszystkich)"
+                    : "Profil stanowiska (sprzęt, wspólny)"}
                 </option>
                 <option value="trainee">
-                  Ustawienia kursanta (nakładane przy jego jeździe)
+                  {screen
+                    ? "Moje ustawienia (na każdym stanowisku)"
+                    : "Ustawienia kursanta (nakładane przy jego jeździe)"}
                 </option>
               </select>
             </label>
           )}
-          {privileged && mode === "trainee" && (
+          {choosing && mode === "trainee" && (
             <label>
-              Kursant
+              {screen ? "Kto siedzi przy stanowisku" : "Kursant"}
               <select
                 value={traineeId}
                 onChange={(e) => {
@@ -635,8 +672,10 @@ export function ControlsPage({
                   leave(() => setTraineeId(next));
                 }}
               >
-                <option value="">Wybierz kursanta</option>
-                {data.trainees.map((t) => (
+                <option value="">
+                  {screen ? "Wybierz siebie z listy" : "Wybierz kursanta"}
+                </option>
+                {people.map((t) => (
                   <option key={t.id} value={t.id}>
                     {t.name}
                   </option>
@@ -644,26 +683,28 @@ export function ControlsPage({
               </select>
             </label>
           )}
-          <label>
-            Stanowisko {mode === "trainee" ? "(do mapowania i podglądu)" : ""}
-            <select
-              value={stationId}
-              onChange={(e) => {
-                const next = e.target.value;
-                leave(() => setStationId(next));
-              }}
-            >
-              {stations.map((s) => (
-                <option key={s.id} value={s.id}>
-                  {s.name}
-                  {s.online ? "" : " · offline"}
-                </option>
-              ))}
-            </select>
-          </label>
+          {!screen && (
+            <label>
+              Stanowisko {mode === "trainee" ? "(do mapowania i podglądu)" : ""}
+              <select
+                value={stationId}
+                onChange={(e) => {
+                  const next = e.target.value;
+                  leave(() => setStationId(next));
+                }}
+              >
+                {stations.map((s) => (
+                  <option key={s.id} value={s.id}>
+                    {s.name}
+                    {s.online ? "" : " · offline"}
+                  </option>
+                ))}
+              </select>
+            </label>
+          )}
         </div>
         <div className="controls-actions">
-          {privileged && mode === "station" && (
+          {choosing && mode === "station" && (
             <Button
               secondary
               disabled={!stationId || !!busy}
@@ -684,9 +725,11 @@ export function ControlsPage({
         </div>
         {mode === "trainee" && (
           <p className="muted">
-            {privileged
-              ? "Pola zaznaczone kolorem to własne ustawienia kursanta; pozostałe pochodzą ze stanowiska."
-              : "Pola zaznaczone kolorem to Twoje ustawienia; pozostałe pochodzą ze stanowiska. Żeby przypisać przycisk albo pedał, usiądź przy wybranym stanowisku, kliknij „Ustaw” i poruszaj nim."}
+            {screen
+              ? "Pola zaznaczone kolorem to Twoje ustawienia; pozostałe pochodzą ze stanowiska. Zapisane wczytają się same na każdym stanowisku, na którym pojedziesz."
+              : privileged
+                ? "Pola zaznaczone kolorem to własne ustawienia kursanta; pozostałe pochodzą ze stanowiska."
+                : "Pola zaznaczone kolorem to Twoje ustawienia; pozostałe pochodzą ze stanowiska. Żeby przypisać przycisk albo pedał, usiądź przy wybranym stanowisku, kliknij „Ustaw” i poruszaj nim."}
           </p>
         )}
         {repeated.length > 0 && (
@@ -846,20 +889,23 @@ export function ControlsPage({
             })}
           </section>
 
-          <WheelBase
-            stationId={stationId}
-            online={!!stations.find((s) => s.id === stationId)?.online}
-            base={base?.wheel}
-            own={own.wheel}
-            mode={mode}
-            canEdit={canEdit}
-            run={runCommand}
-            notify={notify}
-            onChange={(wheel) => {
-              setOwn((p) => ({ ...p, wheel }));
-              setDirty(true);
-            }}
-          />
+          {wheelBase(
+            <WheelBase
+              stationId={stationId}
+              traineeId={privileged ? undefined : traineeId}
+              online={!!stations.find((s) => s.id === stationId)?.online}
+              base={base?.wheel}
+              own={own.wheel}
+              mode={mode}
+              canEdit={canEdit}
+              run={runCommand}
+              notify={notify}
+              onChange={(wheel) => {
+                setOwn((p) => ({ ...p, wheel }));
+                setDirty(true);
+              }}
+            />,
+          )}
 
           <section className="panel controls-section">
             <h2>Siła zwrotna w grze (FFB)</h2>

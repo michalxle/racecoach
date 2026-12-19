@@ -101,6 +101,8 @@ def register_routes(app, db):
     register_replays(app, db)
     from .controls import register_controls
     register_controls(app, db)
+    from .wheel_access import register_wheel_access
+    register_wheel_access(app, db)
 
 
 def shared_session(scenario):

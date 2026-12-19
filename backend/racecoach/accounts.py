@@ -120,13 +120,15 @@ def register_accounts(app, db):
             c.execute("DELETE FROM auth_sessions WHERE user_id=?", (trainee_id,))
             c.execute("DELETE FROM station_queue WHERE trainee_id=?", (trainee_id,))
             if history:
+                c.execute("DELETE FROM wheel_access WHERE trainee_id=?", (trainee_id,))
                 c.execute("UPDATE ride_requests SET status='cancelled',decided=? WHERE trainee_id=? AND status='pending'",
                           (time.time(), trainee_id))
                 set_settings(c, trainee_id, archived=1)
             else:
                 c.execute("DELETE FROM ride_requests WHERE trainee_id=?", (trainee_id,))
                 c.execute("DELETE FROM plan_items WHERE plan_id IN (SELECT id FROM plans WHERE trainee_id=?)", (trainee_id,))
-                for table, column in (("plans", "trainee_id"), ("trainee_controls", "trainee_id"), ("user_settings", "user_id"),
+                for table, column in (("plans", "trainee_id"), ("trainee_controls", "trainee_id"), ("wheel_access", "trainee_id"),
+                                      ("user_settings", "user_id"),
                                       ("trainees", "user_id"), ("users", "id")):
                     c.execute(f"DELETE FROM {table} WHERE {column}=?", (trainee_id,))
             db.audit(actor["id"], "trainee.archive" if history else "trainee.delete", trainee_id, {"name": row["name"]}, c)

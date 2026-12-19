@@ -38,7 +38,12 @@ class WheelSettings(Model):
     values: dict[str, int] = Field(default_factory=dict, max_length=80)
 
 
-class WheelApply(Model):
+class WheelRead(Model):
+    # Na ekranie stanowiska nikt się nie loguje, więc zapytanie wskazuje osobę, której dotyczy zgoda instruktora.
+    trainee_id: str | None = Field(default=None, max_length=64)
+
+
+class WheelApply(WheelRead):
     values: dict[str, int] = Field(min_length=1, max_length=80)
 
 
@@ -215,6 +220,15 @@ def store_import(c, station_id, result):
 
 def register_controls(app, db):
     from .training import enqueue
+    from .wheel_access import require_access
+
+    def wheel_locked(before, after, current, trainee_id=None):
+        """Zapis ustawień bazy: instruktor zawsze, kursant za zgodą, a profil stanowiska z ekranu stanowiska nigdy."""
+        if ((before or {}).get("wheel") or None) == (after.get("wheel") or None) or current["role"] in ("instructor", "service"):
+            return
+        if trainee_id is None:
+            raise HTTPException(403, "Ustawienia bazy całego stanowiska zmienia instruktor. Swoje zapiszesz po wybraniu osoby")
+        require_access(db, trainee_id)
 
     def can_trainee(current, trainee_id):
         if current["role"] != "instructor" and current["id"] != trainee_id:
@@ -244,11 +258,12 @@ def register_controls(app, db):
 
     @app.put("/api/stations/{station_id}/controls")
     def put_station_controls(station_id: str, body: ControlsProfile, current=Depends(user)):
-        if current["role"] != "instructor":
+        if current["role"] not in ("instructor", "station"):
             raise HTTPException(403, "Sterowanie stanowiska zmienia instruktor – kursant zapisuje swoje ustawienia")
         require_row(db, "stations", station_id)
         profile = clean(body)
         reject_duplicates(profile["sections"])
+        wheel_locked(station_profile(db, station_id), profile, current)
         with db.transaction() as c:
             c.execute("INSERT OR REPLACE INTO station_controls VALUES (?,?,?,?)", (station_id, dump(profile), "panel", time.time()))
             db.audit(current["id"], "controls.station", station_id, conn=c)
@@ -266,6 +281,7 @@ def register_controls(app, db):
             raise HTTPException(404, "Nie znaleziono kursanta")
         overrides = clean(body)
         reject_duplicates(overrides["sections"])
+        wheel_locked(trainee_overrides(db, trainee_id), overrides, current, trainee_id)
         with db.transaction() as c:
             c.execute("INSERT OR REPLACE INTO trainee_controls VALUES (?,?,?)", (trainee_id, dump(overrides), time.time()))
             db.audit(current["id"], "controls.trainee", trainee_id, conn=c)
@@ -284,7 +300,7 @@ def register_controls(app, db):
 
     @app.post("/api/stations/{station_id}/controls/import", status_code=202)
     def import_controls(station_id: str, current=Depends(user)):
-        if current["role"] != "instructor":
+        if current["role"] not in ("instructor", "station"):
             raise HTTPException(403, "Import sterowania stanowiska wykonuje instruktor")
         return command(station_id, "controls_import", {}, current)
 
@@ -300,11 +316,15 @@ def register_controls(app, db):
         return command(station_id, "controls_capture", {"kind": body.kind, "timeout": 10}, current, ttl=40)
 
     @app.post("/api/stations/{station_id}/controls/wheel", status_code=202)
-    def wheel(station_id: str, current=Depends(user)):
+    def wheel(station_id: str, body: WheelRead | None = None, current=Depends(user)):
+        if current["role"] == "trainee":
+            require_access(db, current["id"])
         return command(station_id, "controls_wheel", {"role": current["role"]}, current)
 
     @app.post("/api/stations/{station_id}/controls/wheel/apply", status_code=202)
     def wheel_apply(station_id: str, body: WheelApply, current=Depends(user)):
+        if current["role"] == "trainee":
+            require_access(db, current["id"])
         if db.one("SELECT id FROM attempts WHERE station_id=? AND status IN ('preparing','ready','running','stopping')", (station_id,)):
             raise HTTPException(409, "Na stanowisku trwa sesja – ustawienia bazy po jej zakończeniu")
         return command(station_id, "controls_wheel_apply", {"role": current["role"], "values": body.values}, current)
@@ -315,3 +335,7 @@ def register_controls(app, db):
         if not row or not row["kind"].startswith("controls_"):
             raise HTTPException(404, "Nie znaleziono polecenia")
         return {"kind": row["kind"], "status": row["status"], "result": json.loads(row["result"] or "{}")}
+
+    app.state.control_handlers = {"stations": controls_stations, "get_station": get_station_controls, "put_station": put_station_controls,
+                                  "get_trainee": get_trainee_controls, "put_trainee": put_trainee_controls, "import": import_controls,
+                                  "devices": list_devices, "capture": capture, "wheel": wheel, "wheel_apply": wheel_apply, "command": command_state}

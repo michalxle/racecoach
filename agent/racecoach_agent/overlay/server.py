@@ -5,7 +5,7 @@ kilkadziesiąt razy na sekundę, bez pośrednictwa centrali.
 
 Ekran stanowiska (/stanowisko) to strona panelu RaceCoach pobierana z centrali. Jej zapytania o dane
 idą przez agenta, który dodaje token stanowiska – przeglądarka nie zna tokenu, a stanowisko widzi tylko
-to, na co centrala pozwala stanowiskom (przejazdy z tego stanowiska, wzorce, wspólna analiza).
+to, na co centrala pozwala stanowiskom (przejazdy z tego stanowiska, wzorce, wspólna analiza, sterowanie).
 """
 from __future__ import annotations
 
@@ -28,6 +28,14 @@ ATTEMPT = re.compile(r"^/api/attempts/([0-9a-f]{32}|seed-attempt-\d+)/(laps|anal
 API_GET = {"/api/station/data": "/api/agent/station/data", "/api/review": "/api/agent/station/review",
            "/api/overlay-layout": "/api/agent/station/overlay"}
 API_POST = {"/api/review": "/api/agent/station/review", "/api/overlay-layout": "/api/agent/station/overlay"}
+# Sterowanie, powtórki i zgoda na ustawienia bazy: te same ścieżki co w panelu, w centrali pod /api/agent/station.
+SCREEN = {method: re.compile("^/api(" + "|".join(paths) + ")$") for method, paths in {
+    "GET": ("/tracks", "/controls/stations", "/replay/stations", "/(replay/)?commands/ID", "/runs/ID/replay", "/stations/ID/controls",
+            "/trainees/ID/(controls|wheel-access)"),
+    "POST": ("/stations/ID/controls/(import|devices|capture|wheel|wheel/apply)", "/stations/ID/replay/stop", "/attempts/ID/replay",
+             "/trainees/ID/wheel-access"),
+    "PUT": ("/(stations|trainees)/ID/controls",)}.items() for paths in [[p.replace("ID", "[A-Za-z0-9_-]{1,64}") for p in paths]]}
+MAX_BODY = 1_000_000   # profil sterowania z dużego controls.ini ma setki kB
 ASSET = re.compile(r"^/assets/[A-Za-z0-9._-]+\.(js|css|svg|png|woff2?)$")
 
 
@@ -41,9 +49,12 @@ def central_path(method, path):
             return "/station.html"
         if ASSET.match(path):
             return path
-        return API_GET.get(path)
-    if method == "POST":
-        return API_POST.get(path)
+        if path in API_GET:
+            return API_GET[path]
+    if method == "POST" and path in API_POST:
+        return API_POST[path]
+    if method in SCREEN and SCREEN[method].match(path):
+        return "/api/agent/station" + path[len("/api"):]
     return None
 
 
@@ -126,18 +137,24 @@ class OverlayServer:
                     log.exception("Błąd serwera nakładek")
                     self.send(500, b"Blad", "text/plain")
 
+            def do_PUT(self):
+                self.change("PUT")
+
             def do_POST(self):
+                self.change("POST")
+
+            def change(self, method):
                 path = self.path.split("?", 1)[0]
                 try:
                     if not self.trusted():
                         return self.send(403, b"Niedozwolone", "text/plain; charset=utf-8")
                     length = int(self.headers.get("Content-Length") or 0)
-                    if length > 200_000:
+                    if length > MAX_BODY:
                         return self.send(413, b"Za duze", "text/plain")
                     body = self.rfile.read(length) if length else b"{}"
-                    if path == "/api/local/connection" and outer.connection is not None:
+                    if method == "POST" and path == "/api/local/connection" and outer.connection is not None:
                         return self.save_connection(body)
-                    return self.forward("POST", path, body)
+                    return self.forward(method, path, body)
                 except (BrokenPipeError, ConnectionResetError):
                     pass
                 except Exception:

@@ -4516,3 +4516,24 @@ label.toggle-archived input {
   margin: 6px 0 0;
   padding-left: 18px;
 }
+
+/* Zgoda na ustawienia bazy DD */
+.wheel-open {
+  align-items: center;
+  display: flex;
+  gap: 8px;
+}
+.wheel-minutes {
+  align-items: center;
+  flex-direction: row;
+  margin: 0;
+  white-space: nowrap;
+}
+.wheel-minutes input {
+  width: 84px;
+}
+
+/* Dymek jest niewidoczny, dopóki go nie otworzono – także tam, gdzie ogólne reguły ustawiają display dla span. */
+.tip-bubble:not(:popover-open) {
+  display: none !important;
+}

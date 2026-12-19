@@ -55,6 +55,11 @@ Ekran stanowiska korzysta z tokenu stanowiska przez agenta (`/api/agent/station/
 `/api/agent/station/attempts/{id}/{laps|analysis|incidents|coach|export}`, `/api/agent/station/overlay`).
 Stanowisko widzi przejazdy z tego stanowiska, wzorce ćwiczeń i przejazdy pokazane we wspólnej analizie.
 Wspólna analiza: `GET/POST /api/stations/{id}/review` (instruktor, także `active`) i
+Ekran stanowiska ma pod `/api/agent/station` te same ścieżki co panel dla sterowania (`stations/{id}/controls…`,
+`trainees/{id}/controls`), powtórek (`runs/{id}/replay`, `attempts/{id}/replay`, `tracks`) i zgody na bazę DD
+(`trainees/{id}/wheel-access`), ograniczone do własnego stanowiska. Bazę DD kursant zmienia tylko w czasie zgody (403 poza nim);
+wydaje ją instruktor: `POST /api/trainees/{id}/wheel-access/grant|reject|revoke`.
+
 `GET/POST /api/agent/station/review` (stanowisko, bez zmiany `active`); stan ma licznik `v` i autora `by`.
 
 ## Telemetria

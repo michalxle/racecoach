@@ -212,8 +212,8 @@ class Agent:
             detail = json.dumps({"detail": "Stanowisko nie jest połączone z centralą"}, ensure_ascii=False)
             return 503, detail.encode(), "application/json"
         try:
-            if method == "POST":
-                response = self.screen_client.post(url, content=body, headers={"Content-Type": "application/json"})
+            if method in ("POST", "PUT"):
+                response = self.screen_client.request(method, url, content=body, headers={"Content-Type": "application/json"})
             else:
                 response = self.screen_client.get(url)
         except httpx.HTTPError as exc:

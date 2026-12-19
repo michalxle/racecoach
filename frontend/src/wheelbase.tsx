@@ -32,6 +32,7 @@ export type WheelSchema = {
 
 export function WheelBase({
   stationId,
+  traineeId,
   online,
   base,
   own,
@@ -42,6 +43,8 @@ export function WheelBase({
   notify,
 }: {
   stationId: string;
+  /** Kursant, którego zgoda instruktora dotyczy; instruktor jej nie potrzebuje. */
+  traineeId?: string;
   online: boolean;
   base?: Wheel;
   own?: Wheel;
@@ -64,7 +67,9 @@ export function WheelBase({
     setBusy(true);
     setProblem("");
     try {
-      setSchema((await run(path)) as unknown as WheelSchema);
+      setSchema(
+        (await run(path, { trainee_id: traineeId })) as unknown as WheelSchema,
+      );
     } catch (e) {
       setSchema(null);
       setProblem((e as Error).message);
@@ -96,7 +101,10 @@ export function WheelBase({
             values[f.key] = value(f.key);
       if (!Object.keys(values).length)
         return notify("Baza ma już te ustawienia.");
-      const done = (await run(`${path}/apply`, { values })) as {
+      const done = (await run(`${path}/apply`, {
+        values,
+        trainee_id: traineeId,
+      })) as {
         values: Record<string, number>;
       };
       setSchema({ ...schema, values: { ...schema.values, ...done.values } });

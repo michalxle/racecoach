@@ -380,6 +380,7 @@ def test_trainee_saves_only_own_settings_and_they_join_the_station_profile(logge
     station = logged.post("/api/stations", json={"name": "Laptop"}).json()["id"]
     wheel_settings = {"firmware": "openffboard", "values": {"axis.0.degrees": 900}}
     assert logged.put(f"/api/stations/{station}/controls", json={"sections": {"STEER": {"FF_GAIN": "0.8"}}, "wheel": wheel_settings}).status_code == 200
+    assert logged.post("/api/trainees/anna/wheel-access/grant", json={"minutes": 60}).status_code == 200   # bez zgody: test_station_controls
     with db.transaction() as c:
         c.execute("UPDATE users SET password=? WHERE id='anna'" if "password" in {r["name"] for r in db.all("PRAGMA table_info(users)")}
                   else "UPDATE users SET password_hash=? WHERE id='anna'", (password_hash("haslo-anny"),))

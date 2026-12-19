@@ -4,7 +4,9 @@ Ekran otwiera się na komputerze stanowiska (agent podaje go pod http://127.0.0.
 i przekazuje zapytania do centrali z tokenem stanowiska). Stanowisko widzi:
 - przejazdy, które odbyły się na nim,
 - wzorce ćwiczeń (to samo, co kursant widzi jako wzorzec),
-- przejazdy, które instruktor właśnie pokazuje we wspólnej analizie.
+- przejazdy, które instruktor właśnie pokazuje we wspólnej analizie,
+- sterowanie w grze: swoje (stanowiska) i wybranej osoby. Ustawienia bazy DD wymagają zgody instruktora dla tej osoby
+  (``wheel_access``). Na ekranie nikt się nie loguje: kto siedzi przy stanowisku, ten wybiera osobę z listy.
 
 Wspólna analiza to wspólny stan wyboru (przejazd, okrążenie, wzorzec, sekcja, pozycja kursora):
 zmienia go instruktor w panelu albo osoba przy stanowisku, a druga strona podąża za zmianą.
@@ -20,9 +22,13 @@ from fastapi import Depends, HTTPException
 from .app import instructor, require_row, station
 from .db import LIGHT_SCENARIO, dump
 from .lap_rules import best_times
-from .models import OverlayLayout, ReviewUpdate
+from .accounts import ARCHIVED, PUBLIC_NAME, require_trainee
+from .controls import CaptureIn, ControlsProfile, WheelApply, WheelRead
+from .models import OverlayLayout, ReplayStart, ReviewUpdate
+from .wheel_access import access, ask
 
 PSEUDO = {"id": "station-screen", "role": "instructor"}
+SCREEN = {"id": "station-screen", "role": "station"}
 REVIEW_FIELDS = ("attempt_id", "reference_id", "lap", "reference_lap", "section", "progress")
 
 
@@ -97,7 +103,130 @@ def register_station_screen(app, db):
         cars = {c["id"]: c["name"] for c in merged_content(db)["cars"]}
         return {"station": {"id": source["id"], "name": source["name"]},
                 "trainee": {"id": current["trainee_id"], "name": current["name"]} if current else None,
+                "people": db.all(f"SELECT u.id,{PUBLIC_NAME} AS name FROM trainees t JOIN users u ON u.id=t.user_id "
+                                 f"WHERE NOT {ARCHIVED} ORDER BY u.name"),
                 "driving": bool(active), "attempts": rows, "exercises": exercises, "carNames": cars}
+
+    @app.get("/api/agent/station/tracks")
+    def station_tracks(source=Depends(station)):
+        """Obrysy torów do powtórki na mapie (lista przejazdów ich nie zawiera, bo ważą dziesiątki kB)."""
+        from .training import decode_track
+        return [decode_track(r) for r in db.all(
+            "SELECT * FROM tracks WHERE id IN (SELECT DISTINCT json_extract(r.scenario,'$.track_key') FROM runs r "
+            "JOIN attempts a ON a.run_id=r.id WHERE a.station_id=? OR a.id IN (SELECT attempt_id FROM exercise_references))", (source["id"],))]
+
+    # ------------------------------------------------------------ powtórki
+    @app.get("/api/agent/station/runs/{run_id}/replay")
+    def station_run_replay(run_id: str, source=Depends(station)):
+        from .extras import replay
+        from .routes import shared_session
+        run = require_row(db, "runs", run_id)
+        own = {a["id"] for a in db.all("SELECT id FROM attempts WHERE run_id=? AND station_id=?", (run_id, source["id"]))}
+        seen = own or {a["id"] for a in db.all("SELECT id FROM attempts WHERE run_id=?", (run_id,))
+                       if a["id"] in shared(source["id"]) or db.one("SELECT 1 FROM exercise_references WHERE attempt_id=?", (a["id"],))}
+        if not seen:
+            raise HTTPException(403, "Ta sesja nie odbyła się na tym stanowisku")
+        scenario = json.loads(run["scenario"])
+        together = own and shared_session(scenario) and scenario.get("show_rivals", True)
+        return replay(db, run_id, 2.0, None if together else seen)
+
+    def same_station(source, station_id):
+        if station_id != source["id"]:
+            raise HTTPException(403, "Ekran stanowiska steruje tylko swoim stanowiskiem")
+
+    @app.get("/api/agent/station/replay/stations")
+    def station_replay_stations(source=Depends(station)):
+        return [s for s in app.state.replay_handlers["stations"](actor=PSEUDO) if s["id"] == source["id"]]
+
+    @app.post("/api/agent/station/attempts/{attempt_id}/replay", status_code=202)
+    def station_replay_start(attempt_id: str, body: ReplayStart, source=Depends(station)):
+        same_station(source, body.station_id)
+        visible(source, attempt_id)
+        return app.state.replay_handlers["start"](attempt_id, body, actor=PSEUDO)
+
+    def own_command(source, command_id):
+        if not db.one("SELECT 1 FROM commands WHERE id=? AND station_id=?", (command_id, source["id"])):
+            raise HTTPException(404, "Nie znaleziono polecenia tego stanowiska")
+
+    @app.get("/api/agent/station/replay/commands/{command_id}")
+    def station_replay_status(command_id: str, source=Depends(station)):
+        own_command(source, command_id)
+        return app.state.replay_handlers["status"](command_id, actor=PSEUDO)
+
+    @app.post("/api/agent/station/stations/{station_id}/replay/stop", status_code=202)
+    def station_replay_stop(station_id: str, source=Depends(station)):
+        same_station(source, station_id)
+        return app.state.replay_handlers["stop"](station_id, actor=PSEUDO)
+
+    # ------------------------------------------------------------ sterowanie
+    def controls(name, *args, actor=SCREEN, **kwargs):
+        return app.state.control_handlers[name](*args, current=actor, **kwargs)
+
+    def person(trainee_id):
+        """Osoba wybrana na ekranie. Dostaje uprawnienia kursanta, więc baza DD działa u niej tylko za zgodą instruktora."""
+        require_trainee(db, trainee_id)
+        return {"id": trainee_id, "role": "trainee"}
+
+    @app.get("/api/agent/station/controls/stations")
+    def station_controls_list(source=Depends(station)):
+        return [s for s in controls("stations") if s["id"] == source["id"]]
+
+    @app.get("/api/agent/station/commands/{command_id}")
+    def station_command(command_id: str, source=Depends(station)):
+        own_command(source, command_id)
+        return controls("command", command_id)
+
+    @app.get("/api/agent/station/stations/{station_id}/controls")
+    def station_controls(station_id: str, source=Depends(station)):
+        same_station(source, station_id)
+        return controls("get_station", station_id)
+
+    @app.put("/api/agent/station/stations/{station_id}/controls")
+    def station_controls_save(station_id: str, body: ControlsProfile, source=Depends(station)):
+        same_station(source, station_id)
+        return controls("put_station", station_id, body)
+
+    @app.get("/api/agent/station/trainees/{trainee_id}/controls")
+    def station_trainee_controls(trainee_id: str, source=Depends(station)):
+        return controls("get_trainee", trainee_id, actor=person(trainee_id))
+
+    @app.put("/api/agent/station/trainees/{trainee_id}/controls")
+    def station_trainee_controls_save(trainee_id: str, body: ControlsProfile, source=Depends(station)):
+        return controls("put_trainee", trainee_id, body, actor=person(trainee_id))
+
+    @app.post("/api/agent/station/stations/{station_id}/controls/import", status_code=202)
+    def station_controls_import(station_id: str, source=Depends(station)):
+        same_station(source, station_id)
+        return controls("import", station_id)
+
+    @app.post("/api/agent/station/stations/{station_id}/controls/devices", status_code=202)
+    def station_controls_devices(station_id: str, source=Depends(station)):
+        same_station(source, station_id)
+        return controls("devices", station_id)
+
+    @app.post("/api/agent/station/stations/{station_id}/controls/capture", status_code=202)
+    def station_controls_capture(station_id: str, body: CaptureIn, source=Depends(station)):
+        same_station(source, station_id)
+        return controls("capture", station_id, body)
+
+    @app.post("/api/agent/station/stations/{station_id}/controls/wheel", status_code=202)
+    def station_wheel(station_id: str, body: WheelRead, source=Depends(station)):
+        same_station(source, station_id)
+        return controls("wheel", station_id, actor=person(body.trainee_id or ""))
+
+    @app.post("/api/agent/station/stations/{station_id}/controls/wheel/apply", status_code=202)
+    def station_wheel_apply(station_id: str, body: WheelApply, source=Depends(station)):
+        same_station(source, station_id)
+        return controls("wheel_apply", station_id, body, actor=person(body.trainee_id or ""))
+
+    @app.get("/api/agent/station/trainees/{trainee_id}/wheel-access")
+    def station_wheel_access(trainee_id: str, source=Depends(station)):
+        require_trainee(db, trainee_id)
+        return access(db, trainee_id)
+
+    @app.post("/api/agent/station/trainees/{trainee_id}/wheel-access")
+    def station_wheel_request(trainee_id: str, source=Depends(station)):
+        return ask(db, trainee_id, source["name"])
 
     @app.get("/api/agent/station/attempts/{attempt_id}/laps")
     def station_laps(attempt_id: str, source=Depends(station)):

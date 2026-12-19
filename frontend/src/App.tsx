@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { MyAccount, OtherAccounts } from "./accounts";
-import { RideRequests, TraineeRide, useRide } from "./rides";
+import { chime, RideRequests, TraineeRide, useRide } from "./rides";
+import { WheelRequests } from "./wheelaccess";
 import {
   Activity,
   CheckCircle2,
@@ -440,11 +441,14 @@ export default function App() {
             </div>
           )}
           {privileged ? (
-            <RideRequests
-              carNames={data.carNames}
-              refresh={refresh}
-              notify={notify}
-            />
+            <>
+              <RideRequests
+                carNames={data.carNames}
+                refresh={refresh}
+                notify={notify}
+              />
+              <WheelRequests notify={notify} onNew={chime} />
+            </>
           ) : (
             current === "overview" && (
               <TraineeRide

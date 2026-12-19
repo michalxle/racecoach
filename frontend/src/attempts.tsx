@@ -29,7 +29,7 @@ import type { Modal } from "./ui";
 import type { Action } from "./runs";
 
 /** Powtórka całej sesji na minimapie: kropki jadą po torze tak jak w trakcie jazdy. */
-function MapReplayDialog({
+export function MapReplayDialog({
   attempt,
   data,
   onClose,
@@ -283,7 +283,6 @@ export function Report({
   action,
   sync,
   toolbar,
-  onStation = false,
 }: {
   data: Data;
   selectedId: string;
@@ -297,8 +296,6 @@ export function Report({
   sync?: ReviewSync | null;
   /** Dodatkowy pasek nad wyborem przejazdu (np. wspólna analiza w panelu instruktora). */
   toolbar?: ReactNode;
-  /** Ekran stanowiska: bez zlecania odtwarzania w grze (robi to panel instruktora albo kursanta). */
-  onStation?: boolean;
 }) {
   const candidates = data.attempts.filter((a) => a.sample_count > 10),
     attempt = candidates.find((a) => a.id === selectedId) || candidates[0];
@@ -388,7 +385,6 @@ export function Report({
     mapRef.current?.scrollIntoView({ behavior: "smooth", block: "start" });
   }
   const canReplay =
-    !onStation &&
     !!attempt &&
     attempt.trainee_id !== "reference" &&
     ["completed", "interrupted", "failed"].includes(attempt.status);
@@ -605,7 +601,7 @@ export function Report({
         </section>
       ) : (
         <>
-          {!onStation && <ReplayBar />}
+          <ReplayBar />
           {mapReplay && (
             <MapReplayDialog
               attempt={attempt}

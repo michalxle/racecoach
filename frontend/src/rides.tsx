@@ -419,7 +419,7 @@ export function TraineeRide({
 }
 
 /** Krótki sygnał dźwiękowy nowego zgłoszenia (przeglądarka może go zablokować przed pierwszym kliknięciem). */
-function chime() {
+export function chime() {
   try {
     const context = new AudioContext();
     const tone = context.createOscillator(),
