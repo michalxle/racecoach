@@ -14,6 +14,7 @@ from .launcher import Launcher
 from .runtime import Agent
 from .storage import AgentStore
 from .updater import RESTART
+from .voice import DEFAULT_VOICE, VOICES
 
 
 def main():
@@ -30,7 +31,7 @@ def main():
     parser.add_argument("--overlay-port", type=int, default=31399, help="port lokalnej strony nakładek (127.0.0.1)")
     parser.add_argument("--no-overlay-window", action="store_true", help="bez okna nakładek nad grą (zostają aplikacje w AC)")
     parser.add_argument("--kiosk", action="store_true", help="przy starcie sesji otwórz ekran kierowcy w Edge (tryb kiosk)")
-    parser.add_argument("--voice", choices=["william", "zofia", "marek", "ava", "andrew", "system"], default="william",
+    parser.add_argument("--voice", choices=[*VOICES, "system"], default=DEFAULT_VOICE,
                         help="głos komunikatów: neuronowy Zofia/Marek (internet, pakiet edge-tts) albo syntezator Windows")
     parser.add_argument("--screen", action="store_true", help="po starcie otwórz ekran stanowiska w przeglądarce")
     parser.add_argument("--duck", type=int, default=25,

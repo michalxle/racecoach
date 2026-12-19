@@ -4586,3 +4586,29 @@ label.toggle-archived input {
 .person-cell span.at-station {
   color: #347c6c;
 }
+
+.ride-summary {
+  margin-bottom: 22px;
+  border-left: 4px solid #e77942;
+}
+.ride-summary-body {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 16px 36px;
+  padding: 4px 24px 22px;
+}
+.ride-summary-body small {
+  display: block;
+  margin-bottom: 4px;
+  color: #66727c;
+}
+.ride-summary-body strong {
+  font-size: 22px;
+}
+.ride-summary-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+  margin-left: auto;
+}

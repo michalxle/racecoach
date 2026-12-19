@@ -8,13 +8,22 @@ import {
   Gamepad2,
   Gauge,
   Hourglass,
+  RotateCcw,
   Square,
   X,
 } from "lucide-react";
 import { api, date, post, statusNames } from "./api";
 import { carSettingsSummary, ExerciseForm } from "./content";
 import { askText, Tip } from "./dialogs";
-import type { CarSettings, Conditions, Data, PlanItem } from "./types";
+import { LapTimes } from "./laprules";
+import type {
+  Attempt,
+  CarSettings,
+  Conditions,
+  Data,
+  Lap,
+  PlanItem,
+} from "./types";
 import { Badge, Button, Dialog, NO_RAIN, weatherName } from "./ui";
 import type { Page } from "./ui";
 
@@ -219,6 +228,90 @@ export function StartPlanItem({
         </Dialog>
       )}
     </>
+  );
+}
+
+/** Podsumowanie na ekranie stanowiska zaraz po zakończeniu jazdy. */
+export function RideSummary({
+  attempt,
+  onAnalyse,
+  onAgain,
+  onClose,
+}: {
+  attempt: Attempt;
+  onAnalyse: () => void;
+  /** Ta sama sesja z planu jeszcze raz; szybki przejazd wymaga nowej zgody, więc go nie ma. */
+  onAgain?: () => Promise<void>;
+  onClose: () => void;
+}) {
+  const [laps, setLaps] = useState<Lap[]>([]),
+    [busy, setBusy] = useState(false);
+  // Ostatnie okrążenia dochodzą z gry jeszcze przez chwilę po jej zamknięciu.
+  useEffect(() => {
+    let current = true;
+    api<Lap[]>(`/attempts/${attempt.id}/laps`)
+      .then((l) => current && setLaps(l))
+      .catch(() => {});
+    return () => {
+      current = false;
+    };
+  }, [attempt.id, attempt.sample_count, attempt.status]);
+  const full = laps.filter((l) => l.complete && !l.outlap);
+  const counted = full.filter((l) => l.counted).length;
+  return (
+    <section className="panel ride-summary" aria-live="polite">
+      <div className="panel-heading">
+        <div>
+          <span className="eyebrow">KONIEC JAZDY</span>
+          <h2>{attempt.exercise_title}</h2>
+          <span className="muted">
+            {attempt.scenario.track.name}
+            {attempt.note ? ` · ${attempt.note}` : ""}
+          </span>
+        </div>
+        <button
+          className="icon-button"
+          aria-label="Zamknij podsumowanie"
+          onClick={onClose}
+        >
+          <X size={17} />
+        </button>
+      </div>
+      <div className="ride-summary-body">
+        <div>
+          <small>Najlepsze okrążenie</small>
+          <strong className="time-value">
+            <LapTimes best={attempt.best} uncounted={attempt.void} />
+          </strong>
+        </div>
+        <div>
+          <small>Pełne okrążenia</small>
+          <strong>{full.length}</strong>
+        </div>
+        <div>
+          <small>Zaliczone</small>
+          <strong>{counted}</strong>
+        </div>
+        <div className="ride-summary-actions">
+          <Button disabled={attempt.sample_count <= 10} onClick={onAnalyse}>
+            Zobacz analizę
+          </Button>
+          {onAgain && (
+            <Button
+              secondary
+              disabled={busy}
+              onClick={() => {
+                setBusy(true);
+                void onAgain().finally(() => setBusy(false));
+              }}
+            >
+              <RotateCcw size={15} />
+              Jedź jeszcze raz
+            </Button>
+          )}
+        </div>
+      </div>
+    </section>
   );
 }
 

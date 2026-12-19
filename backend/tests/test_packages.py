@@ -220,7 +220,7 @@ def test_restart_and_connection_test_commands(tmp_path):
 def test_recorded_phrases_work_without_internet_and_library(tmp_path, monkeypatch):
     archive = tmp_path / "v.zip"
     with zipfile.ZipFile(archive, "w") as z:
-        z.writestr(voice.cache_name("william", voice.PIT_SHORT_PHRASE), b"mp3")
+        z.writestr(voice.cache_name(voice.DEFAULT_VOICE, voice.PIT_SHORT_PHRASE), b"mp3")
     assert agent_packages.install_voice_pack(archive, tmp_path, "s" * 64) == 1 and agent_packages.voice_pack_state(tmp_path)["sha256"] == "s" * 64
     speaker = voice.Speaker(tmp_path, runner=lambda text: None)
     played = []
@@ -231,7 +231,7 @@ def test_recorded_phrases_work_without_internet_and_library(tmp_path, monkeypatc
     long = voice.PIT_SHORT_PHRASE + " Założymy opony S."
     speaker.say(long, always=True, fallback=voice.PIT_SHORT_PHRASE)
     speaker._speak(long)
-    assert played == [voice.cache_name("william", voice.PIT_SHORT_PHRASE)] * 2
+    assert played == [voice.cache_name(voice.DEFAULT_VOICE, voice.PIT_SHORT_PHRASE)] * 2
     assert len(voice.pack_phrases()) > 250 and voice.PIT_SERVICED_PHRASE in voice.pack_phrases()
 
 

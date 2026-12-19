@@ -27,6 +27,9 @@ BUTTONS = [
     ("ACTION_HEADLIGHTS", "Światła"), ("ACTION_HEADLIGHTS_FLASH", "Mignięcie światłami"), ("ACTION_HORN", "Klakson"),
     ("GLANCELEFT", "Spojrzenie w lewo"), ("GLANCERIGHT", "Spojrzenie w prawo"), ("GLANCEBACK", "Spojrzenie do tyłu"),
     ("ACTION_CHANGE_CAMERA", "Zmiana kamery"),
+    # Pauza i sesja: obsługuje je nasza aplikacja w grze (session.lua).
+    ("RACECOACH_PAUSE", "Pauza i powrót do jazdy"), ("RACECOACH_START", "Wyjazd na tor"), ("RACECOACH_PITS", "Powrót do boksu"),
+    ("RACECOACH_RESTART", "Sesja od nowa"), ("RACECOACH_FINISH", "Zakończenie jazdy"),
 ]
 AXES = [("STEER", "Kierownica"), ("THROTTLE", "Gaz"), ("BRAKES", "Hamulec"), ("CLUTCH", "Sprzęgło"),
         ("HANDBRAKE", "Hamulec ręczny (oś)")]

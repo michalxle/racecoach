@@ -24,7 +24,7 @@ import { GameReplayDialog, ReplayBar } from "./gamereplay";
 import type { ReplayTarget } from "./gamereplay";
 import { LapTimes } from "./laprules";
 import { Plans } from "./people";
-import { TraineeRide, useRide } from "./rides";
+import { RideSummary, TraineeRide, useRide } from "./rides";
 import { useReviewSync } from "./review";
 import type { Attempt, Data, Exercise, Plan, Track, User } from "./types";
 import { empty, Badge, Empty, modeName } from "./ui";
@@ -120,6 +120,7 @@ export default function StationApp() {
     [tracks, setTracks] = useState<Track[]>([]),
     [plans, setPlans] = useState<Plan[]>([]),
     [exercises, setExercises] = useState<Exercise[]>([]),
+    [finished, setFinished] = useState(""),
     [mapReplay, setMapReplay] = useState<Attempt | null>(null),
     [gameReplay, setGameReplay] = useState<ReplayTarget | null>(null),
     [toast, setToast] = useState<{ text: string; error?: boolean } | null>(
@@ -178,6 +179,25 @@ export default function StationApp() {
   }, [shared, review.state?.attempt_id]);
   const user = info?.user ?? null;
   const [ride, reloadRide] = useRide(!!user);
+  // Jazda się skończyła (w grze, na ekranie albo w panelu): pokazujemy podsumowanie, chyba że ktoś ustawia sterowanie.
+  const riding = useRef("");
+  useEffect(() => {
+    if (!user) {
+      riding.current = "";
+      setFinished("");
+      return;
+    }
+    if (!ride) return;
+    if (ride.active) {
+      riding.current = ride.active.id;
+      setFinished("");
+    } else if (riding.current) {
+      setFinished(riding.current);
+      riding.current = "";
+      if (!dirty.current && !shared) setTab("drive");
+      void load();
+    }
+  }, [ride, user?.id]);
   const loadAccount = useCallback(async () => {
     const [p, e] = await Promise.all([
       api<Plan[]>("/plans"),
@@ -240,6 +260,7 @@ export default function StationApp() {
     await load();
   }
   const mine = (info?.attempts ?? []).filter((a) => a.trainee_id === user?.id);
+  const ended = mine.find((a) => a.id === finished);
   const data: Data = useMemo(
     () => ({
       ...empty,
@@ -346,6 +367,28 @@ export default function StationApp() {
         {info && !user && PERSONAL.includes(tab) && !shared && login}
         {tab === "drive" && user && (
           <>
+            {ended && (
+              <RideSummary
+                attempt={ended}
+                onAnalyse={() => {
+                  setSelected(ended.id);
+                  void open("analysis");
+                }}
+                onAgain={
+                  ended.plan_item_id && info
+                    ? () =>
+                        post("/ride/plan", {
+                          plan_item_id: ended.plan_item_id,
+                          station_id: info.station.id,
+                        })
+                          .then(() => reloadRide())
+                          .then(() => notify("Gra uruchomi się sama."))
+                          .catch((e: Error) => notify(e.message, true))
+                    : undefined
+                }
+                onClose={() => setFinished("")}
+              />
+            )}
             <TraineeRide
               data={data}
               ride={ride}

@@ -35,12 +35,12 @@ from pathlib import Path
 log = logging.getLogger("racecoach.voice")
 
 # Głosy neuronowe Microsoft (edge-tts): nazwa, tempo, ton. Wolniej i odrobinę niżej brzmi łagodniej
-# i jest wyraźniejsze przy hałasie silnika. Ava i Andrew to nowsze głosy wielojęzyczne (płynniejsza
-# intonacja, mówią po polsku z lekkim akcentem); Zofia i Marek – polskie.
-DEFAULT_VOICE = "william"
-PRESETS = {"william": ("en-AU-WilliamMultilingualNeural", "-5%", "-4Hz"),   # domyślny: męski, lekko głębszy
+# i jest wyraźniejsze przy hałasie silnika. Marek i Zofia to głosy polskie. William, Ava i Andrew są wielojęzyczne: język
+# każdego zdania zgadują same i usługa nie pozwala go narzucić, więc krótkie komunikaty potrafią przeczytać po angielsku.
+DEFAULT_VOICE = "marek"
+PRESETS = {"marek": ("pl-PL-MarekNeural", "-10%", "-3Hz"),
            "zofia": ("pl-PL-ZofiaNeural", "-12%", "-4Hz"),
-           "marek": ("pl-PL-MarekNeural", "-10%", "-3Hz"),
+           "william": ("en-AU-WilliamMultilingualNeural", "-5%", "-4Hz"),
            "ava": ("en-US-AvaMultilingualNeural", "-6%", "+0Hz"),
            "andrew": ("en-US-AndrewMultilingualNeural", "-6%", "+0Hz")}
 VOICES = {name: preset[0] for name, preset in PRESETS.items()}
@@ -304,7 +304,7 @@ def pack_phrases():
 
 def session_phrases(corners=range(1, 9)):
     """Typowe frazy sesji – nagrywane z wyprzedzeniem, żeby w trakcie jazdy nie czekać na sieć."""
-    phrases = [FIRST_LAP, *INVALID_LAP, START_PHRASE, FINISH_PHRASE, GO_PHRASE, PIT_REMIND_PHRASE,
+    phrases = [FIRST_LAP, *INVALID_LAP, START_PHRASE, FINISH_PHRASE, GO_PHRASE, LAST_MINUTE_PHRASE, TIME_OVER_PHRASE, END_PHRASE, PIT_REMIND_PHRASE,
                PIT_DRIVE_THROUGH_PHRASE, PIT_STOPPED_PHRASE, PIT_DONE_PHRASE, PIT_MISMATCH_PHRASE,
                PIT_SERVICE_PHRASE, PIT_SERVICED_PHRASE, MANUAL_PIT_PHRASE]
     phrases += [assist_phrase(a, action, "applied") for a in ASSIST_WORDS for action in ("off", "up", "down")]
@@ -318,6 +318,9 @@ def session_phrases(corners=range(1, 9)):
 
 START_PHRASE = "Cześć! Nagrywanie ruszyło. Powodzenia na torze."
 FINISH_PHRASE = "Meta! Dobra robota."
+LAST_MINUTE_PHRASE = "Została ostatnia minuta jazdy."
+TIME_OVER_PHRASE = "Czas minął. Dokończ to okrążenie, potem zakończymy sesję."
+END_PHRASE = "Koniec jazdy. Dobra robota!"
 GO_PHRASE = "Start!"
 
 

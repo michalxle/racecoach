@@ -33,6 +33,7 @@ from .overlay.server import OverlayServer
 from .shared_memory import ACReader
 from .shared_memory import text as memory_text
 from . import packages, updater, voice
+from .ride_clock import RideClock
 from .voice import Speaker, lap_phrase
 
 log = logging.getLogger("racecoach.agent")
@@ -72,7 +73,7 @@ class InstallFailed(RuntimeError):
 
 class Agent:
     def __init__(self, server, token, store, launcher, hardware, overlay_port=31399, overlay_window=True, kiosk=False,
-                 voice="william", data_dir=None, open_screen=False, connection_store=None, duck=0.25):
+                 voice=voice.DEFAULT_VOICE, data_dir=None, open_screen=False, connection_store=None, duck=0.25):
         # Bez adresu i tokenu agent czeka na dane z formularza http://127.0.0.1:31399/stanowisko.
         self.connection_store = connection_store
         self.client = self.screen_client = None
@@ -177,6 +178,9 @@ class Agent:
         state["focus_lost"] = self.focus_lost
         state["pit"] = self.live_car.pit_overlay() if self.live_car and self.active else None
         scenario = (self.active or {}).get("scenario") or {}
+        race = state.get("race") or {}
+        state["ride"] = {"group": scenario.get("mode") == "multiplayer", "race": bool(scenario.get("race_laps")),
+                         "waiting": bool(race.get("waiting"))} if coach and scenario else None
         state["ghost"] = bool(coach) and scenario.get("ghost", True) is not False
         # Pozostali kierowcy sesji (z centrali, ok. 1 raz/s) - kropki na minimapie.
         state["rivals"] = self.rivals if coach else []
@@ -363,6 +367,7 @@ class Agent:
                 if self.app_files is not None:
                     self.app_files.write_replay(None)
                     self.app_files.clear_setup()
+                    self.app_files.clear_request()
                 self.drove = False
                 wheel_note = self.begin_wheel(controls, profile)
                 self.install_apps()
@@ -1005,7 +1010,12 @@ class Agent:
         reader = ACReader()
         batch = []
         race_done_at = None
-        race_done = False
+        ended = ""          # dlaczego jazda kończy się sama: meta wyścigu, koniec czasu albo decyzja kursanta
+        scenario = (self.active or {}).get("scenario") or {}
+        # Wyścig kończą okrążenia, a sesję grupową instruktor; w pozostałych obowiązuje czas ze scenariusza.
+        alone = scenario.get("mode") != "multiplayer"
+        ride_clock = RideClock(scenario["duration"]) if alone and scenario.get("duration") and not scenario.get("race_laps") else None
+        asked_at = 0.0
         car_error_logged = conditions_noted = False
         contacts = ContactFilter()
         events = None
@@ -1052,8 +1062,17 @@ class Agent:
                         # Wyścig: po przejechaniu zadanej liczby okrążeń chwila na metę, potem koniec sesji.
                         race_done_at = race_done_at or time.monotonic()
                         if time.monotonic() - race_done_at > 5:
-                            race_done = True
+                            ended = "Wyścig ukończony"
                             self.speaker.say(voice.FINISH_PHRASE, ttl=10)
+                            break
+                if not self.restarting:
+                    if ride_clock and coach and self.ride_time(ride_clock, reader, coach):
+                        ended = "Czas sesji minął"
+                        break
+                    if self.app_files is not None and time.monotonic() - asked_at > .25:
+                        asked_at = time.monotonic()
+                        if self.app_files.take_request() == "finish" and alone:
+                            ended = "Zakończone przez kursanta"
                             break
                 if sample:
                     if not all(math.isfinite(v) for v in sample.values() if isinstance(v, float)):
@@ -1088,17 +1107,39 @@ class Agent:
             if batch:
                 self.upload_later(batch)
             if not self.record_stop.is_set():
-                self.finish("interrupted" if self.error else "completed",
-                            self.error or ("Wyścig ukończony" if race_done else "Gra zakończona"))
-                if race_done:
+                if self.error:
+                    self.finish("interrupted", self.error)
+                elif self.drove:
+                    self.finish("completed", ended or "Gra zakończona")
+                else:
+                    self.finish("interrupted", "Zakończono przed wyjazdem na tor")
+                if ended:
                     try:
                         self.launcher.stop()
                     except Exception:
-                        log.exception("Konfiguracja wymaga lokalnego przywrócenia po wyścigu")
+                        log.exception("Konfiguracja wymaga lokalnego przywrócenia po jeździe")
                     self.game = "idle"
                 elif self.launcher.process and self.launcher.process.poll() is not None:
                     self.launcher.restore()
                     self.game = "idle"
+
+    def ride_time(self, ride_clock, reader, coach):
+        """Czas sesji: zapowiedzi dla kursanta; True, gdy pora zamknąć grę."""
+        physics, graphics = reader.physics, reader.graphics
+        if physics is None or graphics is None:
+            return False
+        stage = ride_clock.update(self.game == "live", physics.speed, graphics.laps + reader.lap_offset,
+                                  bool(graphics.in_pits) and physics.speed < 1, coach.session_best or coach.pb_ms)
+        if stage == "minute":
+            coach.set_message("Została ostatnia minuta jazdy")
+            self.speaker.say(voice.LAST_MINUTE_PHRASE, ttl=15, always=True)
+        elif stage == "over":
+            coach.set_message("Czas minął. Dokończ okrążenie, a sesja zakończy się sama")
+            self.speaker.say(voice.TIME_OVER_PHRASE, ttl=15, always=True)
+        elif stage == "end":
+            self.speaker.say(voice.END_PHRASE, ttl=10, always=True)
+            return True
+        return False
 
     def note_conditions(self, reader):
         """Warunki odczytane z gry: trafiają do próby i na kartę stanowiska. Zwraca False, dopóki gra podaje same zera

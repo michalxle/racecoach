@@ -59,3 +59,11 @@ test("changing the device clears the section's other bindings", () => {
   const next = assign(before, "HANDBRAKE", { JOY: "{BBB}", AXLE: "1" });
   assert.equal(next.sections.HANDBRAKE.BUTTON, "-1");
 });
+
+test("session buttons take part in the one button, one function rule", () => {
+  const { others } = assign({ ACTION_HORN: seven }, "RACECOACH_PAUSE", seven);
+  assert.deepEqual(
+    others.map((o) => o.section),
+    ["ACTION_HORN"],
+  );
+});

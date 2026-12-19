@@ -140,12 +140,12 @@ def run_overlay_window(url: str, follow_game: bool = True) -> int:
 
 
 def available():
-    """Czy na stanowisku jest PySide6 z QtWebEngine (pip install "./agent[overlay]")."""
+    """Czy na stanowisku jest PySide6 z QtWebEngine (pip install "./agent[overlay]"). Samo sprawdzenie plików: załadowanie
+    PySide6 w procesie agenta potrafi go zamknąć, gdy inny wątek (np. lektor) ładuje w tej chwili swój pakiet."""
     import importlib.util
-    try:
-        return importlib.util.find_spec("PySide6.QtWebEngineWidgets") is not None
-    except (ImportError, ValueError):
-        return False
+    from pathlib import Path
+    spec = importlib.util.find_spec("PySide6")
+    return any(next(Path(folder).glob("QtWebEngineWidgets*"), None) for folder in (spec.submodule_search_locations or ())) if spec else False
 
 
 if __name__ == "__main__":

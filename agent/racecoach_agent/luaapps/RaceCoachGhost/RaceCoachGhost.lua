@@ -1,4 +1,4 @@
--- RaceCoach Ghost: duch najlepszego przejazdu, droga do boksu, odtwarzanie przejazdów i zapis kontaktów (Lua CSP).
+-- RaceCoach Ghost: duch najlepszego przejazdu, droga do boksu, odtwarzanie przejazdów, przyciski sesji i zapis kontaktów (Lua CSP).
 --
 -- Agent RaceCoach zapisuje w apps/python/RaceCoach pliki reference.json (przebieg wzorca: czas, x, z w 500
 -- punktach toru), overlay.json (m.in. "ghost": włączony/wyłączony w sesji), pitlane.json i replay.json.
@@ -7,8 +7,10 @@
 local carmodel = require('carmodel')
 local pitguide = require('pitguide')
 local replay = require('replay')
+local session = require('session')
 
 local base = ac.getFolder(ac.FolderID.ACAppsPython) .. '/RaceCoach/'
+session.init(base, function () return replay.active end)
 local ref, refId, enabled = nil, nil, true
 local reloadTimer = 0
 -- Wezwanie do boksu: linia alei z pitlane.json (agent, z ai/pit_lane.ai toru) i stan wezwania z overlay.json.
@@ -33,6 +35,7 @@ local function reload()
     if os.time() - enterId < 30 then enterUntil = os.clock() + 10 end
   end
   enabled = overlay.ghost ~= false
+  session.set(overlay.ride or nil)
   pitStatus = overlay.pit and overlay.pit.active and overlay.pit.status or nil
   local lane = readJson('pitlane.json')
   if not lane or lane.none or not lane.x then
@@ -128,7 +131,7 @@ render.on('main.root.transparent', function ()
 end)
 
 ui.onExclusiveHUD(function ()
-  return replay.hud() or nil
+  return replay.hud() or session.hud() or nil
 end)
 
 -- Kontakty: pierścień 8 ostatnich zdarzeń; agent odczytuje nowe po liczniku.
@@ -240,6 +243,7 @@ local compoundsTimer = 0
 function script.update(dt)
   updateGhost(ac.getCar(0), dt)
   replay.update(dt)
+  session.update()
   watchKerbs()
   if enterUntil > 0 then
     if os.clock() > enterUntil or not ac.getSim().isInMainMenu then enterUntil = 0 else ac.tryToStart() end
@@ -259,6 +263,7 @@ function script.update(dt)
 end
 
 function script.windowMain(dt)
+  ui.text(session.status())
   ui.text(ref and enabled and ('Duch: ' .. (ghost and (ghost.failed or 'aktywny') or 'czeka na okrążenie')) or 'Duch: brak wzorca albo wyłączony')
   ui.text(events and 'Zapis kontaktów: aktywny' or 'Zapis kontaktów: niedostępny')
   ui.text(carInfo and carInfo.count > 0 and ('Mieszanki opon: ' .. carInfo.count) or 'Mieszanki opon: brak odczytu')

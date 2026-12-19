@@ -41,6 +41,14 @@ export const BUTTONS: [string, string][] = [
   ["GLANCEBACK", "Spojrzenie do tyłu"],
   ["ACTION_CHANGE_CAMERA", "Zmiana kamery"],
 ];
+/** Pauza i sesja: w grze obsługuje je aplikacja RaceCoach (Custom Shaders Patch). */
+export const SESSION_BUTTONS: [string, string][] = [
+  ["RACECOACH_PAUSE", "Pauza i powrót do jazdy"],
+  ["RACECOACH_START", "Wyjazd na tor"],
+  ["RACECOACH_PITS", "Powrót do boksu"],
+  ["RACECOACH_RESTART", "Sesja od nowa"],
+  ["RACECOACH_FINISH", "Zakończenie jazdy"],
+];
 export const GEARS = [
   "GEAR_1",
   "GEAR_2",
@@ -70,7 +78,7 @@ export function uses(sections: Sections): Use[] {
         kind: "axis",
       });
   }
-  for (const [section, label] of BUTTONS) {
+  for (const [section, label] of [...BUTTONS, ...SESSION_BUTTONS]) {
     const s = sections[section] ?? {};
     if (taken(s.JOY) && taken(s.BUTTON))
       found.push({

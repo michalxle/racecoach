@@ -17,6 +17,8 @@ from .borderless import VideoFile, make_borderless
 from .live_car import ControlsFile, SetupFile
 from .shared_memory import ACReader, same_id
 
+GAME_EXTRA_MIN = 30     # zapas zegara gry na menu, pauzy i ostatnie okrążenie
+
 
 def game_running():
     if os.name != "nt":
@@ -160,7 +162,9 @@ class Launcher:
         config["RACE"] = {"TRACK": scenario["track_id"], "CONFIG_TRACK": scenario["layout"], "MODEL": scenario["car"],
                           "MODEL_CONFIG": "", "SKIN": skin, "CARS": "1", "AI_LEVEL": "100", "PENALTIES": "1", "DRIFT_MODE": "0"}
         config["CAR_0"] = {"MODEL": "-", "SKIN": skin, "DRIVER_NAME": driver_name, "NATIONALITY": "Poland"}
-        config["SESSION_0"] = {"NAME": "RaceCoach Practice", "TYPE": "1", "DURATION_MINUTES": str(scenario["duration"]), "SPAWN_SET": "PIT"}
+        # Sesję kończy agent (RideClock: sama jazda i dokończone okrążenie); zegar gry z zapasem nie może jej uciąć wcześniej.
+        config["SESSION_0"] = {"NAME": "RaceCoach Practice", "TYPE": "1", "DURATION_MINUTES": str(scenario["duration"] + GAME_EXTRA_MIN),
+                               "SPAWN_SET": "PIT"}
         conditions = scenario["conditions"]
         hour, minute = map(int, conditions["time"].split(":"))
         config["LIGHTING"] = {"SUN_ANGLE": str((hour + minute / 60 - 13) * 16), "TIME_MULT": "1", "CLOUD_SPEED": "0.2"}

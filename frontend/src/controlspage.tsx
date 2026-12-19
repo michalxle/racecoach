@@ -17,6 +17,7 @@ import {
   assign,
   AXES,
   BUTTONS,
+  SESSION_BUTTONS,
   duplicates,
   GEARS,
   gearName,
@@ -293,6 +294,15 @@ async function runCommand(path: string, body: unknown = {}) {
   }
   throw new Error("Stanowisko nie odpowiedziało – sprawdź, czy agent działa");
 }
+
+const BUTTON_GROUPS: [string, string, [string, string][]][] = [
+  ["Przyciski", "", BUTTONS],
+  [
+    "Pauza i sesja",
+    "Zakończenie jazdy zatrzymuje grę i pyta o potwierdzenie: drugie naciśnięcie kończy, pauza wraca do jazdy. W sesji grupowej pauzuje i kończy instruktor. Potrzebny jest Custom Shaders Patch.",
+    SESSION_BUTTONS,
+  ],
+];
 
 export function ControlsPage({
   data,
@@ -962,92 +972,96 @@ export function ControlsPage({
                 </label>
               </section>
 
-              <section className="panel controls-section">
-                <h2>Przyciski</h2>
-                <div className="table-wrap">
-                  <table>
-                    <tbody>
-                      {BUTTONS.map(([id, label]) => {
-                        const s = shown.sections[id] ?? {};
-                        const same = sameBinding(shown.sections, id, [
-                          "BUTTON",
-                          "KEY",
-                        ]);
-                        const button =
-                          s.BUTTON && s.BUTTON !== "-1"
-                            ? `${deviceName(s.JOY)} · przycisk ${Number(s.BUTTON) + 1}`
-                            : "";
-                        const key =
-                          s.KEY && s.KEY !== "-1"
-                            ? `klawisz ${keyName(s.KEY)}`
-                            : "";
-                        return (
-                          <tr key={id}>
-                            <td>{label}</td>
-                            <td
-                              className={
-                                isOwn(id, "BUTTON") || isOwn(id, "KEY")
-                                  ? "controls-own"
-                                  : "muted"
-                              }
-                            >
-                              {[button, key].filter(Boolean).join(" · ") || "—"}
-                              {same.length > 0 && (
-                                <div className="controls-clash">
-                                  To samo steruje:{" "}
-                                  {same.map((u) => u.label).join(", ")}
-                                </div>
-                              )}
-                            </td>
-                            <td className="controls-buttons">
-                              <button
-                                className="text-button"
-                                disabled={!canEdit || !!busy}
-                                onClick={() =>
-                                  void capture("button", (r) => {
-                                    const d = r.device as Device;
-                                    void bind(
-                                      id,
-                                      label,
-                                      {
-                                        JOY: d.product_guid,
-                                        BUTTON: String(r.button),
-                                      },
-                                      d,
-                                    );
-                                  })
+              {BUTTON_GROUPS.map(([title, hint, buttons]) => (
+                <section className="panel controls-section" key={title}>
+                  <h2>{title}</h2>
+                  {hint && <p className="muted">{hint}</p>}
+                  <div className="table-wrap">
+                    <table>
+                      <tbody>
+                        {buttons.map(([id, label]) => {
+                          const s = shown.sections[id] ?? {};
+                          const same = sameBinding(shown.sections, id, [
+                            "BUTTON",
+                            "KEY",
+                          ]);
+                          const button =
+                            s.BUTTON && s.BUTTON !== "-1"
+                              ? `${deviceName(s.JOY)} · przycisk ${Number(s.BUTTON) + 1}`
+                              : "";
+                          const key =
+                            s.KEY && s.KEY !== "-1"
+                              ? `klawisz ${keyName(s.KEY)}`
+                              : "";
+                          return (
+                            <tr key={id}>
+                              <td>{label}</td>
+                              <td
+                                className={
+                                  isOwn(id, "BUTTON") || isOwn(id, "KEY")
+                                    ? "controls-own"
+                                    : "muted"
                                 }
                               >
-                                <Gamepad2 size={14} />
-                                Ustaw
-                              </button>
-                              <KeyCapture
-                                disabled={!canEdit}
-                                onKey={(code) =>
-                                  void bind(id, label, { KEY: code })
-                                }
-                              />
-                              <button
-                                className="text-button"
-                                disabled={!canEdit}
-                                onClick={() =>
-                                  set(id, {
-                                    JOY: "-1",
-                                    BUTTON: "-1",
-                                    KEY: "-1",
-                                  })
-                                }
-                              >
-                                <X size={14} />
-                              </button>
-                            </td>
-                          </tr>
-                        );
-                      })}
-                    </tbody>
-                  </table>
-                </div>
-              </section>
+                                {[button, key].filter(Boolean).join(" · ") ||
+                                  "—"}
+                                {same.length > 0 && (
+                                  <div className="controls-clash">
+                                    To samo steruje:{" "}
+                                    {same.map((u) => u.label).join(", ")}
+                                  </div>
+                                )}
+                              </td>
+                              <td className="controls-buttons">
+                                <button
+                                  className="text-button"
+                                  disabled={!canEdit || !!busy}
+                                  onClick={() =>
+                                    void capture("button", (r) => {
+                                      const d = r.device as Device;
+                                      void bind(
+                                        id,
+                                        label,
+                                        {
+                                          JOY: d.product_guid,
+                                          BUTTON: String(r.button),
+                                        },
+                                        d,
+                                      );
+                                    })
+                                  }
+                                >
+                                  <Gamepad2 size={14} />
+                                  Ustaw
+                                </button>
+                                <KeyCapture
+                                  disabled={!canEdit}
+                                  onKey={(code) =>
+                                    void bind(id, label, { KEY: code })
+                                  }
+                                />
+                                <button
+                                  className="text-button"
+                                  disabled={!canEdit}
+                                  onClick={() =>
+                                    set(id, {
+                                      JOY: "-1",
+                                      BUTTON: "-1",
+                                      KEY: "-1",
+                                    })
+                                  }
+                                >
+                                  <X size={14} />
+                                </button>
+                              </td>
+                            </tr>
+                          );
+                        })}
+                      </tbody>
+                    </table>
+                  </div>
+                </section>
+              ))}
 
               <section className="panel controls-section">
                 <h2>Skrzynia H</h2>

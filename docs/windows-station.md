@@ -31,7 +31,7 @@ Podaj rzeczywisty folder dokumentów użytkownika gry, również jeśli znajduje
 Uruchamiaj agenta po zalogowaniu tego samego użytkownika Windows, który uruchamia Steam i grę.
 Token nie jest argumentem procesu i nie trafia do logów programu.
 
-Opcjonalnie: `--voice zofia|marek|system` (głos komunikatów; naturalny głos wymaga
+Opcjonalnie: `--voice marek|zofia|system` (głos komunikatów; naturalny głos wymaga
 `pip install -e "./agent[voice]"` i internetu – typowe frazy dla zakrętów toru agent nagrywa w tle
 podczas ładowania gry, więc w trakcie jazdy nie czeka na sieć; bez sieci i pakietu czyta polski głos
 Windows, a bez polskiego głosu komunikaty są pomijane) oraz `--screen` (otwiera ekran stanowiska

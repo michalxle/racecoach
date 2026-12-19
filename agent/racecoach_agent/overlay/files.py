@@ -167,6 +167,19 @@ class AppFiles:
     def clear_setup(self):
         (self.folder / "setup.json").unlink(missing_ok=True)
 
+    def take_request(self):
+        """Prośba kursanta z gry (aplikacja Lua), np. "finish" po potwierdzeniu końca jazdy; każda odczytana raz."""
+        path = self.folder / "session_request.json"
+        try:
+            action = json.loads(path.read_text(encoding="utf-8")).get("action")
+        except (OSError, ValueError, AttributeError):
+            return None     # brak pliku albo zapis w toku
+        path.unlink(missing_ok=True)
+        return action
+
+    def clear_request(self):
+        (self.folder / "session_request.json").unlink(missing_ok=True)
+
     def update(self, state, reference, desktop_overlay):
         live = state.get("live") or {}
         session = state.get("session") or {}
@@ -175,6 +188,8 @@ class AppFiles:
                 "ref_label": (state.get("ref") or {}).get("label", ""), "layout": state.get("layout") or {},
                 "screen": screen_size(self.documents), "desktop_overlay": bool(desktop_overlay),
                 "ghost": bool(state.get("ghost")),
+                # Trwająca jazda dla przycisków sesji (session.lua); None = bez jazdy.
+                "ride": state.get("ride"),
                 # Wezwanie do boksu: aplikacja Lua rysuje wtedy drogę do alei zamiast znacznika wzorca.
                 "pit": {k: (state.get("pit") or {}).get(k) for k in ("active", "status", "ready", "box")} if state.get("pit") else None,
                 # Po przeładowaniu w boksie aplikacja Lua sama sadza kursanta w aucie.

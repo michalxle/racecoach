@@ -28,7 +28,8 @@ BUTTONS = {
     "TURBOUP": "Turbo +", "TURBODN": "Turbo −", "ENGINE_BRAKE_UP": "Hamowanie silnikiem +", "ENGINE_BRAKE_DN": "Hamowanie silnikiem −",
     "KERS": "KERS", "DRS": "DRS", "ACTION_HEADLIGHTS": "Światła", "ACTION_HEADLIGHTS_FLASH": "Mignięcie światłami", "ACTION_HORN": "Klakson",
     "GLANCELEFT": "Spojrzenie w lewo", "GLANCERIGHT": "Spojrzenie w prawo", "GLANCEBACK": "Spojrzenie do tyłu",
-    "ACTION_CHANGE_CAMERA": "Zmiana kamery"}
+    "ACTION_CHANGE_CAMERA": "Zmiana kamery", "RACECOACH_PAUSE": "Pauza i powrót do jazdy", "RACECOACH_START": "Wyjazd na tor",
+    "RACECOACH_PITS": "Powrót do boksu", "RACECOACH_RESTART": "Sesja od nowa", "RACECOACH_FINISH": "Zakończenie jazdy"}
 GEARS = {**{f"GEAR_{n}": f"Bieg {n}" for n in range(1, 8)}, "GEAR_R": "Wsteczny"}
 BINDING = {"JOY", "JOY_MODIFICATOR", "AXLE", "BUTTON", "BUTTON_MODIFICATOR", "MIN", "MAX"}
 

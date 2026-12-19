@@ -162,12 +162,13 @@ class OverlayServer:
             def change(self, method):
                 path = self.path.split("?", 1)[0]
                 try:
-                    if not self.trusted():
-                        return self.send(403, b"Niedozwolone", "text/plain; charset=utf-8")
                     length = int(self.headers.get("Content-Length") or 0)
                     if length > MAX_BODY:
                         return self.send(413, b"Za duze", "text/plain")
+                    # Treść czytamy także przed odmową: z nieodczytaną Windows zrywa połączenie, zanim dotrze odpowiedź.
                     body = self.rfile.read(length) if length else b"{}"
+                    if not self.trusted():
+                        return self.send(403, b"Niedozwolone", "text/plain; charset=utf-8")
                     if method == "POST" and path == "/api/local/connection" and outer.connection is not None:
                         return self.save_connection(body)
                     return self.forward(method, path, body)

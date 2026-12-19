@@ -117,6 +117,8 @@ te same ustawienia, co w Content Managerze.
   i go puść albo naciśnij i puść przycisk. Kierunek i zakres pedału wychodzą z pomiaru; „Odwróć” zamienia je ręcznie,
   a „Sprawdź pedały” pokazuje na żywo, co zobaczy gra – agent odczyta urządzenie przez DirectInput (jak gra).
   Jeden przycisk albo klawisz ma tylko jedną funkcję: zajęty panel proponuje przenieść, a powtórzeń nie zapisze.
+- **Pauza i sesja:** osobne przyciski na pauzę, wyjazd na tor, powrót do boksu, sesję od nowa i zakończenie jazdy – bez klawiatury.
+  Wymagają Custom Shaders Patch. W sesji grupowej nie ma pauzy, sesji od nowa ani zakończenia, a w wyścigu sesji od nowa.
   Panel ostrzega, gdy ta sama oś steruje dwiema rzeczami albo urządzenie nie jest podłączone do stanowiska.
   „Klawisz”: kliknij i naciśnij klawisz na komputerze, przy którym siedzisz.
 - **Baza kierownicy (jak w DD Control):** moc, kąt obrotu, efekty z gry i bazy, blokada i filtry, dla OpenFFBoard
@@ -153,7 +155,11 @@ te same ustawienia, co w Content Managerze.
 - **Szybki przejazd:** kursant wybiera w Przeglądzie auto, tor, warunki i stanowisko. Instruktor widzi zgłoszenie
   na górze każdej strony panelu (z sygnałem dźwiękowym) i je zatwierdza albo odrzuca z powodem. Zgłoszenie bez
   decyzji wygasa po 30 minutach.
-- Kursant może zakończyć swoją jazdę przyciskiem „Zakończ jazdę” w Przeglądzie.
+- **Koniec jazdy:** przycisk „Zakończenie jazdy” na kierownicy (gra staje i pyta; drugie naciśnięcie kończy, pauza wraca do jazdy),
+  „Zakończ jazdę” na ekranie stanowiska albo w Przeglądzie, albo wyjście z gry. Ekran stanowiska pokazuje potem podsumowanie.
+- **Koniec czasu:** sesja indywidualna trwa tyle minut jazdy, ile ma scenariusz (bez pauz i bez czekania przed wyjazdem). Lektor
+  zapowiada ostatnią minutę, a po czasie kursant kończy okrążenie i gra się zamyka, najpóźniej po 5 minutach (na długich torach
+  dłużej). Zegar w grze ma 30 minut zapasu. Wyścig kończą okrążenia, a sesję grupową instruktor.
 
 ## Limit mocy i zatrzymanie awaryjne bazy
 
@@ -212,12 +218,12 @@ Przejazd pokazywany przez instruktora widać także bez logowania.
 
 **Komunikaty głosowe:** wiadomości instruktora, wezwania do boksu, zmiany ABS/TC i odliczanie startu są
 czytane zawsze. Wskazówki po okrążeniu („Zakręt 3: hamuj później.”) to opcja sesji „Więcej opcji →
-Wskazówki głosowe po okrążeniu” (domyślnie włączona). Głos neuronowy Microsoft (domyślnie William)
+Wskazówki głosowe po okrążeniu” (domyślnie włączona). Głos neuronowy Microsoft (domyślnie Marek)
 wymaga internetu i pakietu `edge-tts` (instalowany przez `START-Stanowisko.bat`); nagrane
 frazy są zapamiętywane. Bez internetu agent czyta polskim głosem Windows (`--voice system` wymusza go).
-Do wyboru: `william` (domyślny, męski, lekko głębszy, wielojęzyczny), `zofia` (polski, kobiecy, spokojny),
-`marek` (polski, męski), `ava` i `andrew` (wielojęzyczne – płynniejsza intonacja, lekki obcy akcent). Wybór na stanowisku
-(zapamiętywany): `START-Stanowisko.bat -Voice ava`. Próbka domyślnego głosu: `docs/probki-glosow`.
+Do wyboru: `marek` (domyślny, polski, męski) i `zofia` (polski, kobiecy) oraz wielojęzyczne `william`, `ava` i `andrew`.
+Wielojęzyczne same zgadują język zdania, więc krótkie komunikaty potrafią przekręcić. Wybór na stanowisku
+(zapamiętywany): `START-Stanowisko.bat -Voice zofia`. Próbka domyślnego głosu: `docs/probki-glosow`.
 Gdy nie ma ani jednego, ani drugiego, karta stanowiska w panelu pokazuje ostrzeżenie „Głos: …”.
 Na czas komunikatu agent **ścisza samą grę** (proces `acs.exe` w mikserze Windows) do 25% i płynnie
 przywraca głośność po komunikacie – głos przebija się przez silnik, a inne programy się nie zmieniają.
@@ -275,7 +281,7 @@ Parametry dopisuje się po nazwie pliku w PowerShell/cmd, np. `.\START-Admin.bat
 | `-Hardware openffboard` / `ffbeast` `-DDControl "C:\sim_soft\wheel-control"` `-MaxStrength 25` | Zdalne profile bazy DD przez projekt `wheel-control` (zapamiętywane). Zamknij wtedy GUI DD Control/Configurator. Bez tego gra używa kierownicy normalnie. |
 | `-NoOverlayWindow` | Bez okna nakładek nad grą (i bez instalacji PySide6); zostają aplikacje RaceCoach w grze. |
 | `-Kiosk` | Przy starcie sesji otwiera ekran kierowcy w Edge na pełnym ekranie. |
-| `-Voice ava` | Głos komunikatów: `william` (domyślny), `zofia`, `marek`, `ava`, `andrew`, `system`. Zapamiętywany. |
+| `-Voice zofia` | Głos komunikatów: `marek` (domyślny), `zofia`, `william`, `ava`, `andrew`, `system`. Zapamiętywany. |
 | `-Duck 25` | Głośność gry w % na czas komunikatu głosowego (domyślnie 25; `100` = bez ściszania). |
 | `-OverlaySafe` | Okno nakładek rysowane bez GPU – gdy nakładki migają na danej karcie graficznej. |
 | `-KeepVideo` | Nie zmieniaj trybu wyświetlania gry (domyślnie agent uruchamia AC w oknie bez ramki na cały ekran). |
