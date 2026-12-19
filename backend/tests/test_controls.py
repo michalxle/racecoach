@@ -8,16 +8,16 @@ from types import SimpleNamespace
 
 import pytest
 
-from racecoach.controls import bindings_for, effective, merge, problems, store_import
+from racecoach.controls import bindings_for, effective, merge, own_bindings_win, problems, store_import
 from racecoach.demo import seed
 from racecoach.readiness import controls_item
 from racecoach.security import password_hash
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "agent"))
-from racecoach_agent.controls_profile import export_ini, import_profile, missing_devices, parse_ini
+from racecoach_agent.controls_profile import export_ini, import_profile, missing_devices, parse_ini, without_clutch
 from racecoach_agent.dinput import capture, numbered
 from racecoach_agent.hardware import Hardware
-from racecoach_agent.live_car import ControlsFile
+from racecoach_agent.live_car import ControlsFile, PedalWatch
 
 INI = ("[HEADER]\nINPUT_METHOD=WHEEL\n[CONTROLLERS]\nCON0=Baza\nPGUID0={AAA}\nCON1=Pedaly\nPGUID1={BBB}\n"
        "[STEER]\nJOY=0\nAXLE=0\nFF_GAIN=0.8\n[THROTTLE]\nJOY=1\nAXLE=2\n[GEARUP]\nJOY=0\nBUTTON=5\n")
@@ -208,6 +208,101 @@ def test_trainee_mapping_for_absent_hardware_leaves_the_station_mapping():
     merged = merge(base, bindings_for(own, base, ATTACHED))
     assert merged["sections"]["STEER"] == {"JOY": "{AAA}", "AXLE": "0", "FF_GAIN": "0.5"} and merged["sections"]["THROTTLE"]["GAMMA"] == "2"
     assert bindings_for(own, base, None) == own
+
+
+def pedal(*values, rest=None):
+    """Pedał, którego oś przyjmuje kolejne wartości; ostatnia zostaje."""
+    class Source:
+        calls = 0
+
+        def snapshot(self):
+            self.calls += 1
+            return [{"name": "Pedaly", "product_guid": "{BBB}", "instance_guid": "{BBB}",
+                     "state": {"axes": [0.5, values[min(self.calls, len(values)) - 1]], "buttons": []}}]
+
+    ticks = iter(range(100_000))
+    found = capture("pedal", source=Source(), sleep=lambda s: None, clock=lambda: next(ticks) / 50)
+    return found["axis"], found["from"], found["to"]
+
+
+def test_pedal_direction_comes_from_the_released_position():
+    assert pedal(.02, .02, .4, .97, .97, .5, .02) == (1, .02, .97)
+    assert pedal(.98, .98, .6, .05, .05, .5, .98) == (1, .98, .05)                   # oś odwrócona
+    # Pierwszy raport dopiero przy wciśniętym pedale: stara wersja brała puszczenie za wciśnięcie i hamulec był stale włączony.
+    assert pedal(0.0, 0.0, .05, .05, .4, .8, .98) == (1, .98, 0.0)
+    assert pedal(.5, .5, 1.0, .7, .1, .1, .6, 1.0) == (1, 1.0, .1)
+    with pytest.raises(RuntimeError, match="do końca"):
+        pedal(.02, .02, .22, .22)
+
+
+def test_automatic_clutch_is_on_when_the_wheel_has_no_clutch(tmp_path):
+    wheel = "[HEADER]\nINPUT_METHOD=WHEEL\n"
+    assert without_clutch(wheel) and without_clutch(wheel + "[CLUTCH]\nJOY=-1\nAXLE=2\n") and without_clutch(wheel + "[CLUTCH]\nJOY=0\nAXLE=-1\n")
+    assert not without_clutch(wheel + "[CLUTCH]\nJOY=0\nAXLE=2\n") and not without_clutch("[HEADER]\nINPUT_METHOD=KEYBOARD\n")
+
+
+def test_held_brake_is_reported_only_when_the_car_cannot_move():
+    now = [0.0]
+    watch = PedalWatch(clock=lambda: now[0])
+
+    def drive(seconds, **state):
+        seen = []
+        for _ in range(int(seconds * 10)):
+            now[0] += .1
+            seen.append(watch.update(**{"gas": .8, "brake": 1.0, "gear": 2, "speed": 0.1, **state}))
+        return seen.count(True)
+
+    assert drive(2) == 0 and drive(5, gear=1) == 0 and drive(5, gas=0) == 0      # krótko, na luzie, bez gazu
+    assert drive(5) == 1 and "100%" in watch.problem and drive(5) == 0           # jeden komunikat
+    assert drive(1, brake=0) == 0 and watch.problem == ""
+    assert drive(10, speed=90) == 0
+
+
+def press(*frames, axes=(0.0,)):
+    """Urządzenie, którego przyciski zmieniają się co odczyt; ostatni stan zostaje."""
+    class Source:
+        calls = 0
+
+        def snapshot(self):
+            self.calls += 1
+            return [{"name": "Przyciski", "product_guid": "{DDD}", "instance_guid": "{DDD}",
+                     "state": {"axes": list(axes), "buttons": list(frames[min(self.calls, len(frames)) - 1])}}]
+
+    ticks = iter(range(10_000))
+    return capture("button", source=Source(), sleep=lambda s: None, clock=lambda: next(ticks) / 10)
+
+
+def test_button_held_all_the_time_is_not_taken_for_a_press():
+    # Przycisk 7 (indeks 6) jest stale włączony i widać go dopiero w raporcie wywołanym naciśnięciem przycisku 3.
+    assert press([], [], [6, 2], [6, 2], [6])["button"] == 2
+    assert press([], [6], [6], [6, 2])["button"] == 2
+    assert press([6], [6], [6, 2], axes=(0.3,))["button"] == 2       # urządzenie już raportowało: liczy się samo naciśnięcie
+    assert press([], [4], [4], [])["button"] == 4                    # zwykłe naciśnięcie i puszczenie
+    assert press([6], [], [6], axes=(0.3,))["button"] == 6           # puszczony i naciśnięty ponownie
+    with pytest.raises(RuntimeError, match="Przycisk 7"):
+        press([], [6])
+    assert press([]) is None
+
+
+def test_one_button_or_key_has_one_function(logged):
+    station = logged.post("/api/stations", json={"name": "Laptop"}).json()["id"]
+    put = lambda sections: logged.put(f"/api/stations/{station}/controls", json={"sections": sections})
+    seven = {"JOY": "{AAA}", "BUTTON": "6"}
+    reply = put({"ACTION_HORN": seven, "GLANCELEFT": {**seven, "JOY": "{aaa}"}})
+    assert reply.status_code == 422 and reply.json()["detail"] == "Jeden przycisk 7 może mieć tylko jedną funkcję, a steruje: Klakson, Spojrzenie w lewo"
+    assert put({"ACTION_HORN": {"KEY": "0x48"}, "DRS": {"KEY": "72"}}).status_code == 422
+    assert put({"ACTION_HORN": seven, "SHIFTER": {"ACTIVE": "1", "JOY": "{AAA}", "GEAR_2": "6"}}).status_code == 422
+    # Inne urządzenie, kombinacja z przyciskiem pomocniczym, wyłączona skrzynia i puste pola to nie powtórzenia.
+    assert put({"ACTION_HORN": {**seven, "KEY": "-1"}, "GLANCELEFT": {"JOY": "{BBB}", "BUTTON": "6", "KEY": "-1"}, "DRS": {**seven, "BUTTON_MODIFICATOR": "2"},
+                "KERS": {"JOY": "-1", "BUTTON": "6", "KEY": ""}, "SHIFTER": {"ACTIVE": "0", "JOY": "{AAA}", "GEAR_2": "6"}}).status_code == 200
+
+
+def test_trainee_button_is_released_from_the_station_function():
+    base = {"devices": [], "sections": {"ACTION_HORN": {"JOY": "{AAA}", "BUTTON": "6", "KEY": "0x48"}, "DRS": {"JOY": "{AAA}", "BUTTON": "1"}}}
+    own = {"sections": {"GLANCELEFT": {"JOY": "{AAA}", "BUTTON": "6"}}}
+    sections = own_bindings_win(merge(base, own), own)["sections"]
+    assert sections["ACTION_HORN"] == {"JOY": "{AAA}", "BUTTON": "-1", "KEY": "0x48"}
+    assert sections["GLANCELEFT"]["BUTTON"] == "6" and sections["DRS"]["BUTTON"] == "1"
 
 
 def test_trainee_saves_only_own_settings_and_they_join_the_station_profile(logged):

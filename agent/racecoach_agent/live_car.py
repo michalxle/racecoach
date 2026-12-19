@@ -84,6 +84,29 @@ def parse_key(value):
     return code if 0 < code < 256 else None
 
 
+class PedalWatch:
+    """Wykrywa hamulec stale wciśnięty: kursant dodaje gazu na biegu, a auto stoi (zwykle odwrócona oś hamulca)."""
+    HOLD_S = 3.0
+
+    def __init__(self, clock=time.monotonic):
+        self.clock, self.since, self.problem = clock, None, ""
+
+    def update(self, gas, brake, gear, speed):
+        """Zwraca True w chwili wykrycia. ``gear`` jak w pamięci gry: 0 = wsteczny, 1 = luz."""
+        if brake < 0.1 or speed > 5:
+            self.since, self.problem = None, ""
+            return False
+        if gas < 0.3 or brake < 0.2 or gear == 1:
+            self.since = None
+            return False
+        self.since = self.since if self.since is not None else self.clock()
+        if self.problem or self.clock() - self.since < self.HOLD_S:
+            return False
+        self.problem = (f"Hamulec jest cały czas wciśnięty ({brake:.0%}), więc auto nie rusza. Zakończ jazdę i w „Sterowanie i sprzęt” "
+                        "kliknij „Odwróć” przy hamulcu albo ustaw go ponownie")
+        return True
+
+
 def game_controllers():
     """Kierownice, pedały i pady, które widzi gra (DirectInput); None = nie da się sprawdzić."""
     if os.name != "nt":

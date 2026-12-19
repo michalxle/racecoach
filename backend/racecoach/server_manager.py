@@ -86,7 +86,8 @@ def server_car_settings(settings):
               "DAMAGE_MULTIPLIER": str(settings["damage"]),
               "ABS_ALLOWED": ASSIST_ALLOWED[settings["abs"]], "TC_ALLOWED": ASSIST_ALLOWED[settings["tc"]],
               "STABILITY_ALLOWED": "1" if settings["stability"] else "0",
-              "AUTOCLUTCH_ALLOWED": "1" if settings["auto_clutch"] else "0",
+              # Zawsze dozwolone: stanowisko bez pedału sprzęgła nie ruszy bez niego. Wyłącza je agent w assists.ini.
+              "AUTOCLUTCH_ALLOWED": "1",
               "TYRE_BLANKETS_ALLOWED": "1" if settings["tyre_blankets"] else "0"}
     if settings.get("tyres"):
         values["LEGAL_TYRES"] = settings["tyres"]

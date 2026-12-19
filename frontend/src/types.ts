@@ -160,6 +160,7 @@ export type CarLive = {
   fuel?: number | null;
   max_fuel?: number | null;
   focus_lost?: boolean;
+  pedal_problem?: string;
   conditions?: { issues: string[] } | null;
   compound: string;
   compounds?: { short: string; name: string }[];

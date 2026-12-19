@@ -113,8 +113,9 @@ te same ustawienia, co w Content Managerze.
 - **Profil stanowiska** (instruktor): sprzęt danego komputera. „Wczytaj z gry na stanowisku” importuje
   obecne `controls.ini` jako punkt wyjścia. **Ustawienia kursanta** (kursant albo instruktor): np. siła FFB,
   kąt kierownicy, zakres pedałów, przyciski – nakładane na profil stanowiska przy jego jeździe.
-- **Ustaw (porusz osią / naciśnij przycisk):** wybierz stanowisko, przy którym siedzi kursant, kliknij i w ciągu
-  10 s porusz osią albo naciśnij przycisk – agent odczyta urządzenie przez DirectInput (jak gra).
+- **Ustaw:** wybierz stanowisko, przy którym siedzi kursant, kliknij i w ciągu 10 s skręć kierownicą, wciśnij pedał do końca
+  i go puść albo naciśnij i puść przycisk. Kierunek i zakres pedału wychodzą z pomiaru; „Odwróć” zamienia je ręcznie – agent odczyta urządzenie przez DirectInput (jak gra).
+  Jeden przycisk albo klawisz ma tylko jedną funkcję: zajęty panel proponuje przenieść, a powtórzeń nie zapisze.
   Panel ostrzega, gdy ta sama oś steruje dwiema rzeczami albo urządzenie nie jest podłączone do stanowiska.
   „Klawisz”: kliknij i naciśnij klawisz na komputerze, przy którym siedzisz.
 - **Baza kierownicy (jak w DD Control):** moc, kąt obrotu, efekty z gry i bazy, blokada i filtry, dla OpenFFBoard
@@ -360,6 +361,7 @@ Folder `.local` nie trafia do Git. Żeby zacząć od zera: zatrzymaj oba okna i 
 | Tor nie ma na liście | Tor bez `ai\fast_lane.ai` nie da się wyeksportować automatycznie. |
 | „…nie ma Custom Shaders Patch z WeatherFX” | Na karcie stanowiska kliknij „Przygotuj stanowisko”. |
 | Auto nie reaguje na kierownicę albo pedały | Na karcie stanowiska „Co działa, a co nie” → Kierownica i pedały podaje powód: urządzenie niepodłączone, oś nieprzypisana albo jedna oś przypisana do dwóch rzeczy. Popraw w „Sterowanie i sprzęt”, zapisz i uruchom jazdę od nowa. |
+| Gaz działa na luzie, a na biegu auto nie rusza | Hamulec jest stale wciśnięty: w „Sterowanie i sprzęt” kliknij przy nim „Odwróć” albo „Ustaw”. Bez pedału sprzęgła agent sam włącza automatyczne sprzęgło. |
 | „Ustaw” przypisuje pedał zamiast kierownicy | Wersja sprzed poprawki: zaktualizuj centralę i program stanowiska. |
 | „Za duży profil sterowania” | Wersja sprzed poprawki odrzucała pliki z Content Managera: zaktualizuj centralę. |
 | „Kontroler pogody RaceCoach nie uruchomił się” | WeatherFX wyłączony albo gra uruchomiona przez Content Managera z innym kontrolerem; sprawdź `cfg\extension\weather_fx.ini` i log CSP. |

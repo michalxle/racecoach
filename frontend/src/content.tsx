@@ -338,7 +338,11 @@ export function CarSettingsFields({
       {assist("abs", "ABS")}
       {assist("tc", "Kontrola trakcji")}
       {number("stability", "Kontrola stabilności (%)", 100)}
-      {toggle("auto_clutch", "Automatyczne sprzęgło", "Wyłączone")}
+      {toggle(
+        "auto_clutch",
+        "Automatyczne sprzęgło",
+        "Wyłączone (bez pedału sprzęgła włączy się samo)",
+      )}
       {toggle("tyre_blankets", "Koce grzewcze opon", "Wyłączone (zimne opony)")}
     </div>
   );

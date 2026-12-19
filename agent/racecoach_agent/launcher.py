@@ -11,6 +11,7 @@ from os import environ
 from pathlib import Path
 
 from . import car_settings as car
+from .controls_profile import without_clutch
 from .csp_weather import CspWeather
 from .borderless import VideoFile, make_borderless
 from .live_car import ControlsFile, SetupFile
@@ -204,11 +205,15 @@ class Launcher:
                 self.weather.enable(scenario["conditions"])
                 self.weather_active = True
             # Asysty i tempo zużycia także w sesji grupowej: serwer tylko pozwala/zabrania, włącza je klient.
-            self.assists.apply(scenario.get("car_settings"), {"IDEAL_LINE": "0"} if scenario.get("replay") else None)
             if self.controls_profile and self.controls_profile.get("sections"):
                 absent = self.controls.write_profile(self.controls_profile)
                 if absent:
                     log.warning("Sterowanie: nie podłączono urządzeń z profilu: %s", ", ".join(absent))
+            extra = {"IDEAL_LINE": "0"} if scenario.get("replay") else {}
+            if self.controls.path.exists() and without_clutch(self.controls.path.read_text(encoding="utf-8-sig", errors="replace")):
+                # Bez sprzęgła silnik jest po wbiciu biegu na sztywno połączony ze stojącymi kołami i nie reaguje na gaz.
+                extra["AUTO_CLUTCH"] = "1"
+            self.assists.apply(scenario.get("car_settings"), extra)
             # Brak klawiszy ABS/TC nie blokuje jazdy – tylko sterowania asystami z panelu.
             try:
                 self.assist_keys, self.controls_error = self.controls.prepare(), ""

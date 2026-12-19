@@ -153,6 +153,9 @@ export function CarLiveControls({
           obraz gry, żeby przejąć sterowanie.
         </div>
       )}
+      {live.pedal_problem && (
+        <div className="notice error">{live.pedal_problem}.</div>
+      )}
       {!!live.conditions?.issues?.length && (
         <div className="notice warning">
           Inne warunki niż w scenariuszu – {live.conditions.issues.join("; ")}.

@@ -3987,6 +3987,11 @@ label.toggle-archived input {
 .controls-row strong {
   min-width: 150px;
 }
+.controls-clash {
+  color: var(--red, #b3261e);
+  font-size: 12px;
+  margin-top: 2px;
+}
 .controls-own,
 .controls-own input {
   color: #b35c2e;

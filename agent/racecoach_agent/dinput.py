@@ -204,20 +204,46 @@ AXIS_MOVE = 0.15
 UNREPORTED = (0.0, 0.5, 1.0)   # wartości, które DirectInput podaje, dopóki urządzenie nie wyśle pierwszego raportu
 
 
+def measure_pedal(di, found, deadline, poll, clock, sleep):
+    """Śledzi znaleziony pedał do puszczenia: "from" = spoczynek, "to" = wciśnięty do końca. Spoczynek to wartość po puszczeniu, więc
+    kierunek jest pewny także wtedy, gdy pierwszy raport przyszedł w połowie ruchu."""
+    guid, axis = found["device"]["product_guid"], found["axis"]
+    value = low = high = found["to"]
+    low, high = min(low, found["from"]), max(high, found["from"])
+    steady, since = value, clock()
+    while clock() < deadline:
+        for d in di.snapshot():
+            if d["product_guid"] == guid and d["state"]:
+                value = d["state"]["axes"][axis]
+        low, high = min(low, value), max(high, value)
+        if abs(value - steady) > 0.02:
+            steady, since = value, clock()
+        peak = high if abs(high - value) > abs(value - low) else low
+        # Po puszczeniu pedał jest daleko od skrajnego położenia, do którego doszedł, i stoi.
+        if clock() - since >= 0.5 and abs(peak - value) >= 0.3 and peak != found["from"]:
+            break
+        sleep(poll)
+    peak = high if abs(high - value) > abs(value - low) else low
+    if abs(peak - value) < 0.3:
+        raise RuntimeError("Pedał ruszył się za mało. Wciśnij go do końca i puść")
+    return {**found, "from": value, "to": peak, "calibrated": True}
+
+
 def capture(kind, timeout=10.0, poll=0.02, source=None, clock=None, sleep=None):
-    """Czeka na naciśnięcie przycisku (kind="button") albo wyraźny ruch osi (kind="axis").
+    """Czeka na naciśnięcie przycisku (kind="button"), wyraźny ruch osi (kind="axis") albo wciśnięcie i puszczenie pedału ("pedal").
 
     Zwraca {"device": {name, product_guid}, "button": n} albo {"device", "axis": n, "from": v0, "to": v1}
     (wartości 0..1; "to" > "from" = oś rośnie przy wciśnięciu), None po upływie czasu.
 
     Urządzenie USB wysyła raport dopiero przy zmianie. Do tego czasu DirectInput pokazuje wartości domyślne, więc pierwszy raport
     pedałów (np. 0% → 100% w spoczynku) wygląda jak ruch. Taki skok tylko ustala punkt wyjścia.
+    Tak samo przycisk stale wciśnięty (np. przełącznik): pojawia się w pierwszym raporcie, więc liczy się dopiero po puszczeniu.
     """
     import time
     clock, sleep = clock or time.monotonic, sleep or time.sleep
     di = source or DirectInput()
     try:
-        baseline, reported = {}, set()
+        baseline, reported, held = {}, set(), {}
         deadline = clock() + timeout
         while clock() < deadline:
             moves = []
@@ -230,9 +256,18 @@ def capture(kind, timeout=10.0, poll=0.02, source=None, clock=None, sleep=None):
                     reported.add(key)
                 device = {"name": d["name"], "product_guid": d["product_guid"]}
                 if kind == "button":
-                    pressed = [b for b in state["buttons"] if b not in before["buttons"]]
-                    if pressed:
-                        return {"device": device, "button": pressed[0]}
+                    now = set(state["buttons"])
+                    waiting = held.setdefault(key, (device, set()))[1]
+                    released = waiting - now
+                    if released:
+                        return {"device": device, "button": min(released)}
+                    before["buttons"] = [b for b in before["buttons"] if b in now]   # puszczony można nacisnąć ponownie
+                    pressed = now - waiting - set(before["buttons"])
+                    if pressed and key in reported:
+                        return {"device": device, "button": min(pressed)}
+                    waiting |= pressed
+                    if pressed or state["axes"] != before["axes"]:
+                        reported.add(key)
                 else:
                     if key not in reported and state["axes"] != before["axes"]:
                         reported.add(key)
@@ -242,8 +277,11 @@ def capture(kind, timeout=10.0, poll=0.02, source=None, clock=None, sleep=None):
             # Oś, która ruszyła się najbardziej ze wszystkich urządzeń; 15% zakresu to przy kierownicy 900° ok. 135° obrotu.
             move, found = max(moves, key=lambda m: m[0], default=(0, None))
             if move > AXIS_MOVE:
-                return found
+                return found if kind == "axis" else measure_pedal(di, found, deadline, poll, clock, sleep)
             sleep(poll)
+        for device, stuck in held.values():
+            if stuck:
+                raise RuntimeError(f"Przycisk {min(stuck) + 1} urządzenia „{device['name']}” jest cały czas wciśnięty. Naciśnij i puść wybrany przycisk")
         return None
     finally:
         if source is None:

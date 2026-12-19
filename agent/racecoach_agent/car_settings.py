@@ -118,9 +118,9 @@ def check(settings, applied):
     if applied.get("tyre_blankets") is not None:
         compare("koce grzewcze", bool(applied["tyre_blankets"]) == settings["tyre_blankets"],
                 "koce grzewcze: " + ("włączone" if applied["tyre_blankets"] else "wyłączone") + " w grze")
-    if applied.get("auto_clutch") is not None:
-        compare("automatyczne sprzęgło", bool(applied["auto_clutch"]) == settings["auto_clutch"],
-                "automatyczne sprzęgło: " + ("włączone" if applied["auto_clutch"] else "wyłączone") + " w grze")
+    # Gra podaje tu, czy automatyczne sprzęgło jest dozwolone, nie czy działa: 1 także przy AUTO_CLUTCH=0.
+    if applied.get("auto_clutch") is not None and settings["auto_clutch"]:
+        compare("automatyczne sprzęgło", bool(applied["auto_clutch"]), "automatyczne sprzęgło: wyłączone w grze")
     if applied.get("stability") is not None:
         compare("kontrola stabilności", _rate_matches(applied["stability"], settings["stability"]),
                 f"kontrola stabilności: w grze {applied['stability']:g}, w scenariuszu {settings['stability']}%")

@@ -24,7 +24,7 @@ from .coach.snapshot import from_memory
 from .borderless import bring_to_front
 from .contacts import ContactFilter
 from .launcher import conditions_check, game_running
-from .live_car import (AssistController, CompoundCache, GameCompounds, KeySender, LiveCar, compounds_for,
+from .live_car import (AssistController, CompoundCache, GameCompounds, KeySender, LiveCar, PedalWatch, compounds_for,
                        locked_assists, match_compound, pit_message)
 from .pitlane import entry_distance, pit_guide
 from .overlay import files as overlay_files
@@ -93,6 +93,7 @@ class Agent:
         self.build = updater.build_id()
         self.restart = False      # po aktualizacji agent kończy pracę i uruchamia się w nowej wersji
         self.data_dir = data_dir
+        self.pedals = PedalWatch()
         self.controllers = None   # kierownice i pedały, które widzi gra (watch_controllers)
         self.packages = None      # stan pakietów (check_packages) do sygnału życia
         self.install = None       # trwająca instalacja: {"name", "step", "percent"}
@@ -366,6 +367,7 @@ class Agent:
                 actual = self.launcher.start(payload["scenario"], self.driver_name)
                 actual["hardware"] = self.hardware.snapshot()
                 self.live_car = self.make_live_car(payload["scenario"])
+                self.pedals = PedalWatch()
                 actual["live_assists"] = self.live_car.assists.state()["available"]
                 if wheel_note:
                     actual["wheel_settings"] = wheel_note
@@ -923,6 +925,8 @@ class Agent:
                 live.max_fuel = float(reader.maps[2].read().max_fuel) or None
             except (OSError, IndexError, AttributeError):
                 pass
+        if self.pedals.update(getattr(physics, "gas", 0), physics.brake, getattr(physics, "gear", 1), physics.speed):
+            coach.set_message("Hamulec jest cały czas wciśnięty. Puść go; jeśli to nie pomaga, powiedz instruktorowi")
         live.assists.tick(physics.abs, physics.tc, physics.acceleration[0], physics.brake, physics.speed)
         values = live.assists.values
         coach.update_car({"compound": compound, "abs": values["abs"], "tc": values["tc"]})
@@ -1209,6 +1213,7 @@ class Agent:
                 if self.live_car and self.active:
                     # Tylko w trakcie jazdy: poza nią sygnał życia jest zgodny ze starszą centralą.
                     beat["car_live"] = {**self.live_car.state(), "focus_lost": self.focus_lost,
+                                        "pedal_problem": self.pedals.problem,
                                         "conditions": self.active["config"].get("conditions_read")}
                 response = self.client.post("/api/agent/heartbeat", json=beat)
                 received = time.time()

@@ -114,6 +114,14 @@ def merge(base, overrides):
     return result
 
 
+def without_clutch(text):
+    """Kierownica bez osi sprzęgła. Gra nie włącza wtedy automatycznego sprzęgła sama (robi to przy klawiaturze i padzie)."""
+    sections = parse_ini(text)
+    clutch = sections.get("CLUTCH", {})
+    return ((sections.get("HEADER") or {}).get("INPUT_METHOD", "").upper() == "WHEEL"
+            and (clutch.get("JOY", "-1") in ("", "-1") or clutch.get("AXLE", "-1") in ("", "-1")))
+
+
 def missing_devices(profile, attached):
     """Nazwy urządzeń, których używa profil, a których nie ma teraz w komputerze."""
     present = {d["product_guid"].upper() for d in attached}

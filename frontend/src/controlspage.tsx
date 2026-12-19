@@ -1,15 +1,32 @@
 /** Sterowanie Assetto Corsa: osie, przyciski i siła zwrotna jak w Content Managerze.
  *  Instruktor edytuje profil stanowiska (sprzęt), kursant – swoje ustawienia nakładane na profil stanowiska. */
-import { useEffect, useMemo, useState } from "react";
-import { Download, Gamepad2, Keyboard, RefreshCw, Save, X } from "lucide-react";
+import { useEffect, useMemo, useRef, useState } from "react";
+import {
+  ArrowLeftRight,
+  Download,
+  Gamepad2,
+  Keyboard,
+  RefreshCw,
+  Save,
+  X,
+} from "lucide-react";
 import { api, post } from "./api";
+import {
+  assign,
+  AXES,
+  BUTTONS,
+  duplicates,
+  GEARS,
+  gearName,
+  sameBinding,
+} from "./bindings";
+import type { Sections, Use } from "./bindings";
 import { confirmDialog } from "./dialogs";
 import type { Data } from "./types";
 import { WheelBase } from "./wheelbase";
 import type { Wheel } from "./wheelbase";
 import { Button, Empty, PageIntro } from "./ui";
 
-type Sections = Record<string, Record<string, string>>;
 type Device = { name: string; product_guid: string };
 type Profile = { devices: Device[]; sections: Sections; wheel?: Wheel };
 type StationItem = {
@@ -23,48 +40,7 @@ type LiveDevice = Device & {
   state: { axes: number[]; buttons: number[] } | null;
 };
 
-const AXES: [string, string][] = [
-  ["STEER", "Kierownica"],
-  ["THROTTLE", "Gaz"],
-  ["BRAKES", "Hamulec"],
-  ["CLUTCH", "Sprzęgło"],
-  ["HANDBRAKE", "Hamulec ręczny (oś)"],
-];
 const AXIS_NAMES = ["X", "Y", "Z", "RX", "RY", "RZ", "suwak 1", "suwak 2"];
-const BUTTONS: [string, string][] = [
-  ["GEARUP", "Bieg w górę"],
-  ["GEARDN", "Bieg w dół"],
-  ["HANDBRAKE", "Hamulec ręczny (przycisk)"],
-  ["ABSUP", "ABS +"],
-  ["ABSDN", "ABS −"],
-  ["TCUP", "Kontrola trakcji +"],
-  ["TCDN", "Kontrola trakcji −"],
-  ["BALANCEUP", "Balans hamulców +"],
-  ["BALANCEDN", "Balans hamulców −"],
-  ["TURBOUP", "Turbo +"],
-  ["TURBODN", "Turbo −"],
-  ["ENGINE_BRAKE_UP", "Hamowanie silnikiem +"],
-  ["ENGINE_BRAKE_DN", "Hamowanie silnikiem −"],
-  ["KERS", "KERS"],
-  ["DRS", "DRS"],
-  ["ACTION_HEADLIGHTS", "Światła"],
-  ["ACTION_HEADLIGHTS_FLASH", "Mignięcie światłami"],
-  ["ACTION_HORN", "Klakson"],
-  ["GLANCELEFT", "Spojrzenie w lewo"],
-  ["GLANCERIGHT", "Spojrzenie w prawo"],
-  ["GLANCEBACK", "Spojrzenie do tyłu"],
-  ["ACTION_CHANGE_CAMERA", "Zmiana kamery"],
-];
-const GEARS = [
-  "GEAR_1",
-  "GEAR_2",
-  "GEAR_3",
-  "GEAR_4",
-  "GEAR_5",
-  "GEAR_6",
-  "GEAR_7",
-  "GEAR_R",
-];
 
 /** Pola liczbowe: wartość w pliku (AC) ↔ wartość w panelu (percent = ×100). */
 type Field = {
@@ -394,6 +370,8 @@ export function ControlsPage({
     () => (mode === "station" ? own : merge(base, own)),
     [mode, own, base],
   );
+  const latest = useRef(shown);
+  latest.current = shown;
   const deviceName = (guid?: string) =>
     shown.devices.find((d) => d.product_guid === guid)?.name ??
     (guid ? "urządzenie spoza profilu" : "");
@@ -421,16 +399,54 @@ export function ControlsPage({
     setDirty(true);
   }
 
+  /** Przypisanie przycisku, klawisza albo osi. Zajęte można tylko przenieść – jedna rzecz ma jedną funkcję. */
+  async function bind(
+    section: string,
+    label: string,
+    values: Record<string, string>,
+    device?: Device,
+  ) {
+    const { sections, others } = assign(
+      latest.current.sections,
+      section,
+      values,
+    );
+    if (others.length) {
+      const names = others.map((o) => `„${o.label}”`).join(", ");
+      const what = describe(others[0], sections);
+      const move = await confirmDialog({
+        title: `${what} jest już w użyciu`,
+        text: `Przypisano do: ${names}. Jedno przypisanie może mieć tylko jedną funkcję.`,
+        confirm: `Przenieś na „${label}”`,
+      });
+      if (!move) return;
+      for (const o of others) set(o.section, { [o.field]: "-1" });
+    }
+    const old = latest.current.sections[section] ?? {};
+    const changed = Object.fromEntries(
+      Object.entries(sections[section]).filter(([k, v]) => old[k] !== v),
+    );
+    set(section, { ...changed, ...values }, device);
+  }
+  const describe = (u: Use, sections: Sections) => {
+    const s = sections[u.section];
+    if (u.kind === "key") return `Klawisz ${keyName(s.KEY)}`;
+    if (u.kind === "axis") return `Oś ${AXIS_NAMES[Number(s.AXLE)] ?? s.AXLE}`;
+    return `Przycisk ${Number(s[u.field]) + 1}`;
+  };
+
   async function capture(
-    kind: "button" | "axis",
+    kind: "button" | "axis" | "pedal",
     apply: (r: Record<string, unknown>) => void,
   ) {
     if (!stationId)
       return notify("Wybierz stanowisko, przy którym siedzisz", true);
     setBusy(
       kind === "axis"
-        ? "Porusz osią: kierownicą co najmniej pół obrotu, pedałem do końca…"
-        : "Naciśnij przycisk na kierownicy lub pedałach…",
+        ? "Skręć kierownicą co najmniej pół obrotu…"
+        : kind === "pedal"
+          ? "Wciśnij pedał do końca i puść…"
+          : "Naciśnij i puść przycisk na kierownicy (skrzynia H: włóż bieg i wróć na luz)…",
     );
     try {
       apply(
@@ -481,7 +497,25 @@ export function ControlsPage({
     }
   }
 
+  // Kursant odpowiada za swoje przypisania, nie za powtórzenia w profilu stanowiska.
+  const repeated = duplicates(shown.sections).filter(
+    (group) =>
+      mode === "station" ||
+      group.some((u) => own.sections[u.section]?.[u.field] !== undefined),
+  );
+  const repeatedText = repeated
+    .map(
+      (g) =>
+        `${describe(g[0], shown.sections)}: ${g.map((u) => u.label).join(", ")}`,
+    )
+    .join("; ");
+
   async function save() {
+    if (repeated.length)
+      return notify(
+        `Nie zapisano. Jeden przycisk lub klawisz może mieć tylko jedną funkcję. ${repeatedText}`,
+        true,
+      );
     try {
       const path =
         mode === "station"
@@ -651,6 +685,11 @@ export function ControlsPage({
               : "Pola zaznaczone kolorem to Twoje ustawienia; pozostałe pochodzą ze stanowiska. Żeby przypisać przycisk albo pedał, usiądź przy wybranym stanowisku, kliknij „Ustaw” i poruszaj nim."}
           </p>
         )}
+        {repeated.length > 0 && (
+          <div className="notice warning">
+            Powtórzone przypisania – popraw je przed zapisem. {repeatedText}
+          </div>
+        )}
         {busy && <div className="notice">{busy}</div>}
         {live && (
           <p className="muted">
@@ -708,7 +747,7 @@ export function ControlsPage({
                       className="text-button"
                       disabled={!canEdit || !!busy}
                       onClick={() =>
-                        void capture("axis", (r) => {
+                        void capture(id === "STEER" ? "axis" : "pedal", (r) => {
                           const d = r.device as Device;
                           const values: Record<string, string> = {
                             JOY: d.product_guid,
@@ -720,14 +759,36 @@ export function ControlsPage({
                             // Oś w spoczynku → wciśnięta do końca: odwrócona, gdy maleje (jak w CM: zamiana MIN/MAX).
                             values.MIN = to >= from ? "-1" : "1";
                             values.MAX = to >= from ? "1" : "-1";
+                            if (r.calibrated) {
+                              // Zakres z pomiaru, z zapasem: pedał w spoczynku nie hamuje, a wciśnięty daje 100%.
+                              const file = (v: number) =>
+                                String(Math.round((v * 2 - 1) * 1000) / 1000);
+                              values.MIN = file(from + (to - from) * 0.04);
+                              values.MAX = file(to - (to - from) * 0.03);
+                            }
                           }
-                          set(id, values, d);
+                          void bind(id, label, values, d);
                         })
                       }
                     >
                       <Gamepad2 size={14} />
-                      Ustaw (porusz osią)
+                      {id === "STEER"
+                        ? "Ustaw (skręć)"
+                        : "Ustaw (wciśnij i puść)"}
                     </button>
+                    {id !== "STEER" && bound && (
+                      <button
+                        className="text-button"
+                        disabled={!canEdit}
+                        title="Gdy pedał działa na odwrót, np. auto hamuje po puszczeniu hamulca"
+                        onClick={() =>
+                          set(id, { MIN: s.MAX ?? "1", MAX: s.MIN ?? "-1" })
+                        }
+                      >
+                        <ArrowLeftRight size={14} />
+                        Odwróć
+                      </button>
+                    )}
                     <button
                       className="text-button"
                       disabled={!canEdit}
@@ -794,6 +855,10 @@ export function ControlsPage({
                 <tbody>
                   {BUTTONS.map(([id, label]) => {
                     const s = shown.sections[id] ?? {};
+                    const same = sameBinding(shown.sections, id, [
+                      "BUTTON",
+                      "KEY",
+                    ]);
                     const button =
                       s.BUTTON && s.BUTTON !== "-1"
                         ? `${deviceName(s.JOY)} · przycisk ${Number(s.BUTTON) + 1}`
@@ -813,6 +878,12 @@ export function ControlsPage({
                           }
                         >
                           {[button, key].filter(Boolean).join(" · ") || "—"}
+                          {same.length > 0 && (
+                            <div className="controls-clash">
+                              To samo steruje:{" "}
+                              {same.map((u) => u.label).join(", ")}
+                            </div>
+                          )}
                         </td>
                         <td className="controls-buttons">
                           <button
@@ -821,8 +892,9 @@ export function ControlsPage({
                             onClick={() =>
                               void capture("button", (r) => {
                                 const d = r.device as Device;
-                                set(
+                                void bind(
                                   id,
+                                  label,
                                   {
                                     JOY: d.product_guid,
                                     BUTTON: String(r.button),
@@ -837,7 +909,9 @@ export function ControlsPage({
                           </button>
                           <KeyCapture
                             disabled={!canEdit}
-                            onKey={(code) => set(id, { KEY: code })}
+                            onKey={(code) =>
+                              void bind(id, label, { KEY: code })
+                            }
                           />
                           <button
                             className="text-button"
@@ -873,9 +947,7 @@ export function ControlsPage({
               <div className="controls-gears">
                 {GEARS.map((g) => (
                   <div key={g}>
-                    <span>
-                      {g === "GEAR_R" ? "Wsteczny" : `Bieg ${g.slice(5)}`}
-                    </span>
+                    <span>{gearName(g)}</span>
                     <strong>
                       {value("SHIFTER", g) && value("SHIFTER", g) !== "-1"
                         ? `przycisk ${Number(value("SHIFTER", g)) + 1}`
@@ -887,8 +959,9 @@ export function ControlsPage({
                       onClick={() =>
                         void capture("button", (r) => {
                           const d = r.device as Device;
-                          set(
+                          void bind(
                             "SHIFTER",
+                            gearName(g),
                             { JOY: d.product_guid, [g]: String(r.button) },
                             d,
                           );

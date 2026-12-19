@@ -22,6 +22,14 @@ from .models import Model
 MAX_SECTIONS, MAX_KEYS, MAX_DEVICES, MAX_CHARS = 1000, 500, 64, 500_000
 NAME_LEN, VALUE_LEN = 120, 1000
 AXES = {"STEER": "Kierownica", "THROTTLE": "Gaz", "BRAKES": "Hamulec", "CLUTCH": "Sprzęgło", "HANDBRAKE": "Hamulec ręczny"}
+BUTTONS = {
+    "GEARUP": "Bieg w górę", "GEARDN": "Bieg w dół", "HANDBRAKE": "Hamulec ręczny (przycisk)", "ABSUP": "ABS +", "ABSDN": "ABS −",
+    "TCUP": "Kontrola trakcji +", "TCDN": "Kontrola trakcji −", "BALANCEUP": "Balans hamulców +", "BALANCEDN": "Balans hamulców −",
+    "TURBOUP": "Turbo +", "TURBODN": "Turbo −", "ENGINE_BRAKE_UP": "Hamowanie silnikiem +", "ENGINE_BRAKE_DN": "Hamowanie silnikiem −",
+    "KERS": "KERS", "DRS": "DRS", "ACTION_HEADLIGHTS": "Światła", "ACTION_HEADLIGHTS_FLASH": "Mignięcie światłami", "ACTION_HORN": "Klakson",
+    "GLANCELEFT": "Spojrzenie w lewo", "GLANCERIGHT": "Spojrzenie w prawo", "GLANCEBACK": "Spojrzenie do tyłu",
+    "ACTION_CHANGE_CAMERA": "Zmiana kamery"}
+GEARS = {**{f"GEAR_{n}": f"Bieg {n}" for n in range(1, 8)}, "GEAR_R": "Wsteczny"}
 BINDING = {"JOY", "JOY_MODIFICATOR", "AXLE", "BUTTON", "BUTTON_MODIFICATOR", "MIN", "MAX"}
 
 
@@ -42,7 +50,7 @@ class ControlsProfile(Model):
 
 
 class CaptureIn(Model):
-    kind: str = Field(pattern="^(button|axis)$")
+    kind: str = Field(pattern="^(button|axis|pedal)$")
 
 
 def clean(profile: ControlsProfile):
@@ -83,6 +91,52 @@ def bindings_for(overrides, base, attached):
         foreign = joy not in ("", "-1") and joy.upper() not in present
         sections[name] = {k: v for k, v in values.items() if not (foreign and (k in BINDING or k.startswith("GEAR_")))}
     return {**overrides, "sections": sections}
+
+
+def taken(value):
+    return bool(value) and value != "-1"
+
+
+def uses(sections):
+    """Zajęte przyciski i klawisze: {co: [(sekcja, klucz, nazwa funkcji)]}. Te same zasady co frontend/src/bindings.ts."""
+    found = {}
+    for section, name in BUTTONS.items():
+        s = sections.get(section) or {}
+        if taken(s.get("JOY")) and taken(s.get("BUTTON")):
+            helper = s.get("BUTTON_MODIFICATOR")
+            found.setdefault((s["JOY"].upper(), s["BUTTON"], helper if taken(helper) else ""), []).append((section, "BUTTON", name))
+        try:
+            key = int(s.get("KEY") or "-1", 0)
+        except ValueError:
+            key = -1
+        if key > 0:
+            found.setdefault(key, []).append((section, "KEY", name))
+    shifter = sections.get("SHIFTER") or {}
+    if shifter.get("ACTIVE") == "1" and taken(shifter.get("JOY")):
+        for gear, name in GEARS.items():
+            if taken(shifter.get(gear)):
+                found.setdefault((shifter["JOY"].upper(), shifter[gear], ""), []).append(("SHIFTER", gear, name))
+    return found
+
+
+def reject_duplicates(sections):
+    """Jeden przycisk albo klawisz może mieć tylko jedną funkcję."""
+    for what, owners in uses(sections).items():
+        if len(owners) > 1:
+            name = f"przycisk {int(what[1]) + 1 if what[1].isdigit() else what[1]}" if isinstance(what, tuple) else "klawisz"
+            raise HTTPException(422, f"Jeden {name} może mieć tylko jedną funkcję, a steruje: {', '.join(o[2] for o in owners)}")
+
+
+def own_bindings_win(merged, overrides):
+    """Przycisk wybrany przez kursanta przestaje działać w funkcji, którą miał w profilu stanowiska."""
+    own = (overrides or {}).get("sections") or {}
+    for owners in uses(merged["sections"]).values():
+        mine = [o for o in owners if o[1] in own.get(o[0], {})]
+        if mine:
+            for section, field, _ in owners:
+                if (section, field) not in [o[:2] for o in mine]:
+                    merged["sections"][section][field] = "-1"
+    return merged
 
 
 def problems(profile, attached):
@@ -137,7 +191,8 @@ def effective(db, station_id, trainee_id):
     if not base and not extra:
         return None
     station = db.one("SELECT state FROM stations WHERE id=?", (station_id,))
-    result = merge(base, bindings_for(extra, base, controllers(json.loads(station["state"] or "{}")) if station else None))
+    extra_here = bindings_for(extra, base, controllers(json.loads(station["state"] or "{}")) if station else None)
+    result = own_bindings_win(merge(base, extra_here), extra_here)
     # Bez profilu stanowiska agent nakłada ustawienia kursanta na obecne controls.ini stanowiska.
     result["partial"] = not (base or {}).get("sections")
     result["wheel"] = (base or {}).get("wheel")
@@ -193,6 +248,7 @@ def register_controls(app, db):
             raise HTTPException(403, "Sterowanie stanowiska zmienia instruktor – kursant zapisuje swoje ustawienia")
         require_row(db, "stations", station_id)
         profile = clean(body)
+        reject_duplicates(profile["sections"])
         with db.transaction() as c:
             c.execute("INSERT OR REPLACE INTO station_controls VALUES (?,?,?,?)", (station_id, dump(profile), "panel", time.time()))
             db.audit(current["id"], "controls.station", station_id, conn=c)
@@ -209,6 +265,7 @@ def register_controls(app, db):
         if not db.one("SELECT user_id FROM trainees WHERE user_id=?", (trainee_id,)):
             raise HTTPException(404, "Nie znaleziono kursanta")
         overrides = clean(body)
+        reject_duplicates(overrides["sections"])
         with db.transaction() as c:
             c.execute("INSERT OR REPLACE INTO trainee_controls VALUES (?,?,?)", (trainee_id, dump(overrides), time.time()))
             db.audit(current["id"], "controls.trainee", trainee_id, conn=c)
