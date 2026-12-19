@@ -28,6 +28,7 @@ const why: Record<string, string> = {
   "trwa jazda": "ktoś właśnie jeździ – poczekaj na koniec jazdy",
   "odtwarza przejazd": "odtwarza już inny przejazd",
   zajęte: "gra jest uruchomiona albo się włącza – poczekaj chwilę",
+  "trwa instalacja": "właśnie się aktualizuje – poczekaj chwilę",
   "czeka kolejka": "następna osoba z kolejki ma pierwszeństwo",
   "brak Custom Shaders Patch":
     "brakuje dodatku Custom Shaders Patch – poproś instruktora o instalację",

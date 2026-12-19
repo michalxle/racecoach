@@ -1,6 +1,6 @@
 /** Zarządzanie stanowiskiem: nazwa i opis, podgląd i zmiana tokenu, usunięcie. */
 import { useState } from "react";
-import { Copy, Download, Eye, EyeOff, KeyRound, Trash2 } from "lucide-react";
+import { Copy, Eye, EyeOff, KeyRound, Trash2 } from "lucide-react";
 import { api } from "./api";
 import { confirmDialog } from "./dialogs";
 import type { Action } from "./runs";
@@ -167,51 +167,6 @@ export function StationManage({
           Zapisz
         </button>
       </form>
-
-      {!demo && (
-        <section className="station-manage-block">
-          <h3>
-            <Download size={15} /> Wersja programu stanowiska
-          </h3>
-          <p className="muted">
-            {station.version === "current"
-              ? "Aktualna – taka sama jak w centrali."
-              : station.version === "different"
-                ? "Inna niż w centrali. Część nowych funkcji może nie działać, dopóki nie zaktualizujesz stanowiska."
-                : "Nieznana – pojawi się, gdy stanowisko się połączy."}
-          </p>
-          {station.version === "different" && (
-            <div className="station-manage-actions">
-              <button
-                type="button"
-                className="button small"
-                disabled={
-                  pending ||
-                  !station.online ||
-                  station.state.game !== "idle" ||
-                  !!station.attempt
-                }
-                title={
-                  !station.online
-                    ? "Stanowisko jest offline"
-                    : station.state.game !== "idle" || station.attempt
-                      ? "Poczekaj na koniec jazdy"
-                      : undefined
-                }
-                onClick={() =>
-                  void action(
-                    `${base}/update`,
-                    {},
-                    "Aktualizacja zlecona. Stanowisko zniknie na chwilę i wróci w nowej wersji.",
-                  )
-                }
-              >
-                <Download size={14} /> Zaktualizuj stanowisko
-              </button>
-            </div>
-          )}
-        </section>
-      )}
 
       <section className="station-manage-block">
         <h3>

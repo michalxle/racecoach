@@ -8,12 +8,14 @@ from types import SimpleNamespace
 
 import pytest
 
-from racecoach.controls import effective
+from racecoach.controls import bindings_for, effective, merge, problems, store_import
 from racecoach.demo import seed
+from racecoach.readiness import controls_item
 from racecoach.security import password_hash
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "agent"))
-from racecoach_agent.controls_profile import export_ini, import_profile
+from racecoach_agent.controls_profile import export_ini, import_profile, missing_devices, parse_ini
+from racecoach_agent.dinput import capture, numbered
 from racecoach_agent.hardware import Hardware
 from racecoach_agent.live_car import ControlsFile
 
@@ -86,16 +88,126 @@ def test_wheel_settings_return_after_the_session_and_scenario_has_priority():
 
 def test_profile_round_trip_and_partial_profile_keeps_station_mapping(tmp_path):
     again = import_profile(export_ini(import_profile(INI)))
-    assert again["sections"]["THROTTLE"] == {"JOY": "{BBB}", "AXLE": "2"} and len(again["devices"]) == 2
+    assert again["sections"]["THROTTLE"] == {"JOY": "{BBB}", "AXLE": "2", "MIN": "-1", "MAX": "1", "GAMMA": "1"} and len(again["devices"]) == 2
     path = tmp_path / "docs/cfg/controls.ini"
     path.parent.mkdir(parents=True)
     path.write_text(INI, encoding="utf-8")
     controls = ControlsFile(tmp_path / "docs", tmp_path / "data")
-    controls.write_profile({"partial": True, "devices": [], "sections": {"STEER": {"FF_GAIN": "0.5"}}})
+    controls.write_profile({"partial": True, "devices": [], "sections": {"STEER": {"FF_GAIN": "0.5"}}}, ATTACHED)
     written = path.read_text(encoding="utf-8")
     assert "FF_GAIN=0.5" in written and "BUTTON=5" in written and "PGUID1={BBB}" in written
     controls.restore()
     assert path.read_text(encoding="utf-8") == INI
+
+
+ATTACHED = [{"index": 0, "name": "Pad", "product_guid": "{CCC}", "instance_guid": "{I0}"},
+            {"index": 1, "name": "Pedaly", "product_guid": "{BBB}", "instance_guid": "{I1}"},
+            {"index": 2, "name": "Przyciski", "product_guid": "{DDD}", "instance_guid": "{I2}"},
+            {"index": 3, "name": "Baza", "product_guid": "{AAA}", "instance_guid": "{I3}"}]
+
+
+def test_joy_is_the_directinput_position_because_the_game_ignores_controllers():
+    text = export_ini(import_profile(INI), ATTACHED)
+    sections = parse_ini(text)
+    assert (sections["STEER"]["JOY"], sections["THROTTLE"]["JOY"], sections["GEARUP"]["JOY"]) == ("3", "1", "3")
+    assert sections["CONTROLLERS"]["PGUID3"] == "{AAA}" and sections["CONTROLLERS"]["CON1"] == "Pedaly"
+    # Odłączone pedały zostają nieprzypisane zamiast trafić na inne urządzenie.
+    without = [d for d in ATTACHED if d["name"] != "Pedaly"]
+    assert parse_ini(export_ini(import_profile(INI), without))["THROTTLE"]["JOY"] == "-1"
+    assert missing_devices(import_profile(INI), without) == ["Pedaly"] and missing_devices(import_profile(INI), ATTACHED) == []
+
+
+def test_two_identical_devices_stay_separate():
+    ini = INI.replace("{BBB}", "{AAA}")
+    profile = import_profile(ini)
+    assert profile["sections"]["THROTTLE"]["JOY"] == "{AAA}#2"
+    twins = [{"index": i, "name": n, "product_guid": g, "instance_guid": f"{{I{i}}}"} for i, (n, g) in
+             enumerate([("Pad", "{CCC}"), ("Baza", "{AAA}"), ("Pedaly", "{AAA}#2")])]
+    sections = parse_ini(export_ini(profile, twins))
+    assert (sections["STEER"]["JOY"], sections["THROTTLE"]["JOY"], sections["CONTROLLERS"]["PGUID2"]) == ("1", "2", "{AAA}")
+    assert numbered(["{A}", "{B}", "{A}", "{A}"]) == ["{A}", "{B}", "{A}#2", "{A}#3"]
+
+
+def test_profile_made_in_the_panel_gets_the_values_the_panel_shows(tmp_path):
+    path = tmp_path / "docs/cfg/controls.ini"
+    path.parent.mkdir(parents=True)
+    path.write_text("[HEADER]\nINPUT_METHOD=KEYBOARD\n[STEER]\nLOCK=540\n[KEYBOARD]\nGAS=0x26 ; Up\n", encoding="utf-8")
+    controls = ControlsFile(tmp_path / "docs", tmp_path / "data")
+    mapped = {"devices": [{"name": "Baza", "product_guid": "{AAA}"}], "sections": {"STEER": {"JOY": "{AAA}", "AXLE": "0"}}}
+    assert controls.write_profile(mapped, ATTACHED) == []
+    sections = parse_ini(path.read_text(encoding="utf-8"))
+    assert sections["HEADER"]["INPUT_METHOD"] == "WHEEL" and sections["KEYBOARD"]["GAS"] == "0x26"
+    assert (sections["STEER"]["JOY"], sections["STEER"]["SCALE"], sections["STEER"]["LOCK"]) == ("3", "1", "900")
+    assert sections["THROTTLE"]["MIN"] == "-1" and sections["GEARUP"]["BUTTON"] == "-1"
+    controls.restore()
+    # Kursant na stanowisku z klawiaturą zmienia tylko siłę FFB: gra zostaje przy klawiaturze i własnym kącie.
+    controls.write_profile({"partial": True, "devices": [], "sections": {"STEER": {"FF_GAIN": "0.5"}}}, ATTACHED)
+    sections = parse_ini(path.read_text(encoding="utf-8"))
+    assert sections["HEADER"]["INPUT_METHOD"] == "KEYBOARD" and sections["STEER"]["LOCK"] == "540"
+
+
+def test_first_report_of_a_device_is_not_a_movement():
+    class Source:
+        """Pedały w spoczynku wysyłają 100% dopiero po chwili; potem ktoś skręca kierownicą."""
+        calls = 0
+
+        def snapshot(self):
+            self.calls += 1
+            pedals = [0.0, 0.0] if self.calls < 4 else [1.0, 1.0]
+            wheel = 0.5 if self.calls < 8 else min(0.5 + (self.calls - 7) * 0.04, 0.9)
+            return [{"name": n, "product_guid": g, "instance_guid": g, "state": {"axes": a, "buttons": []}}
+                    for n, g, a in (("Pedaly", "{BBB}", pedals), ("Baza", "{AAA}", [wheel, 0.5]))]
+
+    found = capture("axis", source=Source(), sleep=lambda s: None)
+    assert found["device"]["name"] == "Baza" and found["axis"] == 0 and found["to"] > found["from"]
+
+    class Inverted:
+        """Pierwszy raport przychodzi dopiero z ruchem pedału, który w spoczynku ma 100%."""
+        calls = 0
+
+        def snapshot(self):
+            self.calls += 1
+            return [{"name": "Pedaly", "product_guid": "{BBB}", "instance_guid": "{BBB}",
+                     "state": {"axes": [0.0 if self.calls < 3 else max(0.0, 1 - (self.calls - 3) * 0.05)], "buttons": []}}]
+
+    found = capture("axis", source=Inverted(), sleep=lambda s: None)
+    assert found["to"] < found["from"]
+
+
+def test_large_controls_file_is_imported_and_saved_again(logged):
+    station = logged.post("/api/stations", json={"name": "Laptop"}).json()["id"]
+    text = INI + "".join(f"[__EXT_SECTION_WITH_A_LONG_NAME_FROM_CONTENT_MANAGER_{i}]\nJOY=0\nBUTTON={i}\n" for i in range(300))
+    text += "[__CM_KEYS]\n" + "".join(f"K{i}=1\n" for i in range(150))
+    with logged.app.state.db.transaction() as c:
+        store_import(c, station, {"profile": import_profile(text)})
+    profile = logged.get(f"/api/stations/{station}/controls").json()["profile"]
+    assert len(profile["sections"]) == 305
+    assert logged.put(f"/api/stations/{station}/controls", json=profile).status_code == 200
+    assert logged.get(f"/api/stations/{station}/controls").json()["profile"] == profile
+    too_big = {"sections": {f"S{i}": {"A": "1"} for i in range(1200)}}
+    assert "1200 sekcji" in logged.put(f"/api/stations/{station}/controls", json=too_big).json()["detail"]
+
+
+def test_panel_says_why_the_wheel_will_not_work():
+    profile = import_profile(INI + "[BRAKES]\nJOY=1\nAXLE=1\n")
+    assert problems(profile, ATTACHED) == []
+    assert problems(profile, ATTACHED[:1]) == ["Nie podłączono „Baza” (Kierownica)", "Nie podłączono „Pedaly” (Gaz, Hamulec)"]
+    profile["sections"]["STEER"].update(JOY="{BBB}", AXLE="2")
+    assert problems(profile, ATTACHED) == ["Ta sama oś steruje: Kierownica, Gaz"]
+    profile["sections"].pop("BRAKES")
+    assert "Nieprzypisane: Hamulec" in problems(profile, ATTACHED)
+    assert problems({"sections": {"HEADER": {"INPUT_METHOD": "KEYBOARD"}, "STEER": {"JOY": "-1"}}}, []) == []
+    state = {"hardware": {"game_controllers": ATTACHED}}
+    assert controls_item(state, profile)["state"] == "error" and controls_item({}, profile) is None
+    assert controls_item(state, None)["state"] == "ok" and controls_item({"hardware": {"game_controllers": []}}, None)["optional"]
+
+
+def test_trainee_mapping_for_absent_hardware_leaves_the_station_mapping():
+    base = import_profile(INI)
+    own = {"sections": {"STEER": {"JOY": "{DOM}", "AXLE": "4", "FF_GAIN": "0.5"}, "THROTTLE": {"GAMMA": "2"}}}
+    merged = merge(base, bindings_for(own, base, ATTACHED))
+    assert merged["sections"]["STEER"] == {"JOY": "{AAA}", "AXLE": "0", "FF_GAIN": "0.5"} and merged["sections"]["THROTTLE"]["GAMMA"] == "2"
+    assert bindings_for(own, base, None) == own
 
 
 def test_trainee_saves_only_own_settings_and_they_join_the_station_profile(logged):

@@ -4,8 +4,8 @@
 
 .DESCRIPTION
   Za pierwszym razem: znajduje Pythona 3.11+ (w razie braku instaluje 3.12 przez winget dla bieżącego
-  użytkownika), tworzy .venv i instaluje agenta z obsługą bazy DD, głosu neuronowego (edge-tts) i okna
-  nakładek, wykrywa folder gry w bibliotekach Steam i folder Dokumenty\Assetto Corsa (także w OneDrive).
+  użytkownika), tworzy .venv, instaluje agenta i pakiety stanowiska (nakładki, głos, ściszanie gry, obsługa
+  bazy DD, Custom Shaders Patch - ustalone wersje z oficjalnych źródeł), wykrywa folder gry w bibliotekach Steam i folder Dokumenty\Assetto Corsa (także w OneDrive).
   Potem uruchamia agenta w tym oknie i otwiera http://127.0.0.1:31399/stanowisko – tam za pierwszym
   razem wpisuje się adres IP centrali i token stanowiska (agent zapisuje je lokalnie, token szyfrowany
   dla konta Windows). Kolejne uruchomienia niczego nie pytają.
@@ -44,9 +44,8 @@ function Install-Python {
 }
 
 function Initialize-Agent([switch]$Force) {
-    $extras = if ($NoOverlayWindow) { "hardware,voice" } else { "hardware,voice,overlay" }
     $stampFile = Join-Path $Root ".venv\racecoach-agent.stamp"
-    $stamp = (Get-FileHash (Join-Path $Root "agent\pyproject.toml")).Hash + "|" + $extras
+    $stamp = (Get-FileHash (Join-Path $Root "agent\pyproject.toml")).Hash
     if (-not $Force -and (Test-Path $Python) -and (Test-Path $stampFile) -and ((Get-Content $stampFile -Raw).Trim() -eq $stamp)) { return }
     Write-Step "Instalacja agenta stanowiska (jednorazowo, kilka minut)"
     if (-not (Test-Path $Python)) {
@@ -58,15 +57,27 @@ function Initialize-Agent([switch]$Force) {
         & $sys[0] @pyArgs
         if ($LASTEXITCODE -ne 0) { Stop-WithError "Nie udało się utworzyć .venv" }
     }
-    if (-not $NoOverlayWindow) { Write-Info "Pobieram agenta, głos neuronowy (edge-tts) i okno nakładek (PySide6, ok. 300 MB)..." }
-    else { Write-Info "Pobieram agenta i głos neuronowy (edge-tts)..." }
-    & $Python -m pip install --disable-pip-version-check -q -e "./agent[$extras]"
+    & $Python -m pip install --disable-pip-version-check -q -e "./agent"
     if ($LASTEXITCODE -ne 0) { Stop-WithError "Błąd instalacji agenta (sprawdź połączenie z internetem)." }
-    & $Python -c "import edge_tts" 2>$null
-    if ($LASTEXITCODE -eq 0) { Write-Ok "Głos neuronowy gotowy (bez internetu komunikaty czyta syntezator Windows)" }
-    else { Write-Warn "Głos neuronowy niedostępny - komunikaty przeczyta syntezator Windows." }
     Set-Content -Path $stampFile -Value $stamp -Encoding ASCII
     Write-Ok "Agent zainstalowany"
+}
+
+function Initialize-Packages([string]$Game) {
+    # Te same pakiety, które instruktor instaluje z panelu: nakładki, głos, ściszanie gry, baza DD i Custom Shaders Patch.
+    # Wersje i sumy kontrolne są w agent\racecoach_agent\packages.json. Raz na wersję listy; potem braki pokazuje panel.
+    $stampFile = Join-Path $Root ".venv\racecoach-packages.stamp"
+    $stamp = (Get-FileHash (Join-Path $Root "agent\racecoach_agent\packages.json")).Hash + "|" + $NoOverlayWindow
+    if (-not $Reinstall -and (Test-Path $stampFile) -and ((Get-Content $stampFile -Raw).Trim() -eq $stamp)) { return }
+    Write-Step "Pakiety stanowiska (przy pierwszym uruchomieniu do ok. 400 MB z internetu)"
+    $packageArgs = @("-m", "racecoach_agent.packages", "--game-dir", $Game)
+    if ($NoOverlayWindow) { $packageArgs += "--without-overlay" }
+    Push-Location (Join-Path $Root "agent")
+    & $Python @packageArgs
+    $installed = $LASTEXITCODE -eq 0
+    Pop-Location
+    if ($installed) { Set-Content -Path $stampFile -Value $stamp -Encoding ASCII; Write-Ok "Pakiety stanowiska gotowe" }
+    else { Write-Warn "Nie wszystko się zainstalowało. Stanowisko i tak wystartuje - resztę doinstaluje instruktor z panelu (Przygotuj stanowisko)." }
 }
 
 Initialize-Agent -Force:$Reinstall
@@ -90,6 +101,7 @@ elseif ($config.PSObject.Properties["ddcontrol"] -and $config.ddcontrol -and -no
 }
 if ($MaxStrength -ge 0) { Set-ConfigValue $config "maxStrength" $MaxStrength }
 Save-LocalConfig $config
+Initialize-Packages $GameDir
 Write-Ok "Gra:       $GameDir"
 Write-Ok "Dokumenty: $Documents"
 if (-not (Get-Process steam -ErrorAction SilentlyContinue)) { Write-Warn "Steam nie jest uruchomiony - włącz go przed startem sesji (AC wymaga Steam)." }

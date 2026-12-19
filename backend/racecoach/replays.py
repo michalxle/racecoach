@@ -64,6 +64,9 @@ def register_replays(app, db):
             return "offline"
         if db.one(f"SELECT id FROM attempts WHERE station_id=? AND {ACTIVE_ATTEMPT}", (source["id"],)):
             return "trwa jazda"
+        from .packages_api import installing
+        if installing(db, source["id"]):
+            return "trwa instalacja"
         state = state_of(source)
         if state.get("replay"):
             return "odtwarza przejazd"

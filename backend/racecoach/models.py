@@ -246,6 +246,9 @@ class Heartbeat(AgentModel):
     # Odtwarzany w grze przejazd (agent z CSP); poza odtwarzaniem pola nie ma.
     replay: dict | None = None
     voice: dict | None = None
+    # Stan pakietów stanowiska (sprawdzany przy starcie) i postęp trwającej instalacji.
+    packages: dict | None = None
+    install: dict | None = None
     error: str | None = Field(default=None, max_length=2000)
 
 
@@ -339,6 +342,20 @@ class LapRules(Model):
     car: bool = False                                  # kontakt z innym autem
     kerb: bool = False                                 # jazda po tarkach…
     kerb_limit: int = Field(default=0, ge=0, le=200)   # …więcej niż tyle najazdów na okrążenie
+
+
+class PackagesInstall(Model):
+    station_ids: list[str] = Field(min_length=1, max_length=100)
+    # None = wszystko, czego brakuje („Przygotuj stanowisko”); lista = wskazane pakiety, także do naprawy lub zamiany wersji.
+    items: list[Literal["agent", "libraries", "csp", "apps", "ddcontrol", "voice-pack"]] | None = Field(default=None, min_length=1)
+    csp: str | None = Field(default=None, pattern=r"^[0-9a-f]{64}$")
+    ddcontrol: str | None = Field(default=None, pattern=r"^[0-9a-f]{40}$")
+
+
+class GroupServerUpdate(Model):
+    enabled: bool
+    # Adres centrali dla stanowisk; pusty = wykryty automatycznie.
+    host: str = Field(default="", max_length=100, pattern=r"^[A-Za-z0-9.-]*$")
 
 
 class AssistChange(Model):

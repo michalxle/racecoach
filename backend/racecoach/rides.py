@@ -12,6 +12,8 @@ from fastapi import Depends, HTTPException
 
 from .accounts import ACTIVE_ATTEMPT
 from .db import dump, uid
+from .controls import station_profile
+from .readiness import trainee_notes
 from .training import NO_RAIN, can_rain
 from .models import QuickRunCreate, RideDecision, RideRequestIn, RideStart, RunCreate
 
@@ -35,6 +37,9 @@ def register_rides(app, db):
         """Powód, dla którego kursant nie może teraz usiąść na stanowisku (pusty = wolne)."""
         if not source["last_seen"] or time.time() - source["last_seen"] > 12:
             return "offline"
+        from .packages_api import installing
+        if installing(db, source["id"]):
+            return "trwa instalacja"
         if db.one(f"SELECT id FROM attempts WHERE station_id=? AND {ACTIVE_ATTEMPT}", (source["id"],)) \
                 or json.loads(source["state"]).get("game") != "idle":
             return "zajęte"
@@ -69,6 +74,7 @@ def register_rides(app, db):
     def ride_state(current=Depends(trainee)):
         expire()
         return {"stations": [{"id": s["id"], "name": s["name"], "description": s["description"], "blocked": blocked(s, current["id"]),
+                              "notes": [] if s["simulated"] else trainee_notes(json.loads(s["state"] or "{}"), station_profile(db, s["id"])),
                               "rain": bool(s["simulated"]) or can_rain(json.loads(s["state"] or "{}"))}
                              for s in db.all("SELECT * FROM stations WHERE archived=0 ORDER BY name")],
                 "active": own_active(current["id"]),

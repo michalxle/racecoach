@@ -264,7 +264,7 @@ def pit_work(request):
 def pit_phrase(request):
     if request.get("auto"):
         # Obsługę robi agent: kursant tylko zjeżdża i staje, niczego nie wybiera.
-        parts = ["Zapraszamy do boksu na tym okrążeniu. Zatrzymaj się na swoim stanowisku, resztą zajmiemy się my."]
+        parts = [PIT_SHORT_PHRASE]
         work = pit_work(request)
         if work:
             text = and_list(work)
@@ -289,6 +289,17 @@ def pit_phrase(request):
 
 def pit_done_phrase(result):
     return PIT_MISMATCH_PHRASE if (result or {}).get("tyres") == "mismatch" else PIT_DONE_PHRASE
+
+
+PIT_SHORT_PHRASE = "Zapraszamy do boksu na tym okrążeniu. Zatrzymaj się na swoim stanowisku, resztą zajmiemy się my."
+
+
+def pack_phrases():
+    """Frazy nagrywane raz w centrali i rozsyłane do stanowisk, żeby trener mówił także bez internetu."""
+    extra = [PIT_SHORT_PHRASE, "Wezwanie do boksu odwołane. Jedź dalej.", *VOID_LAP.values()]
+    extra += [t.format(d=seconds(tenth * 100)) for texts in BETTER.values() for t in texts for tenth in range(0, 11)]
+    extra += [message_phrase(t) for t in ("Zjedź do boksu", "Ostatnie okrążenie", "Świetnie, utrzymaj tempo", "Płynniej na wyjściu z zakrętów")]
+    return list(dict.fromkeys(session_phrases(range(1, 21)) + extra))
 
 
 def session_phrases(corners=range(1, 9)):
@@ -333,6 +344,7 @@ class Speaker:
         self.lock = threading.Lock()
         self.engine = "unknown"      # neural / windows / none – do panelu (sygnał życia)
         self.has_edge = False
+        self.fallbacks = {}
         if runner is None and self.voice in VOICES:
             import importlib.util
             self.has_edge = importlib.util.find_spec("edge_tts") is not None
@@ -347,7 +359,8 @@ class Speaker:
         """Przy starcie: czy jest czym mówić (głos neuronowy i/lub polski głos Windows) – bez mówienia."""
         polish = self._has_polish_sapi()
         self.no_polish_voice = not polish
-        self.engine = "neural" if self.has_edge and self.voice in VOICES else "windows" if polish else "none"
+        recorded = self.cache is not None and self.cache.is_dir() and next(self.cache.glob("*.mp3"), None) is not None
+        self.engine = "neural" if (self.has_edge or recorded) and self.voice in VOICES else "windows" if polish else "none"
         if self.engine == "none":
             log.warning("Brak głosu: nie ma pakietu edge-tts ani polskiego głosu Windows – komunikaty nie będą czytane")
         elif self.engine == "neural" and not polish:
@@ -373,7 +386,7 @@ class Speaker:
                        ("" if not self.no_polish_voice else " i brak polskiego głosu Windows – komunikaty pomijane"))
         return {"engine": self.engine, "problem": problem}
 
-    def say(self, text, ttl=None, key=None, always=False):
+    def say(self, text, ttl=None, key=None, always=False, fallback=None):
         """Kolejkuje komunikat. ttl – po ilu sekundach przestaje być aktualny; key – nowszy komunikat
         o tym samym kluczu unieważnia starszy, jeszcze nieprzeczytany. always – polecenia instruktora
         (wiadomość, zjazd do boksu, zmiana ABS/TC, odliczanie) są czytane także bez wskazówek głosowych sesji."""
@@ -384,6 +397,8 @@ class Speaker:
             if key:
                 self.generation[key] = number
         text = str(text)
+        if fallback:
+            self.fallbacks = {text: fallback}      # wystarczy ostatni komunikat tego rodzaju
         if len(text) > 240:   # długa wiadomość: cięcie na granicy słowa, nie w połowie wyrazu
             text = text[:240].rsplit(" ", 1)[0].rstrip(",;:–-") + "…"
         item = (text, time.monotonic() + ttl if ttl else None, key, number)
@@ -450,7 +465,7 @@ class Speaker:
     def _speak(self, text):
         if os.name != "nt":
             return
-        if self.voice in VOICES and self.cache is not None and not self._neural_paused():
+        if self.voice in VOICES and self.cache is not None and (not self._neural_paused() or self.recorded(text)):
             try:
                 self._play_mp3(self._neural_file(text))
                 self.engine = "neural"
@@ -458,12 +473,22 @@ class Speaker:
             except Exception as exc:
                 self.neural_failed_at = time.monotonic()
                 log.warning("Głos neuronowy niedostępny (%s) – używam syntezatora Windows", exc)
+        # Bez sieci nie nagramy nowej frazy, ale krótsza wersja tego samego komunikatu może już być nagrana.
+        shorter = self.fallbacks.get(text)
+        if shorter and self.no_polish_voice and self.recorded(shorter):
+            self._play_mp3(self._neural_file(shorter))
+            return
         if self.no_polish_voice:
             return
         if self._speak_sapi(text) == 3:
             self.no_polish_voice = True
             log.warning("Brak polskiego głosu Windows (Ustawienia → Czas i język → Mowa) – komunikaty głosowe "
                         "pominięte. Zainstaluj polski głos albo pakiet edge-tts: pip install -e \"./agent[voice]\"")
+
+    def recorded(self, text):
+        """Czy fraza jest już nagrana (paczka z centrali albo wcześniejsze użycie)."""
+        path = self.cache / cache_name(self.voice, text) if self.cache else None
+        return bool(path and path.exists() and path.stat().st_size > 0)
 
     def _neural_paused(self):
         return self.neural_failed_at is not None and time.monotonic() - self.neural_failed_at < NEURAL_RETRY_S
@@ -482,7 +507,7 @@ class Speaker:
         self._trim_cache()
         return target
 
-    def _trim_cache(self, keep=400):
+    def _trim_cache(self, keep=1500):
         try:
             files = sorted(self.cache.glob("*.mp3"), key=lambda p: p.stat().st_mtime)
         except FileNotFoundError:   # równoległe przygotowanie fraz właśnie usunęło plik

@@ -156,7 +156,7 @@ def live_standings(app, db, run_id):
 
 # ---------------------------------------------------------------- powtórka sesji
 
-def replay(db, run_id, hz=2.0):
+def replay(db, run_id, hz=2.0, only=None):
     """Pozycje wszystkich uczestników na wspólnej osi czasu (sekundy od początku sesji).
 
     Czas ścienny próbki = czas przyjęcia pierwszej porcji telemetrii − czas ostatniej próbki tej porcji + t.
@@ -164,6 +164,8 @@ def replay(db, run_id, hz=2.0):
     """
     attempts = db.all(f"SELECT a.id,{PUBLIC_NAME} AS name,s.name AS station FROM attempts a JOIN users u ON u.id=a.trainee_id "
                       "JOIN stations s ON s.id=a.station_id WHERE a.run_id=? ORDER BY a.created", (run_id,))
+    if only is not None:
+        attempts = [a for a in attempts if a["id"] in only]
     tracks, starts, offsets = [], [], {}
     for attempt in attempts:
         chunks = db.all("SELECT data,created FROM telemetry_chunks WHERE attempt_id=? ORDER BY first_seq", (attempt["id"],))
@@ -345,9 +347,19 @@ def register_extras(app, db):
 
     # ------------------------------------------------------------ powtórka
     @app.get("/api/runs/{run_id}/replay")
-    def run_replay(run_id: str, hz: float = Query(2.0, ge=0.2, le=10), actor=Depends(instructor)):
-        require_row(db, "runs", run_id)
-        return replay(db, run_id, hz)
+    def run_replay(run_id: str, hz: float = Query(2.0, ge=0.2, le=10), actor=Depends(user)):
+        """Instruktor widzi każdą sesję, kursant tylko swoją. Pozostałych kierowców pokazujemy mu wtedy, gdy widział ich też
+        na minimapie w trakcie jazdy."""
+        run = require_row(db, "runs", run_id)
+        if actor["role"] == "instructor":
+            return replay(db, run_id, hz)
+        own = {a["id"] for a in db.all("SELECT id FROM attempts WHERE run_id=? AND trainee_id=?", (run_id, actor["id"]))}
+        if not own:
+            raise HTTPException(403, "Powtórkę sesji zobaczą jej uczestnicy")
+        from .routes import shared_session
+        scenario = json.loads(run["scenario"])
+        together = shared_session(scenario) and scenario.get("show_rivals", True)
+        return replay(db, run_id, hz, None if together else own)
 
     # ------------------------------------------------------------ wyścig na sygnał
     @app.post("/api/runs/{run_id}/race/start")

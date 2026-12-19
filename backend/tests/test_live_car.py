@@ -353,7 +353,7 @@ def test_agent_commands_and_read_loop(tmp_path):
     game = Game({"abs": 2.0, "tc": 1.0})
     agent.live_car = lc.LiveCar(lc.AssistController(dict(lc.DEFAULT_KEYS), game.press, lambda: True))
     said = []
-    agent.speaker.say = lambda text, ttl=None, key=None, always=False: said.append(text)
+    agent.speaker.say = lambda text, **_: said.append(text)
     agent.execute(command("set_assist", assist="abs", action="off", request_id="r1"))
     assert agent.error is None
     agent.execute(command("pit_call", tyres="H", refuel=False, repair=False, note=""))
@@ -795,7 +795,7 @@ def test_agent_services_pit_by_reloading_game(tmp_path):
         return {"tyre_compound": "Hard (H)"}
     agent, store, game, sender = make_service_agent(tmp_path, relaunch)
     said = []
-    agent.speaker.say = lambda text, ttl=None, key=None, always=False: said.append(text)
+    agent.speaker.say = lambda text, **_: said.append(text)
     agent.live_car.assists.expected["abs"] = 0.0
     agent.execute(command("pit_call", tyres="H", refuel=True, repair=False, note=""))
     assert agent.live_car.pit.state()["request"]["auto"] is True

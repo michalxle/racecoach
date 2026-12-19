@@ -24,9 +24,36 @@ import { incidentLabel, Replay } from "./replay";
 import type { ReviewState, ReviewSync } from "./review";
 import type { Analysis, Attempt, Data, Incident, Lap } from "./types";
 import { DeltaValue, TelemetryChart, TrackMap } from "./visuals";
-import { modeName, Badge, Empty, Button, PageIntro } from "./ui";
+import { modeName, Badge, Dialog, Empty, Button, PageIntro } from "./ui";
 import type { Modal } from "./ui";
 import type { Action } from "./runs";
+
+/** Powtórka całej sesji na minimapie: kropki jadą po torze tak jak w trakcie jazdy. */
+function MapReplayDialog({
+  attempt,
+  data,
+  onClose,
+}: {
+  attempt: Attempt;
+  data: Data;
+  onClose: () => void;
+}) {
+  return (
+    <Dialog
+      title="Powtórka na mapie"
+      subtitle={`${attempt.trainee_name} · ${attempt.scenario.track.name} · ${date(attempt.created)}`}
+      onClose={onClose}
+    >
+      <Replay
+        runId={attempt.run_id}
+        track={
+          data.tracks.find((t) => t.id === attempt.scenario.track_key) ??
+          attempt.scenario.track
+        }
+      />
+    </Dialog>
+  );
+}
 
 export function useLapSummaries(attempts: Attempt[]) {
   const [laps, setLaps] = useState<Record<string, Lap[]>>({});
@@ -68,7 +95,8 @@ export function Attempts({
   action: Action;
 }) {
   const [student, setStudent] = useState("");
-  const [replay, setReplay] = useState<ReplayTarget | null>(null);
+  const [replay, setReplay] = useState<ReplayTarget | null>(null),
+    [mapReplay, setMapReplay] = useState<Attempt | null>(null);
   async function remove(a: Attempt) {
     if (
       await confirmDialog({
@@ -94,6 +122,13 @@ export function Attempts({
       <ReplayBar />
       {replay && (
         <GameReplayDialog target={replay} onClose={() => setReplay(null)} />
+      )}
+      {mapReplay && (
+        <MapReplayDialog
+          attempt={mapReplay}
+          data={data}
+          onClose={() => setMapReplay(null)}
+        />
       )}
       <section className="panel">
         <div className="panel-heading">
@@ -174,19 +209,28 @@ export function Attempts({
                           {ended &&
                             a.sample_count > 10 &&
                             a.trainee_id !== "reference" && (
-                              <button
-                                className="text-button"
-                                onClick={() =>
-                                  setReplay({
-                                    attemptId: a.id,
-                                    title: `${a.trainee_name} · ${a.scenario.track.name} · ${date(a.created)}`,
-                                    lap: a.best?.lap,
-                                  })
-                                }
-                              >
-                                <Clapperboard size={14} />
-                                Odtwórz w grze
-                              </button>
+                              <>
+                                <button
+                                  className="text-button"
+                                  onClick={() => setMapReplay(a)}
+                                >
+                                  <MapPin size={14} />
+                                  Na mapie
+                                </button>
+                                <button
+                                  className="text-button"
+                                  onClick={() =>
+                                    setReplay({
+                                      attemptId: a.id,
+                                      title: `${a.trainee_name} · ${a.scenario.track.name} · ${date(a.created)}`,
+                                      lap: a.best?.lap,
+                                    })
+                                  }
+                                >
+                                  <Clapperboard size={14} />
+                                  Odtwórz w grze
+                                </button>
+                              </>
                             )}
                           {privileged && ended && (
                             <button
@@ -267,7 +311,7 @@ export function Report({
     [section, setSection] = useState<string | null>(null),
     [progress, setProgress] = useState(0.15),
     [incidents, setIncidents] = useState<Incident[]>([]),
-    [showReplay, setShowReplay] = useState(false),
+    [mapReplay, setMapReplay] = useState(false),
     [gameReplay, setGameReplay] = useState<ReplayTarget | null>(null),
     [shown, setShown] = useState<Incident | null>(null);
   const mapRef = useRef<HTMLDivElement>(null);
@@ -352,7 +396,7 @@ export function Report({
     ? `${attempt.trainee_name} · ${attempt.scenario.track.name} · ${date(attempt.created)}`
     : "";
   useEffect(() => {
-    setShowReplay(false);
+    setMapReplay(false);
     setShown(null);
     if (!attempt) return;
     let active = true;
@@ -493,6 +537,12 @@ export function Report({
         description="Porównaj okrążenie z wzorcem i zobacz, w których miejscach toru zyskujesz, a gdzie tracisz."
       >
         {canReplay && (
+          <Button secondary onClick={() => setMapReplay(true)}>
+            <History size={16} />
+            Powtórka na mapie
+          </Button>
+        )}
+        {canReplay && (
           <Button
             secondary
             onClick={() =>
@@ -556,6 +606,13 @@ export function Report({
       ) : (
         <>
           {!onStation && <ReplayBar />}
+          {mapReplay && (
+            <MapReplayDialog
+              attempt={attempt}
+              data={data}
+              onClose={() => setMapReplay(false)}
+            />
+          )}
           {gameReplay && (
             <GameReplayDialog
               target={gameReplay}
@@ -1111,42 +1168,6 @@ export function Report({
                   </li>
                 ))}
               </ul>
-            </section>
-          )}
-          {privileged && (
-            <section className="panel replay-panel no-print">
-              <div className="panel-heading">
-                <div>
-                  <span className="eyebrow">POWTÓRKA NA MAPIE</span>
-                  <h2>
-                    Wszyscy kierowcy sesji na mapie{" "}
-                    <Tip>
-                      Kropki jadą po mapie tak jak w trakcie sesji. Żeby
-                      zobaczyć przejazd w Assetto Corsie, użyj „Odtwórz w grze”
-                      na górze strony.
-                    </Tip>
-                  </h2>
-                </div>
-                <button
-                  className="button secondary small"
-                  onClick={() => setShowReplay(!showReplay)}
-                >
-                  <History size={14} />
-                  {showReplay ? "Ukryj" : "Pokaż powtórkę"}
-                </button>
-              </div>
-              {showReplay && (
-                <Replay
-                  runId={attempt.run_id}
-                  track={
-                    analysis?.track ??
-                    data.tracks.find(
-                      (t) => t.id === attempt.scenario.track_key,
-                    ) ??
-                    attempt.scenario.track
-                  }
-                />
-              )}
             </section>
           )}
           <AttemptCoach attemptId={attempt.id} />

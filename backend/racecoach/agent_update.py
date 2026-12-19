@@ -21,7 +21,7 @@ from fastapi import Depends, HTTPException, Response
 from .app import instructor, require_row, station
 
 AGENT_DIR = Path(__file__).resolve().parents[2] / "agent"
-TEXT = {".py", ".js", ".css", ".html", ".lua", ".ini", ".toml"}
+TEXT = {".py", ".js", ".css", ".html", ".lua", ".ini", ".toml", ".json"}
 
 
 def agent_files(folder):
@@ -65,6 +65,7 @@ def register_agent_update(app, db):
     app.state.agent_build = build_id(AGENT_DIR) if available else ""
     content = package(AGENT_DIR) if available else b""
     checksum = hashlib.sha256(content).hexdigest()
+    app.state.agent_order = {"build": app.state.agent_build, "sha256": checksum}
 
     @app.get("/api/agent/package")
     def download(source=Depends(station)):
@@ -93,6 +94,6 @@ def register_agent_update(app, db):
             if c.execute("SELECT id FROM commands WHERE station_id=? AND kind='update_agent' AND status IN ('queued','accepted','running') "
                          "AND expires>?", (station_id, time.time())).fetchone():
                 raise HTTPException(409, "Aktualizacja tego stanowiska już trwa")
-            command = enqueue(c, station_id, "update_agent", {"build": app.state.agent_build, "sha256": checksum}, ttl=180)
+            command = enqueue(c, station_id, "update_agent", app.state.agent_order, ttl=180)
             db.audit(actor["id"], "station.update", station_id, {"from": state.get("build"), "to": app.state.agent_build}, c)
         return {"command_id": command}

@@ -10,6 +10,7 @@ import {
   Plus,
   SlidersHorizontal,
   MessageSquare,
+  Package,
   Layers,
   Users,
   Wifi,
@@ -24,6 +25,7 @@ import { api, date, lapTime, post } from "./api";
 import { CarSettingsSection, ExerciseForm } from "./content";
 import { CoachLive } from "./coaching";
 import { CarLiveControls } from "./livecar";
+import { PackagesDialog, StationReadiness } from "./packages";
 import { StationManage } from "./stationadmin";
 import { RecentRuns, RunCard } from "./runs";
 import type { Action } from "./runs";
@@ -51,6 +53,7 @@ export function Stations({
   pending,
   weatherAvailable,
   onAnalysis,
+  notify,
 }: {
   data: Data;
   onModal: (m: Modal) => void;
@@ -58,11 +61,13 @@ export function Stations({
   pending: boolean;
   weatherAvailable: boolean;
   onAnalysis: (attemptId: string) => void;
+  notify: (text: string, error?: boolean) => void;
 }) {
   const activeRuns = data.runs.filter(
     (r) => !["completed", "interrupted"].includes(r.status),
   );
   const [managed, setManaged] = useState<string | null>(null);
+  const [packages, setPackages] = useState(false);
   const managedStation = data.stations.find((s) => s.id === managed);
   return (
     <>
@@ -74,6 +79,10 @@ export function Stations({
         <Button secondary onClick={() => onModal({ kind: "pair" })}>
           <Plus size={16} />
           Dodaj stanowisko
+        </Button>
+        <Button secondary onClick={() => setPackages(true)}>
+          <Package size={16} />
+          Pakiety i serwer
         </Button>
         <Button secondary onClick={() => onModal({ kind: "quick" })}>
           <Gauge size={16} />
@@ -178,6 +187,7 @@ export function Stations({
                   </>
                 )}
               </div>
+              <StationReadiness station={s} notify={notify} />
               <div className="station-readout">
                 <div>
                   <span>Prędkość</span>
@@ -228,10 +238,9 @@ export function Stations({
               <div className="hardware-summary">
                 <span>
                   <span className={h?.connected ? "green-dot" : "gray-dot"} />
-                  {h?.firmware ||
-                    (h?.connected
-                      ? "Baza podłączona"
-                      : "Brak połączonej bazy DD")}
+                  {h?.connected
+                    ? h.firmware || "Baza podłączona"
+                    : "Ustawienia bazy DD z panelu: brak połączenia"}
                 </span>
                 <strong>
                   {h?.degrees ?? "—"}° <i /> {h?.strength ?? "—"}%
@@ -249,19 +258,17 @@ export function Stations({
                   Głos: {s.state.voice.problem}
                 </div>
               )}
-              {s.online && s.version === "different" && (
-                <div className="notice">
-                  Ten komputer ma inną wersję RaceCoach niż centrala.{" "}
-                  <button
-                    className="text-button"
-                    onClick={() => setManaged(s.id)}
-                  >
-                    Zaktualizuj
-                  </button>
-                </div>
-              )}
               {(s.state.error || h?.error) && (
                 <div className="notice error">{s.state.error || h?.error}</div>
+              )}
+              {s.online && h?.game_controllers && (
+                <div className="controller-row">
+                  <span>Kierownica i pedały w grze</span>
+                  <span>
+                    {h.game_controllers.map((c) => c.name).join(", ") ||
+                      "niepodłączone"}
+                  </span>
+                </div>
               )}
               {h?.controllers?.map((c) => (
                 <div key={c.id} className="controller-row">
@@ -337,6 +344,13 @@ export function Stations({
           );
         })}
       </div>
+      {packages && (
+        <PackagesDialog
+          stations={data.stations}
+          notify={notify}
+          onClose={() => setPackages(false)}
+        />
+      )}
       {managedStation && (
         <StationManage
           station={managedStation}
@@ -681,6 +695,55 @@ export function freeStation(data: Data, rows: ParticipantRow[] = []) {
   );
 }
 
+/** Przed startem: czy wybrane stanowisko ma auto i tor, dosięga serwera i czego na nim zabraknie. */
+function StationFit({
+  data,
+  row,
+  mode,
+  exercise,
+}: {
+  data: Data;
+  row: ParticipantRow;
+  mode: string;
+  exercise?: string;
+}) {
+  const station = data.stations.find((s) => s.id === row.station_id);
+  if (!station || station.simulated) return null;
+  const scenario = data.exercises.find((e) => e.id === exercise);
+  const track = data.tracks.find((t) => t.id === scenario?.track_id);
+  const catalog = station.state.catalog;
+  const lacks =
+    scenario && track && catalog
+      ? [
+          !catalog.includes(`car:${scenario.car}`) &&
+            `auta ${data.carNames[scenario.car] ?? scenario.car}`,
+          !catalog.includes(`track:${track.game_id}:${track.layout}`) &&
+            `toru ${track.name}`,
+        ].filter(Boolean)
+      : [];
+  const ready =
+    mode === "multiplayer"
+      ? station.readiness?.group
+      : station.readiness?.individual;
+  return (
+    <div className="station-fit">
+      {lacks.length > 0 ? (
+        <p className="bad">
+          Na tym stanowisku nie ma {lacks.join(" i ")}. Zainstaluj je w grze na
+          tym komputerze albo wybierz inny scenariusz.
+        </p>
+      ) : (
+        scenario && <p className="good">Auto i tor są na tym stanowisku.</p>
+      )}
+      {ready && ready.state !== "ready" && (
+        <p className={ready.state === "not_ready" ? "bad" : "warn"}>
+          {ready.text}
+        </p>
+      )}
+    </div>
+  );
+}
+
 /** Uczestnicy sesji: kursant, stanowisko i (dla scenariusza) pozycja planu. */
 export function Participants({
   data,
@@ -785,6 +848,7 @@ export function Participants({
                 </select>
               </label>
             </div>
+            <StationFit data={data} row={row} mode={mode} exercise={exercise} />
             <CarSettingsSection
               label="Ustawienia auta tego kierowcy"
               offLabel="Jak w scenariuszu"

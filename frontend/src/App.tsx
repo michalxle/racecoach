@@ -68,7 +68,7 @@ export default function App() {
       next !== page &&
       !(await confirmDialog({
         title: "Porzucić zmiany sterowania?",
-        text: "Zmian w zakładce Sterowanie jeszcze nie zapisano.",
+        text: "Zmian w zakładce Sterowanie i sprzęt jeszcze nie zapisano.",
         confirm: "Porzuć zmiany",
         cancel: "Wróć do sterowania",
         danger: true,
@@ -473,6 +473,7 @@ export default function App() {
               pending={pending}
               weatherAvailable={meta.demo || !!meta.weather_bridge}
               onAnalysis={openAnalysis}
+              notify={notify}
             />
           )}
           {current === "trainees" && privileged && (

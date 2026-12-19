@@ -17,6 +17,7 @@ type StationItem = {
   name: string;
   online: boolean;
   simulated: boolean;
+  controllers: Device[] | null;
 };
 type LiveDevice = Device & {
   state: { axes: number[]; buttons: number[] } | null;
@@ -497,6 +498,30 @@ export function ControlsPage({
     }
   }
 
+  const station = stations.find((s) => s.id === stationId);
+  const boundAxis = (id: string) => {
+    const s = shown.sections[id] ?? {};
+    return s.JOY && s.JOY !== "-1" && s.AXLE && s.AXLE !== "-1"
+      ? `${s.JOY}/${s.AXLE}`
+      : "";
+  };
+  /** Dlaczego przypisana oś nie zadziała: urządzenia nie ma w komputerze albo steruje nią coś innego. */
+  function axisProblem(id: string) {
+    const bound = boundAxis(id);
+    if (!bound) return "";
+    const same = AXES.filter(([o]) => o !== id && boundAxis(o) === bound);
+    if (same.length)
+      return `Ta sama oś steruje też: ${same.map(([, l]) => l).join(", ")}. Ustaw ją ponownie.`;
+    const guid = shown.sections[id].JOY.toUpperCase();
+    if (
+      station?.online &&
+      station.controllers &&
+      !station.controllers.some((c) => c.product_guid.toUpperCase() === guid)
+    )
+      return "To urządzenie nie jest teraz podłączone do stanowiska.";
+    return "";
+  }
+
   const isOwn = (section: string, key: string) =>
     mode === "trainee" && own.sections[section]?.[key] !== undefined;
   const value = (section: string, key: string) =>
@@ -628,6 +653,11 @@ export function ControlsPage({
         )}
         {busy && <div className="notice">{busy}</div>}
         {live && (
+          <p className="muted">
+            Urządzenie pokazuje prawdziwe wartości dopiero po pierwszym ruchu.
+          </p>
+        )}
+        {live && (
           <ul className="controls-devices">
             {live.length === 0 && (
               <li>Agent nie widzi żadnej kierownicy ani pedałów.</li>
@@ -662,6 +692,7 @@ export function ControlsPage({
               const s = shown.sections[id] ?? {};
               const bound =
                 s.JOY && s.JOY !== "-1" && s.AXLE && s.AXLE !== "-1";
+              const problem = axisProblem(id);
               return (
                 <div key={id} className="controls-axis">
                   <div className="controls-row">
@@ -706,6 +737,7 @@ export function ControlsPage({
                       Wyczyść
                     </button>
                   </div>
+                  {problem && <div className="notice warning">{problem}</div>}
                   <div className="form-grid">
                     {(id === "STEER"
                       ? STEER_FIELDS

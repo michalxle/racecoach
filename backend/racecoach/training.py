@@ -174,6 +174,30 @@ def check_shared_server_rates(scenario, station_ids):
                                  "ustawić każdemu osobno; różne tempo zużycia daje wyścig wirtualny (bez serwera)")
 
 
+class ServerWarming(HTTPException):
+    """Serwer gry działa, ale jeszcze ustawia warunki startowe – automatyczny start czeka zamiast się poddać."""
+
+
+def autostart(db, run_id, server_manager):
+    """Start bez kliknięcia, gdy wszystkie stanowiska są gotowe; nieudany zapisuje powód (widać go na karcie sesji)."""
+    try:
+        # Ta sama bariera co przycisk Start: w sesji grupowej serwer AC musi działać i mieć warunki startowe.
+        begin_run(db, run_id, "queue", server_manager)
+    except ServerWarming:
+        pass          # ponowi retry_autostarts
+    except HTTPException as exc:
+        if db.one("SELECT 1 FROM runs WHERE id=? AND status='ready'", (run_id,)):
+            db.audit("queue", "run.autostart_failed", run_id, {"error": exc.detail})
+
+
+def retry_autostarts(db, server_manager):
+    """Sesje grupowe gotowe wcześniej niż serwer gry ruszają same, gdy serwer potwierdzi warunki (pętla centrali)."""
+    for run in db.all("SELECT id FROM runs WHERE status='ready' AND json_extract(scenario,'$.auto_start')=1 "
+                      "AND json_extract(scenario,'$.connection') IS NOT NULL "
+                      "AND NOT EXISTS (SELECT 1 FROM audit WHERE action='run.autostart_failed' AND target=runs.id)"):
+        autostart(db, run["id"], server_manager)
+
+
 def begin_run(db, run_id, actor_id, server_manager=None):
     """Start przygotowanej sesji: polecenia start_session dla wszystkich uczestników.
 
@@ -196,7 +220,7 @@ def begin_run(db, run_id, actor_id, server_manager=None):
                 raise HTTPException(409, "Proces serwera AC nie działa; zakończ sesję i sprawdź server.log w .local/live/server-backups")
             rain = (status or {}).get("rain") or {}
             if rain.get("state") == "pending":
-                raise HTTPException(409, "Serwer AC jeszcze ustawia warunki startowe; spróbuj za kilka sekund")
+                raise ServerWarming(409, "Serwer AC jeszcze ustawia warunki startowe; spróbuj za kilka sekund")
             if rain.get("state") == "failed":
                 raise HTTPException(409, "Serwer AC nie ustawił warunków startowych: " + rain.get("error", "brak szczegółów"))
         exercise = require_row(db, "exercises", run["exercise_id"])
@@ -498,6 +522,7 @@ def register_training_routes(app, db):
                       "AND expires>?", (station_id, time.time()))
 
     def prepare_run(body, exercise, actor, auto_start=False):
+        from .packages_api import installing
         track = decode_track(require_row(db, "tracks", exercise["track_id"]))
         if exercise["mode"] not in (body.mode, "either"):
             raise HTTPException(422, "Ćwiczenie nie obsługuje tego trybu")
@@ -534,6 +559,8 @@ def register_training_routes(app, db):
             # Deszcz zawsze wymaga CSP z WeatherFX na stanowisku: lokalnie steruje nim agent, w grupie - AssettoServer.
             if rain and not source["simulated"] and not can_rain(state):
                 raise HTTPException(409, f"{source['name']}: {NO_RAIN}")
+            if installing(db, p.station_id):
+                raise HTTPException(409, f"{source['name']}: trwa instalacja pakietów – poczekaj, aż stanowisko wróci")
             if c_pending_replay(p.station_id) or state.get("replay"):
                 raise HTTPException(409, f"{source['name']} odtwarza teraz przejazd w grze; zakończ odtwarzanie i spróbuj ponownie")
             if not source["simulated"]:
@@ -563,6 +590,9 @@ def register_training_routes(app, db):
                     # Na wspólnym serwerze wyścig zaczyna się rozgrzewką i rusza na sygnał instruktora (server_manager.start).
                     scenario["grid_start"] = bool(body.race_laps)
                     check_shared_server_rates(scenario, [p.station_id for p in body.participants])
+                    if (app.state.group_server.job or {}).get("state") == "running":
+                        raise HTTPException(409, "Trwa instalacja serwera sesji grupowych – spróbuj za chwilę")
+                    app.state.release_server_ports()
                     try:
                         scenario["connection"] = app.state.server_manager.start(run_id, scenario, body.participants)
                     except (RuntimeError, OSError) as exc:

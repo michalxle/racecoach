@@ -104,6 +104,8 @@ export type Hardware = {
   estop?: boolean;
   live?: { position: number; torque: number; clipping: boolean };
   controllers?: { id: number; name: string; axes: number[]; buttons: number }[];
+  /** Kierownice, pedały i pady, które widzi gra (DirectInput). */
+  game_controllers?: { name: string; product_guid: string }[];
 };
 /** ABS/TC i wezwanie do boksu w trakcie jazdy (sygnał życia agenta). */
 export type AssistResult = {
@@ -175,7 +177,38 @@ export type CarLive = {
   };
   pit: PitState;
 };
+/** Jedna funkcja stanowiska: czy działa, dlaczego nie i co przez to nie zadziała. */
+export type ReadinessItem = {
+  id: string;
+  name: string;
+  state: "ok" | "missing" | "outdated" | "error" | "unknown";
+  reason: string;
+  affects: string;
+  install: string;
+  version: string;
+  note: string;
+  scope: "both" | "group";
+};
+export type Verdict = {
+  state: "ready" | "limited" | "not_ready" | "unknown";
+  text: string;
+};
 export type Station = {
+  readiness?: {
+    individual: Verdict;
+    group: Verdict;
+    items: ReadinessItem[];
+    /** Pakiety, które zainstaluje „Przygotuj stanowisko” */
+    missing: string[];
+    checked: number | null;
+    supported: boolean;
+  };
+  install?: null | {
+    state: "running" | "done" | "failed";
+    text: string;
+    percent: number | null;
+    error: string;
+  };
   id: string;
   name: string;
   description?: string;

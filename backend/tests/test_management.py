@@ -108,7 +108,7 @@ def test_quarter_turn_of_the_wheel_is_captured():
 
         def snapshot(self):
             self.calls += 1
-            axes = [.5, .5] if self.calls < 3 else [.7, .53]
+            axes = [.51, .5] if self.calls < 3 else [.7, .53]
             return [{"name": "Baza", "product_guid": "{A}", "instance_guid": "{A}", "state": {"axes": axes, "buttons": []}}]
 
     result = dinput.capture("axis", source=Source(), sleep=lambda s: None)

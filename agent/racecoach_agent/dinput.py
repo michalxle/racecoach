@@ -89,11 +89,29 @@ def _method(obj, index, restype, *argtypes):
     return ctypes.WINFUNCTYPE(restype, ctypes.c_void_p, *argtypes)(vtable[index])
 
 
+def numbered(guids):
+    """Identyfikatory produktów; drugie takie samo urządzenie dostaje „#2”, trzecie „#3” (np. dwa takie same Arduino)."""
+    seen, result = {}, []
+    for guid in guids:
+        seen[guid] = seen.get(guid, 0) + 1
+        result.append(guid if seen[guid] == 1 else f"{guid}#{seen[guid]}")
+    return result
+
+
+def attached():
+    """Podłączone kontrolery w kolejności DirectInput, bez otwierania ich. Pozycja na liście = JOY w controls.ini."""
+    di = DirectInput(open_devices=False)
+    try:
+        return di.refresh(open_devices=False)
+    finally:
+        di.close()
+
+
 class Device:
-    def __init__(self, index, ptr, info):
+    def __init__(self, index, ptr, info, product_guid):
         self.index, self.ptr = index, ptr
         self.name = info.tszProductName or info.tszInstanceName
-        self.product_guid = str(info.guidProduct)
+        self.product_guid = product_guid
         self.instance_guid = str(info.guidInstance)
         self.fmt = _format()
         _method(ptr, 11, ctypes.HRESULT, ctypes.POINTER(DIDATAFORMAT))(ptr, ctypes.byref(self.fmt))   # SetDataFormat
@@ -128,7 +146,7 @@ class Device:
 class DirectInput:
     """Lista kontrolerów gier w kolejności DirectInput (jak JOY w controls.ini) i ich odczyt."""
 
-    def __init__(self):
+    def __init__(self, open_devices=True):
         if os.name != "nt":
             raise RuntimeError("DirectInput wymaga Windows")
         self.dll = ctypes.WinDLL("dinput8")
@@ -141,9 +159,10 @@ class DirectInput:
         if create(hinst, 0x0800, ctypes.byref(IID_IDirectInput8W), ctypes.byref(self.di), None) < 0:
             raise OSError("DirectInput8Create nie powiódł się")
         self.devices = []
-        self.refresh()
+        if open_devices:
+            self.refresh()
 
-    def refresh(self):
+    def refresh(self, open_devices=True):
         for device in self.devices:
             device.close()
         found = []
@@ -158,12 +177,16 @@ class DirectInput:
         _method(self.di, 4, ctypes.c_long, wintypes.DWORD, ctypes.c_void_p, ctypes.c_void_p, wintypes.DWORD)(
             self.di, DI8DEVCLASS_GAMECTRL, ctypes.cast(collect, ctypes.c_void_p), None, DIEDFL_ATTACHEDONLY)  # EnumDevices
         self.devices = []
+        ids = numbered(str(info.guidProduct) for info in found)
         for index, info in enumerate(found):
+            if not open_devices:
+                continue
             ptr = ctypes.c_void_p()
             create = _method(self.di, 3, ctypes.c_long, ctypes.POINTER(GUID), ctypes.POINTER(ctypes.c_void_p), ctypes.c_void_p)
             if create(self.di, ctypes.byref(info.guidInstance), ctypes.byref(ptr), None) >= 0:   # CreateDevice
-                self.devices.append(Device(index, ptr, info))
-        return [d.describe() for d in self.devices]
+                self.devices.append(Device(index, ptr, info, ids[index]))
+        return [{"index": i, "name": info.tszProductName or info.tszInstanceName, "product_guid": ids[i],
+                 "instance_guid": str(info.guidInstance)} for i, info in enumerate(found)]
 
     def snapshot(self):
         return [{**d.describe(), "state": d.read()} for d in self.devices]
@@ -178,6 +201,7 @@ class DirectInput:
 
 
 AXIS_MOVE = 0.15
+UNREPORTED = (0.0, 0.5, 1.0)   # wartości, które DirectInput podaje, dopóki urządzenie nie wyśle pierwszego raportu
 
 
 def capture(kind, timeout=10.0, poll=0.02, source=None, clock=None, sleep=None):
@@ -185,29 +209,40 @@ def capture(kind, timeout=10.0, poll=0.02, source=None, clock=None, sleep=None):
 
     Zwraca {"device": {name, product_guid}, "button": n} albo {"device", "axis": n, "from": v0, "to": v1}
     (wartości 0..1; "to" > "from" = oś rośnie przy wciśnięciu), None po upływie czasu.
+
+    Urządzenie USB wysyła raport dopiero przy zmianie. Do tego czasu DirectInput pokazuje wartości domyślne, więc pierwszy raport
+    pedałów (np. 0% → 100% w spoczynku) wygląda jak ruch. Taki skok tylko ustala punkt wyjścia.
     """
     import time
     clock, sleep = clock or time.monotonic, sleep or time.sleep
     di = source or DirectInput()
     try:
-        baseline = {d["instance_guid"]: d["state"] for d in di.snapshot() if d["state"]}
+        baseline, reported = {}, set()
         deadline = clock() + timeout
         while clock() < deadline:
+            moves = []
             for d in di.snapshot():
-                state, before = d["state"], baseline.get(d["instance_guid"])
-                if not state or not before:
+                state, key = d["state"], d["instance_guid"]
+                if not state:
                     continue
+                before = baseline.setdefault(key, {"axes": list(state["axes"]), "buttons": state["buttons"]})
+                if key not in reported and any(v not in UNREPORTED for v in before["axes"]):
+                    reported.add(key)
                 device = {"name": d["name"], "product_guid": d["product_guid"]}
                 if kind == "button":
                     pressed = [b for b in state["buttons"] if b not in before["buttons"]]
                     if pressed:
                         return {"device": device, "button": pressed[0]}
                 else:
-                    # Oś, która ruszyła się najbardziej; 15% zakresu to przy kierownicy 900° ok. 135° obrotu.
-                    move, i, v0, v1 = max(((abs(v1 - v0), i, v0, v1) for i, (v0, v1) in
-                                           enumerate(zip(before["axes"], state["axes"]))), default=(0, 0, 0, 0))
-                    if move > AXIS_MOVE:
-                        return {"device": device, "axis": i, "from": v0, "to": v1}
+                    if key not in reported and state["axes"] != before["axes"]:
+                        reported.add(key)
+                        before["axes"] = [v1 if abs(v1 - v0) > AXIS_MOVE else v0 for v0, v1 in zip(before["axes"], state["axes"])]
+                    moves += [(abs(v1 - v0), {"device": device, "axis": i, "from": v0, "to": v1})
+                              for i, (v0, v1) in enumerate(zip(before["axes"], state["axes"]))]
+            # Oś, która ruszyła się najbardziej ze wszystkich urządzeń; 15% zakresu to przy kierownicy 900° ok. 135° obrotu.
+            move, found = max(moves, key=lambda m: m[0], default=(0, None))
+            if move > AXIS_MOVE:
+                return found
             sleep(poll)
         return None
     finally:

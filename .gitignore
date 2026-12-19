@@ -12,3 +12,5 @@ frontend/dist/
 *.sqlite*
 *.log
 coverage/
+agent/libs/
+agent/ddcontrol/

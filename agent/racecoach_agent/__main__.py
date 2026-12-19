@@ -2,11 +2,13 @@ import argparse
 import logging
 import os
 import socket
+import subprocess
 import sys
 from pathlib import Path
 from urllib.parse import urlsplit
 
 from .connection import ConnectionStore
+from . import packages
 from .hardware import Hardware
 from .launcher import Launcher
 from .runtime import Agent
@@ -20,7 +22,8 @@ def main():
     parser.add_argument("--game-dir", required=True)
     parser.add_argument("--documents", default=str(Path.home() / "Documents/Assetto Corsa"))
     parser.add_argument("--data", default=str(Path(os.getenv("LOCALAPPDATA", Path.home())) / "RaceCoachAgent"))
-    parser.add_argument("--hardware", choices=["off", "auto", "openffboard", "ffbeast"], default="off")
+    parser.add_argument("--hardware", choices=["off", "auto", "openffboard", "ffbeast"],
+                        help="baza DD; bez tej opcji działa sterownik zainstalowany z panelu")
     parser.add_argument("--ddcontrol")
     parser.add_argument("--max-strength", type=int, default=25)
     parser.add_argument("--restore-config", action="store_true")
@@ -70,7 +73,17 @@ def main():
         else:
             logging.info("Stanowisko nie jest połączone – wpisz adres centrali i token na http://127.0.0.1:%s/stanowisko",
                          args.overlay_port)
-    hardware = Hardware(args.hardware, args.ddcontrol, args.max_strength)
+    installed, _ = packages.ddcontrol_path()
+    if installed and args.hardware != "off":
+        # Wersję sterownika wybraną przez instruktora w panelu stawiamy przed folderem z START-Stanowisko.bat.
+        args.hardware, args.ddcontrol = args.hardware or "auto", str(installed)
+    try:
+        hardware = Hardware(args.hardware or "off", args.ddcontrol, args.max_strength)
+    except Exception as exc:
+        # Błąd sterownika bazy nie może wyłączyć stanowiska – instruktor musi mieć jak go naprawić z panelu.
+        logging.exception("Sterownik bazy DD nie wystartował; stanowisko działa bez niego")
+        hardware = Hardware("off", None, args.max_strength)
+        hardware.error = f"Sterownik bazy DD nie wystartował: {exc}"
     store = AgentStore(Path(args.data) / "agent.sqlite3")
     agent = Agent(server, token, store, launcher, hardware, overlay_port=args.overlay_port,
                   overlay_window=not args.no_overlay_window, kiosk=args.kiosk, voice=args.voice, data_dir=args.data,
@@ -88,7 +101,8 @@ def main():
     if agent.restart:
         if os.getenv("RACECOACH_SUPERVISED") == "1":
             sys.exit(RESTART)       # START-Stanowisko.bat uruchomi nową wersję (i doinstaluje nowe biblioteki)
-        os.execv(sys.executable, [sys.executable, "-m", "racecoach_agent", *sys.argv[1:]])
+        # Nie os.execv: na Windows gubi cudzysłowy w ścieżkach ze spacjami („Assetto Corsa”).
+        subprocess.Popen([sys.executable, "-m", "racecoach_agent", *sys.argv[1:]])
 
 
 if __name__ == "__main__":

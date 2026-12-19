@@ -87,6 +87,9 @@ potrzebny jest własny reverse proxy HTTPS i `RACECOACH_SECURE_COOKIES=1`.
   porównanie dwóch kursantów; raport PDF kursanta.
 - W grze: duch najlepszego przejazdu jako auto na torze, strzałki do boksu na asfalcie i odtwarzanie przejazdów (CSP) i komunikaty głosowe
   (naturalny głos neuronowy Zofia/Marek, bez internetu syntezator Windows).
+- **Pakiety stanowisk z panelu:** instalacja, naprawa i aktualizacja Custom Shaders Patch, nakładek, głosu i sterownika bazy DD
+  na wybranym stanowisku albo na wszystkich, instalacja AssettoServer na centrali oraz gotowość każdego stanowiska do sesji
+  indywidualnej i grupowej. Opis: [URUCHOMIENIE-LOKALNE.md](URUCHOMIENIE-LOKALNE.md#pakiety-stanowisk-i-gotowość).
 - **Ekran stanowiska** (`http://127.0.0.1:31399/stanowisko` na komputerze stanowiska): przejazdy osoby
   przy stanowisku, analiza, układ nakładek pod siebie oraz **wspólna analiza z instruktorem** – instruktor
   w Analizie wybiera „Pokaż na stanowisku”, obie strony widzą i zmieniają ten sam przejazd, sekcję i kursor.
@@ -136,7 +139,7 @@ nie uruchamiaj z niego równolegle gry. Najpierw sprawdź jedną stację i suchy
   ```
 
 Repozytorium RaceCoach **nie zawiera** gry, samochodów, torów, CSP ani źródeł `wheel-control`.
-Do sterowania bazą skopiuj również osobny, istniejący projekt `wheel-control` na stanowisko,
+CSP i sterownik bazy instaluje panel (**Przygotuj stanowisko**). Możesz też skopiować projekt `wheel-control` ręcznie,
 np. do `C:\sim_soft\wheel-control`. Musi zawierać plik `ddcontrol\core.py` i sterownik danej bazy.
 Do pierwszej próby samej gry i telemetrii możesz pominąć zdalne sterowanie DD.
 

@@ -137,10 +137,12 @@ export function Tip({ children }: { children: ReactNode }) {
   const id = useId();
   const anchor = useRef<HTMLButtonElement>(null),
     bubble = useRef<HTMLSpanElement>(null);
-  function place() {
+  const [open, setOpen] = useState(false);
+  const hide = () => setOpen(false);
+  useEffect(() => {
     const a = anchor.current,
       b = bubble.current;
-    if (!a || !b || b.matches(":popover-open")) return;
+    if (!open || !a || !b) return;
     // Warstwa „popover” leży nad oknami dialogowymi i nie jest przycinana przez przewijane tabele.
     b.showPopover();
     const from = a.getBoundingClientRect(),
@@ -148,15 +150,30 @@ export function Tip({ children }: { children: ReactNode }) {
     const left = from.left + from.width / 2 - size.width / 2;
     b.style.left = `${Math.max(8, Math.min(left, innerWidth - size.width - 8))}px`;
     b.style.top = `${from.top > size.height + 14 ? from.top - size.height - 8 : from.bottom + 8}px`;
-  }
-  const hide = () => {
-    if (bubble.current?.matches(":popover-open")) bubble.current.hidePopover();
-  };
-  useEffect(() => {
-    // Dymek ma stałe miejsce na ekranie, więc przy przewijaniu oderwałby się od znaku zapytania.
+    // Samo „mouseleave” nie wystarcza: nie przychodzi, gdy strona odświeży się albo przewinie pod kursorem.
+    const outside = (e: Event) => {
+      if (!(e.target instanceof Node && a.contains(e.target))) hide();
+    };
+    const key = (e: KeyboardEvent) => {
+      if (e.key !== "Escape") return;
+      e.stopPropagation();
+      e.preventDefault();
+      hide();
+    };
+    window.addEventListener("pointermove", outside, true);
+    window.addEventListener("pointerdown", outside, true);
     window.addEventListener("scroll", hide, true);
-    return () => window.removeEventListener("scroll", hide, true);
-  }, []);
+    window.addEventListener("blur", hide);
+    window.addEventListener("keydown", key, true);
+    return () => {
+      window.removeEventListener("pointermove", outside, true);
+      window.removeEventListener("pointerdown", outside, true);
+      window.removeEventListener("scroll", hide, true);
+      window.removeEventListener("blur", hide);
+      window.removeEventListener("keydown", key, true);
+      if (b.matches(":popover-open")) b.hidePopover();
+    };
+  }, [open]);
   return (
     <>
       <button
@@ -165,14 +182,17 @@ export function Tip({ children }: { children: ReactNode }) {
         className="tip-button"
         aria-label="Wyjaśnienie"
         aria-describedby={id}
-        onMouseEnter={place}
+        onMouseEnter={() => setOpen(true)}
         onMouseLeave={hide}
-        onFocus={place}
+        // Tylko przejście klawiszem Tab; kliknięcie i otwarcie okna też ustawiają fokus, a wtedy dymek by został.
+        onFocus={(e) =>
+          e.currentTarget.matches(":focus-visible") && setOpen(true)
+        }
         onBlur={hide}
         onClick={(e) => {
           e.preventDefault();
           e.stopPropagation();
-          place();
+          setOpen(true);
         }}
       >
         <HelpCircle size={14} />

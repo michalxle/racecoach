@@ -10,8 +10,10 @@ import uuid
 from concurrent.futures import ThreadPoolExecutor
 
 import os
+import shutil
 import subprocess
 import sys
+from pathlib import Path
 
 import httpx
 
@@ -30,7 +32,7 @@ from .overlay import window as overlay_window
 from .overlay.server import OverlayServer
 from .shared_memory import ACReader
 from .shared_memory import text as memory_text
-from . import updater, voice
+from . import packages, updater, voice
 from .voice import Speaker, lap_phrase
 
 log = logging.getLogger("racecoach.agent")
@@ -60,6 +62,14 @@ def monotonic_samples(samples):
     return result
 
 
+class InstallFailed(RuntimeError):
+    """Część pakietów się nie zainstalowała; ``result`` mówi które i dlaczego."""
+
+    def __init__(self, message, result):
+        super().__init__(message)
+        self.result = result
+
+
 class Agent:
     def __init__(self, server, token, store, launcher, hardware, overlay_port=31399, overlay_window=True, kiosk=False,
                  voice="william", data_dir=None, open_screen=False, connection_store=None, duck=0.25):
@@ -83,6 +93,10 @@ class Agent:
         self.build = updater.build_id()
         self.restart = False      # po aktualizacji agent kończy pracę i uruchamia się w nowej wersji
         self.data_dir = data_dir
+        self.controllers = None   # kierownice i pedały, które widzi gra (watch_controllers)
+        self.packages = None      # stan pakietów (check_packages) do sygnału życia
+        self.install = None       # trwająca instalacja: {"name", "step", "percent"}
+        self.live_since = None    # od kiedy gra jedzie – do sprawdzenia, czy wczytała Custom Shaders Patch
         self.launcher.cancel = self.shutdown
         # Trener i nakładki
         self.coach = None
@@ -384,6 +398,16 @@ class Agent:
                 result = {"stopped": True}
             elif kind == "replay_start":
                 result = self.start_replay(command_id, payload)
+            elif kind == "install_packages":
+                result = self.install_packages(payload)
+            elif kind == "restart_agent":
+                self.require_idle("Program stanowiska można uruchomić ponownie tylko bez jazdy i włączonej gry")
+                self.restart, result = True, {"restarting": True}
+            elif kind == "check_packages":
+                self.check_packages()
+                result = {"checked": True}
+            elif kind == "check_server":
+                result = self.check_server(payload)
             elif kind == "update_agent":
                 result = self.update_agent(payload)
             elif kind == "replay_stop":
@@ -435,7 +459,8 @@ class Agent:
                 if self.coach:
                     self.coach.set_message(pit_message(request))
                 self.sync_app_files()
-                self.speaker.say(voice.pit_phrase(request), ttl=20, key="pit", always=True)
+                self.speaker.say(voice.pit_phrase(request), ttl=20, key="pit", always=True,
+                                 fallback=voice.PIT_SHORT_PHRASE if request["auto"] else voice.MANUAL_PIT_PHRASE)
                 result = {"called": True, "auto": request["auto"], "manual_reason": request["manual_reason"]}
             elif kind == "pit_cancel":
                 live = self.require_live(payload)
@@ -454,6 +479,8 @@ class Agent:
                 raise RuntimeError("Agent nie obsługuje tego rodzaju polecenia")
             self.store.result(command_id, "succeeded", result)
             self.error = None
+        except InstallFailed as exc:
+            self.store.result(command_id, "failed", {"error": str(exc), **exc.result})
         except Exception as exc:
             log.exception("Nie wykonano %s", kind)
             self.error = str(exc)
@@ -468,10 +495,148 @@ class Agent:
                 self.game = "idle"
             self.store.result(command_id, "failed", {"error": str(exc)})
 
+    def require_idle(self, message):
+        if self.active or self.replay or self.game == "starting" or game_running():
+            raise RuntimeError(message)
+
+    # ------------------------------------------------------------------ pakiety stanowiska
+    def check_packages(self):
+        """Co jest zainstalowane, czy się wczytuje i w jakiej wersji. Wynik trafia do centrali w sygnale życia."""
+        game_dir = getattr(self.launcher, "game_dir", None)
+        if game_dir is None:
+            return
+        report = {"python": packages.python_tag(), "steam": packages.steam_running(), "game": (game_dir / "acs.exe").is_file(),
+                  "csp": packages.csp_report(game_dir, self.store.get("csp_seen"))}
+        for group in packages.GROUPS:
+            report[group] = packages.library_report(group)
+        pack = packages.voice_pack_state(self.data_dir) if self.data_dir else {}
+        report["voice"].update(pack=pack.get("sha256", ""), engine=self.speaker.engine)
+        path, version = packages.ddcontrol_path()
+        report["base"].update(driver=version, local=bool(getattr(self.hardware, "link", None)) and not version,
+                              problem=getattr(self.hardware, "error", None) or "")
+        report["apps"] = {"state": overlay_files.apps_state(game_dir)}
+        report["checked"] = time.time()
+        self.packages = report
+        return report
+
+    def note_csp(self, reader_ready):
+        """Czy gra naprawdę wczytała Custom Shaders Patch: aplikacja Lua RaceCoach zapisuje wtedy ustawienia auta."""
+        now = time.monotonic()
+        if not reader_ready or self.restarting or self.app_files is None:
+            self.live_since = None
+            return
+        self.live_since = self.live_since or now
+        build = packages.csp_info(self.launcher.game_dir)["build"]
+        car = ((self.active or {}).get("scenario") or {}).get("car")
+        loaded = bool(self.app_files.read_setup(car)) or bool((self.weather_report() or {}).get("sim"))
+        if not build or (not loaded and now - self.live_since < 45):
+            return
+        seen = {"build": build, "loaded": loaded}
+        if self.store.get("csp_seen") != seen:
+            self.store.set("csp_seen", seen)
+            if self.packages:
+                self.packages = {**self.packages, "csp": packages.csp_report(self.launcher.game_dir, seen)}
+
+    def fetch(self, entry, name):
+        """Pobiera paczkę z centrali (jej kopia oficjalnego pliku) i sprawdza sumę."""
+        import hashlib
+        folder = Path(self.data_dir) / "pobrane"
+        folder.mkdir(parents=True, exist_ok=True)
+        target, digest, size = folder / entry["file"], hashlib.sha256(), 0
+        if Path(entry["file"]).name != entry["file"]:
+            raise packages.InstallError("Centrala podała niepoprawną nazwę pliku")
+        try:
+            with self.client.stream("GET", "/api/agent/packages/" + entry["sha256"], timeout=60) as response:
+                if response.status_code != 200:
+                    raise packages.InstallError(f"Centrala nie wydała pliku {entry['file']}")
+                with target.open("wb") as f:
+                    for block in response.iter_bytes(1 << 18):
+                        f.write(block)
+                        digest.update(block)
+                        size += len(block)
+                        self.install = {"name": name, "step": "Pobieranie z centrali", "percent": min(99, round(size * 100 / max(1, entry["size"])))}
+        except httpx.HTTPError as exc:
+            raise packages.InstallError(f"Przerwane pobieranie {entry['file']} z centrali – sprawdź sieć i spróbuj ponownie") from exc
+        if digest.hexdigest() != entry["sha256"]:
+            target.unlink(missing_ok=True)
+            raise packages.InstallError(f"Plik {entry['file']} dotarł uszkodzony – spróbuj ponownie")
+        return target
+
+    def install_packages(self, payload):
+        """Instaluje po kolei wskazane pakiety. Błąd jednego nie zatrzymuje pozostałych; każdy cofa się sam."""
+        self.require_idle("Pakiety można instalować tylko bez jazdy i włączonej gry")
+        if not self.data_dir:
+            raise RuntimeError("Stanowisko nie ma folderu danych")
+        results, restart = [], False
+        folder = Path(self.data_dir) / "pobrane"
+        try:
+            for item in payload["items"]:
+                name = str(item.get("name") or item["id"])
+                self.install = {"name": name, "step": "Przygotowanie", "percent": 0}
+                try:
+                    files = [self.fetch(entry, name) for entry in item.get("files") or []]
+                    self.install = {"name": name, "step": "Instalacja", "percent": None}
+                    self.require_idle("W trakcie instalacji ktoś uruchomił grę – zamknij ją i spróbuj ponownie")
+                    if item["id"] == "libraries":
+                        packages.install_libraries(item["files"], folder)
+                        packages.activate()        # sterownik bazy z tego samego zlecenia potrzebuje już nowych bibliotek
+                        restart = True
+                    elif item["id"] == "csp":
+                        packages.install_csp(files[0], self.launcher.game_dir, game_running,
+                                             lambda p: setattr(self, "install", {"name": name, "step": "Instalacja", "percent": p}))
+                        self.store.set("csp_seen", None)
+                    elif item["id"] == "ddcontrol":
+                        packages.install_ddcontrol(files[0], item["commit"], item["version"])
+                        restart = True
+                    elif item["id"] == "voice-pack":
+                        packages.install_voice_pack(files[0], self.data_dir, item["files"][0]["sha256"])
+                    elif item["id"] == "apps":
+                        self.install_apps()
+                        if overlay_files.apps_state(self.launcher.game_dir) != "ok":
+                            raise packages.InstallError("Windows nie pozwala zapisać aplikacji RaceCoach w folderze gry")
+                    else:
+                        raise packages.InstallError("Ta wersja stanowiska nie zna tego pakietu – najpierw zaktualizuj program stanowiska")
+                    results.append({"id": item["id"], "name": name, "ok": True, "error": ""})
+                except Exception as exc:
+                    log.exception("Instalacja %s nieudana", name)
+                    results.append({"id": item["id"], "name": name, "ok": False, "error": str(exc)})
+        finally:
+            shutil.rmtree(folder, ignore_errors=True)
+            self.install = None
+        self.check_packages()
+        self.restart = restart
+        failed = [r for r in results if not r["ok"]]
+        self.install_result = {"results": results, "restarting": restart}
+        if failed:
+            raise InstallFailed("; ".join(f"{r['name']}: {r['error']}" for r in failed), self.install_result)
+        return self.install_result
+
+    def check_server(self, payload):
+        """Czy to stanowisko dosięga portów serwera gry na komputerze centrali."""
+        import socket as sockets
+        host, blocked = payload["host"], []
+        for port in payload.get("tcp") or []:
+            try:
+                sockets.create_connection((host, int(port)), timeout=3).close()
+            except OSError:
+                blocked.append(f"TCP {port}")
+        for port in payload.get("udp") or []:
+            with sockets.socket(sockets.AF_INET, sockets.SOCK_DGRAM) as probe:
+                probe.settimeout(1)
+                for _ in range(3):
+                    try:
+                        probe.sendto(b"racecoach?", (host, int(port)))
+                        if probe.recv(64).startswith(b"racecoach!"):
+                            break
+                    except OSError:
+                        continue
+                else:
+                    blocked.append(f"UDP {port}")
+        return {"host": host, "blocked": blocked}
+
     def update_agent(self, payload):
         """Nowa wersja agenta z centrali. Po udanej podmianie agent uruchamia się ponownie (pętla w run())."""
-        if self.active or self.replay or game_running():
-            raise RuntimeError("Aktualizacja jest możliwa tylko bez uruchomionej gry")
+        self.require_idle("Aktualizacja jest możliwa tylko bez uruchomionej gry")
         try:
             response = self.client.get("/api/agent/package", timeout=60)
         except httpx.HTTPError:
@@ -690,6 +855,15 @@ class Agent:
             except Exception:
                 log.exception("Nie udało się przywrócić ustawień bazy kierownicy")
 
+    def watch_controllers(self, every=5):
+        """Lista kierownic i pedałów do sygnału życia. Osobny wątek, bo Windows potrafi ją zbierać ponad pół sekundy."""
+        from .live_car import game_controllers
+        while not self.shutdown.is_set():
+            if not self.active and not self.replay and self.game != "starting":
+                found = game_controllers()
+                self.controllers = None if found is None else [{"name": d["name"], "product_guid": d["product_guid"]} for d in found]
+            self.shutdown.wait(every)
+
     def controls_command(self, kind, payload):
         """Sterowanie z panelu: import controls.ini, lista urządzeń, przechwycenie przycisku albo osi."""
         if kind == "controls_import":
@@ -700,7 +874,8 @@ class Agent:
             source = backup if backup.exists() and backup.stat().st_size else path
             if not source.exists():
                 raise RuntimeError("Na stanowisku nie ma cfg/controls.ini – uruchom raz grę i ustaw sterowanie")
-            return {"profile": import_profile(source.read_text(encoding="utf-8-sig", errors="replace"))}
+            from .live_car import game_controllers
+            return {"profile": import_profile(source.read_text(encoding="utf-8-sig", errors="replace"), game_controllers())}
         if kind == "controls_wheel":
             return self.hardware.wheel_schema(payload.get("role", "trainee"))
         if kind == "controls_wheel_apply":
@@ -967,18 +1142,27 @@ class Agent:
                 self.content = game_content.scan(self.launcher.game_dir)
             except OSError:
                 log.exception("Nie udało się odczytać katalogu treści gry")
+            if not game_running():
+                packages.recover_game(self.launcher.game_dir)
             self.install_apps()
+            try:
+                packages.clean_libraries()
+                self.check_packages()
+            except Exception:
+                log.exception("Nie udało się sprawdzić pakietów stanowiska")
         # Skan wszystkich aut i torów trwa chwilę; stanowisko zgłasza się od razu, katalog dochodzi później.
         threading.Thread(target=scan_content, daemon=True, name="content-scan").start()
         if self.overlay.start() and self.open_screen:
             import webbrowser
             webbrowser.open(f"http://127.0.0.1:{self.overlay_port}/stanowisko")
+        threading.Thread(target=self.watch_controllers, daemon=True, name="controllers").start()
         while not self.shutdown.is_set():
             cycle_start = time.monotonic()
             if (self.active or self.replay) and hasattr(self.launcher, "keep_borderless"):
                 # AC potrafi przywrócić ramkę po wczytaniu sesji albo po Alt+Tab – pilnujemy co sekundę (tanie).
                 self.launcher.keep_borderless()
                 self.check_focus()
+                self.note_csp(self.active is not None and self.game == "live")
             if self.client is None:
                 # Czekamy na adres i token z formularza na http://127.0.0.1:31399/stanowisko.
                 self.shutdown.wait(1)
@@ -993,6 +1177,8 @@ class Agent:
                     if self.game == "error":
                         self.error = "Gra działa poza bieżącą próbą agenta; zamknij ją i sprawdź konfigurację"
                 hardware = self.hardware.snapshot()
+                if self.controllers is not None:
+                    hardware["game_controllers"] = self.controllers
                 capabilities = ["ac.launch", "ac.multiplayer"]
                 if self.launcher.weather.available():
                     capabilities.append("weather.csp")
@@ -1004,6 +1190,8 @@ class Agent:
                     capabilities.append("replay.csp")
                 if self.data_dir and updater.can_update():
                     capabilities.append("agent.update")
+                if self.data_dir and hasattr(self.launcher, "game_dir"):
+                    capabilities.append("packages")
                 capabilities.append("car.live")   # ABS/TC i wezwanie do boksu w trakcie jazdy
                 coach = self.overlay_state() if self.coach else None
                 if coach:
@@ -1015,7 +1203,7 @@ class Agent:
                     "hardware": hardware, "capabilities": capabilities, "catalog": catalog,
                     "active_attempt": self.active["attempt_id"] if self.active else None,
                     "telemetry": self.latest, "coach": coach, "error": self.error, "weather": self.weather_report(),
-                    "voice": self.speaker.status()}
+                    "voice": self.speaker.status(), "packages": self.packages, "install": self.install}
                 if self.replay:
                     beat["replay"] = self.replay
                 if self.live_car and self.active:
@@ -1057,7 +1245,8 @@ class Agent:
                     # Błąd wysyłki kolejki (np. 500 przy jednej wiadomości) nie może zatrzymać odbioru poleceń –
                     # inaczej stanowisko jest „online”, ale nie wykona np. zatrzymania sesji.
                     log.warning("Kolejka offline: wysyłka nieudana, ponowienie w następnym cyklu (%s)", exc)
-                if self.future is None or self.future.done():
+                # Przed ponownym uruchomieniem (nowa wersja, biblioteki) nie zaczynamy następnego polecenia.
+                if (self.future is None or self.future.done()) and not self.restart:
                     response = self.client.get("/api/agent/commands")
                     response.raise_for_status()
                     for command in response.json():

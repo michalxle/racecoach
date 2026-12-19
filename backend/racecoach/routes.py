@@ -89,6 +89,8 @@ def register_routes(app, db):
     register_lap_rules(app, db)
     from .agent_update import register_agent_update
     register_agent_update(app, db)
+    from .packages_api import register_packages
+    register_packages(app, db)
     from .extras import register_extras
     register_extras(app, db)
     from .station_screen import register_station_screen
@@ -197,9 +199,5 @@ def apply_command_result(db, station_id, command_id, status, result, server_mana
         db.audit(station_id, "command." + status, command_id, result, c)
     if auto_start:
         # Kolejka stanowiska: po gotowości start bez drugiego kliknięcia.
-        from .training import begin_run
-        try:
-            # Ta sama bariera co przycisk Start: w sesji grupowej serwer AC musi działać i mieć warunki startowe.
-            begin_run(db, auto_start, "queue", server_manager)
-        except HTTPException as exc:
-            db.audit("queue", "run.autostart_failed", auto_start, {"error": exc.detail})
+        from .training import autostart
+        autostart(db, auto_start, server_manager)

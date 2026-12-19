@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import json
+import logging
 import os
 import sqlite3
 import time
@@ -111,8 +112,14 @@ def create_app(data_dir: str | Path | None = None, demo=False, bootstrap_admin=T
                 tasks.append(asyncio.create_task(demo_loop(db, app)))
             async def monitor_expirations():
                 from .routes import expire_commands
+                from .training import retry_autostarts
                 while True:
                     expire_commands(db)
+                    retry_autostarts(db, app.state.server_manager)
+                    try:
+                        await asyncio.to_thread(app.state.check_connections)
+                    except Exception:
+                        logging.getLogger(__name__).exception("Sprawdzanie połączenia stanowisk z serwerem gry")
                     await asyncio.sleep(1)
             tasks.append(asyncio.create_task(monitor_expirations()))
             yield
@@ -152,7 +159,8 @@ def create_app(data_dir: str | Path | None = None, demo=False, bootstrap_admin=T
                         raise ValueError
                 except ValueError:
                     return Response("Niepoprawna długość żądania", status_code=400)
-                if size > 2_000_000:
+                # Własny plik Custom Shaders Patch ma ponad 100 MB; limit i uprawnienia sprawdza sam adres.
+                if size > 2_000_000 and request.url.path != "/api/packages/csp":
                     return Response("Zbyt duże żądanie", status_code=413)
         response = await call_next(request)
         response.headers["X-Content-Type-Options"] = "nosniff"
@@ -381,6 +389,7 @@ def create_app(data_dir: str | Path | None = None, demo=False, bootstrap_admin=T
             row["attempt"] = db.one("SELECT a.id,a.trainee_id,u.name AS trainee_name,a.run_id FROM attempts a JOIN users u ON u.id=a.trainee_id WHERE a.station_id=? AND a.status IN ('preparing','ready','running','stopping','attention') ORDER BY a.created DESC LIMIT 1", (row["id"],))
             queue_of = getattr(app.state, "queue_of", None)
             row["queue"] = queue_of(row["id"]) if queue_of else []
+            app.state.describe_station(row)
         return records
 
     @app.get("/api/commands")

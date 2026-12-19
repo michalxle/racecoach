@@ -105,6 +105,16 @@ Sygnał `torque` sterownika nie jest bezpośrednim pomiarem momentu w Nm.
 Osie i przyciski kontrolerów są odczytywane przez istniejący WinMM. Konfiguracja firmware ESP32
 wymaga nowego protokołu, którego obecne kontrolery nie dostarczają.
 
+### Sterowanie: jak profil trafia do gry
+
+Assetto Corsa nie czyta sekcji `[CONTROLLERS]` z `controls.ini`. `JOY` to dla niej kolejny numer urządzenia w DirectInput na
+danym komputerze, a numer zmienia się po podłączeniu innego sprzętu. Profil RaceCoach zapisuje więc identyfikator produktu
+(drugie takie samo urządzenie: `{PGUID}#2`), a agent tuż przed startem gry wstawia aktualny numer. Urządzenie odłączone zostaje
+nieprzypisane. Wartości, których profil nie ma, agent uzupełnia tymi, które pokazuje panel – brakujący klucz gra czyta jako 0.
+
+Urządzenie USB wysyła pierwszy raport dopiero przy zmianie. Do tego czasu DirectInput podaje wartości domyślne, więc „Ustaw
+(porusz osią)” traktuje pierwszy skok jako punkt wyjścia, a nie ruch.
+
 ## Katalog i sekcje toru
 
 Jeśli tor ma linię AI w formacie v7:
@@ -155,6 +165,13 @@ Sesja grupowa jest wspólnym treningiem Practice albo wyścigiem. Wyścig na ser
 i rusza po kliknięciu **Start wyścigu** – także na `acServer.exe` (przez jego port wtyczek UDP, tylko lokalnie).
 Po sygnale gra wraca do menu: kursant klika ikonę kierownicy i staje na polu startowym, a światła gasną po ok. 20 s.
 Kwalifikacje, kontrola Steam GUID i import oficjalnych wyników serwera są kolejnym rozszerzeniem.
+
+### Serwer z panelu
+
+**Stanowiska → Pakiety i serwer → Zainstaluj i włącz** pobiera AssettoServer w ustalonej wersji, sprawdza sumę kontrolną,
+uruchamia go próbnie na portach 9600 i 8081 i dopiero wtedy włącza. Pliki leżą w `.local\live\assettoserver`. Przed sesją
+każde stanowisko samo sprawdza, czy dosięga tych portów na centrali. Poniższa instalacja ręczna jest potrzebna tylko
+wtedy, gdy chcesz użyć własnej kopii serwera.
 
 ### Deszcz w sesji grupowej: AssettoServer
 

@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import configparser
+import logging
 import os
 import re
 import shutil
@@ -47,6 +48,9 @@ def steam_env():
     """Środowisko procesu gry. Bez identyfikatora aplikacji acs.exe uruchomiony bezpośrednio zamyka się
     i prosi Steam o ponowny start, a ten otwiera zwykły launcher zamiast przygotowanej sesji."""
     return {**environ, "SteamAppId": STEAM_APP, "SteamGameId": STEAM_APP}
+
+
+log = logging.getLogger("racecoach-agent")
 
 
 class Launcher:
@@ -202,7 +206,9 @@ class Launcher:
             # Asysty i tempo zużycia także w sesji grupowej: serwer tylko pozwala/zabrania, włącza je klient.
             self.assists.apply(scenario.get("car_settings"), {"IDEAL_LINE": "0"} if scenario.get("replay") else None)
             if self.controls_profile and self.controls_profile.get("sections"):
-                self.controls.write_profile(self.controls_profile)
+                absent = self.controls.write_profile(self.controls_profile)
+                if absent:
+                    log.warning("Sterowanie: nie podłączono urządzeń z profilu: %s", ", ".join(absent))
             # Brak klawiszy ABS/TC nie blokuje jazdy – tylko sterowania asystami z panelu.
             try:
                 self.assist_keys, self.controls_error = self.controls.prepare(), ""

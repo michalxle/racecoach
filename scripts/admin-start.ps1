@@ -5,8 +5,9 @@
 .DESCRIPTION
   Za pierwszym razem instaluje zależności i buduje panel. Centrala nasłuchuje na 0.0.0.0, więc
   stanowiska w sieci łączą się z http://<IP-tego-komputera>:<port>. Na czas działania otwiera w zaporze
-  Windows port panelu (TCP, profil prywatny; jedno potwierdzenie UAC), a z -AcServer także porty
-  serwera gry. Reguły znikają przy Ctrl+C, zamknięciu okna i zwykłym wyjściu; po awaryjnym zabiciu
+  Windows port panelu (TCP, profil prywatny; jedno potwierdzenie UAC), razem z portami
+  i programem serwera gry sesji grupowych (9600 i 8081), który włącza się w panelu: Stanowiska, Pakiety
+  i serwer. Reguły znikają przy Ctrl+C, zamknięciu okna i zwykłym wyjściu; po awaryjnym zabiciu
   procesu są usuwane przy następnym starcie.
 
 .EXAMPLE
@@ -36,6 +37,7 @@ if (Test-Server $baseUrl) { Stop-WithError "Na porcie $Port już działa central
 if ($NoAcServer) { Set-ConfigValue $config "acServer" ""; Save-LocalConfig $config }
 if (-not $AcServer -and -not $NoAcServer -and $config.PSObject.Properties["acServer"]) { $AcServer = $config.acServer }
 $serverPorts = @()
+if (-not $AcServerHost -and $config.PSObject.Properties["acServerHost"]) { $AcServerHost = $config.acServerHost }
 if ($AcServer) {
     Write-Step "Serwer AC do sesji grupowych"
     $AcServer = (Resolve-Path -LiteralPath $AcServer -ErrorAction SilentlyContinue).Path
@@ -44,7 +46,6 @@ if ($AcServer) {
     if (-not $exe) { Stop-WithError "W $AcServer nie ma AssettoServer.exe ani acServer.exe." }
     $serverCfg = Join-Path $AcServer "cfg\server_cfg.ini"
     if (-not (Test-Path -LiteralPath $serverCfg)) { Stop-WithError "W $AcServer brakuje cfg\server_cfg.ini." }
-    if (-not $AcServerHost -and $config.PSObject.Properties["acServerHost"]) { $AcServerHost = $config.acServerHost }
     if (-not $AcServerHost) {
         $lan = Get-NetIPConfiguration -ErrorAction SilentlyContinue | Where-Object { $_.IPv4DefaultGateway -and $_.NetAdapter.Status -eq "Up" } | Select-Object -First 1
         if ($lan) { $AcServerHost = @($lan.IPv4Address)[0].IPAddress }
@@ -64,6 +65,11 @@ if ($AcServer) {
     if ((Split-Path $exe -Leaf) -ieq "AssettoServer.exe") { Write-Ok "AssettoServer: $exe (deszcz CSP w sesjach grupowych)" }
     else { Write-Ok "acServer Kunos: $exe (sesje grupowe tylko na sucho; deszcz wymaga AssettoServer)" }
     Write-Ok "Adres dla stanowisk: ${AcServerHost}:$($env:RACECOACH_SERVER_PORT)"
+} else {
+    # Porty serwera gry otwierają się od razu, żeby AssettoServer dało się włączyć później z panelu bez drugiego okna UAC.
+    $serverVersion = (Get-Content (Join-Path $Root "agent\racecoach_agent\packages.json") -Raw -Encoding UTF8 | ConvertFrom-Json).assettoserver.version
+    $serverPorts = @("TCP:9600,8081", "UDP:9600")
+    foreach ($folder in @("nowy", $serverVersion)) { $serverPorts += "APP:" + (Join-Path $LiveDir "assettoserver\$folder\AssettoServer.exe") }
 }
 
 # ---------- zapora: porty tylko na czas działania centrali ----------

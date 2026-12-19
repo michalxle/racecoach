@@ -85,6 +85,17 @@ export function FirstSteps({
           go: () => onPage("stations"),
         },
         {
+          title: "Przygotuj stanowisko",
+          text: "Panel sam doinstaluje na tym komputerze wszystko, czego brakuje: dodatek do gry, nakładki i głos trenera.",
+          done: data.stations.some(
+            (s) =>
+              s.simulated ||
+              (s.online && s.readiness?.individual.state === "ready"),
+          ),
+          label: "Przygotuj stanowisko",
+          go: () => onPage("stations"),
+        },
+        {
           title: "Dodaj kursanta",
           text: "Kursant dostaje własne konto, historię i ustawienia kierownicy.",
           done: data.trainees.length > 0,

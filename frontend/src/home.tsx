@@ -410,7 +410,11 @@ const commandNames: Record<string, string> = {
   message: "Wiadomość do kierowcy",
   replay_start: "Odtworzenie przejazdu w grze",
   replay_stop: "Zakończenie odtwarzania",
-  update_agent: "Aktualizacja stanowiska",
+  update_agent: "Aktualizacja programu stanowiska",
+  install_packages: "Instalacja pakietów",
+  restart_agent: "Ponowne uruchomienie programu stanowiska",
+  check_packages: "Sprawdzenie pakietów",
+  check_server: "Sprawdzenie połączenia z serwerem gry",
   controls_import: "Wczytanie sterowania z gry",
   controls_devices: "Odczyt urządzeń",
   controls_capture: "Przypisanie osi lub przycisku",
@@ -455,7 +459,7 @@ export function Integrations({
           <SlidersHorizontal size={24} />
           <h3>Baza kierownicy DD</h3>
           <p>
-            Siłę i kąt ustawisz w zakładce Sterowanie. Obsługiwane są
+            Siłę i kąt ustawisz w zakładce Sterowanie i sprzęt. Obsługiwane są
             OpenFFBoard i FFBeast.
           </p>
           <span className="integration-status">

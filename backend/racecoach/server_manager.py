@@ -306,18 +306,23 @@ class ServerManager:
         self.rain_status = None
         # Wywoływane przy każdej zmianie stanu deszczu: listener(change_id, stan, szczegóły).
         self.listener = None
+        # Serwer włączony w panelu (group_server.py) zamiast ustawień środowiska z START-Admin.bat.
+        self.options = {}
+
+    def option(self, name):
+        return self.options.get(name) or os.getenv(name) or ""
 
     @property
     def configured(self):
-        return bool(os.getenv("RACECOACH_SERVER_DIR") and os.getenv("RACECOACH_SERVER_EXECUTABLE") and os.getenv("RACECOACH_SERVER_HOST"))
+        return all(self.option("RACECOACH_SERVER_" + key) for key in ("DIR", "EXECUTABLE", "HOST"))
 
     @property
     def kind(self):
         """Rodzaj serwera: RACECOACH_SERVER_KIND albo nazwa pliku wykonywalnego (AssettoServer.exe)."""
-        explicit = (os.getenv("RACECOACH_SERVER_KIND") or "").strip().lower()
+        explicit = self.option("RACECOACH_SERVER_KIND").strip().lower()
         if explicit in (KUNOS, ASSETTOSERVER):
             return explicit
-        return ASSETTOSERVER if Path(os.getenv("RACECOACH_SERVER_EXECUTABLE", "")).name.lower().startswith("assettoserver") else KUNOS
+        return ASSETTOSERVER if Path(self.option("RACECOACH_SERVER_EXECUTABLE")).name.lower().startswith("assettoserver") else KUNOS
 
     @property
     def rain_supported(self):
@@ -335,11 +340,11 @@ class ServerManager:
     def start(self, run_id, scenario, participants):
         with self.lock:
             if not self.configured:
-                raise RuntimeError("Skonfiguruj folder, plik wykonywalny i adres serwera AC w środowisku centrali")
+                raise RuntimeError("Serwer gry nie jest włączony. Włącz go w Stanowiska → Pakiety i serwer")
             if self.process and self.process.poll() is None:
                 raise RuntimeError("Zarządzany serwer AC jest już zajęty")
-            folder = Path(os.environ["RACECOACH_SERVER_DIR"]).resolve()
-            binary = Path(os.environ["RACECOACH_SERVER_EXECUTABLE"]).resolve()
+            folder = Path(self.option("RACECOACH_SERVER_DIR")).resolve()
+            binary = Path(self.option("RACECOACH_SERVER_EXECUTABLE")).resolve()
             if not binary.is_file() or not (folder / "cfg").is_dir():
                 raise RuntimeError("Niepoprawna instalacja dedykowanego serwera AC")
             kind = self.kind
@@ -380,7 +385,7 @@ class ServerManager:
             collisions = scenario.get("collisions", True)
             if not collisions and kind != ASSETTOSERVER:
                 raise RuntimeError("Jazda bez kolizji wymaga AssettoServer (skrypt CSP); acServer.exe od Kunos zawsze ma kolizje. "
-                                   "Włącz kolizje albo ustaw RACECOACH_SERVER_EXECUTABLE na AssettoServer.exe")
+                                   "Włącz kolizje albo zainstaluj AssettoServer w Stanowiska → Pakiety i serwer")
             graphics = conditions["weather"]
             if kind == ASSETTOSERVER:
                 # AssettoServer czyta typ WeatherFX z GRAPHICS ("3_clear_type=7"); bez niego nie ma deszczu ani przejść.
@@ -388,7 +393,7 @@ class ServerManager:
                 server["ADMIN_PASSWORD"] = secrets.token_urlsafe(18)
             elif rain["rain"]:
                 raise RuntimeError("Deszcz w sesji grupowej wymaga AssettoServer z CSP WeatherFX; acServer.exe od Kunos nie obsługuje deszczu. "
-                                   "Ustaw RACECOACH_SERVER_EXECUTABLE na AssettoServer.exe (instrukcja: docs/windows-station.md)")
+                                   "Zainstaluj AssettoServer w Stanowiska → Pakiety i serwer")
             config["WEATHER_0"] = {"GRAPHICS": graphics, "BASE_TEMPERATURE_AMBIENT": str(conditions["air_temp"]),
                                    "BASE_TEMPERATURE_ROAD": str(conditions["road_temp"] - conditions["air_temp"]), "VARIATION_AMBIENT": "0", "VARIATION_ROAD": "0",
                                    "WIND_BASE_SPEED_MIN": "0", "WIND_BASE_SPEED_MAX": "0", "WIND_BASE_DIRECTION": "0", "WIND_VARIATION_DIRECTION": "0"}
@@ -433,7 +438,7 @@ class ServerManager:
                     extra_path.write_text(set_yaml_keys(extra, {"EnableWeatherFx": "true", "RconPort": str(self.rcon_port),
                                                                 **({"EnableLegacyPluginInterface": "true"} if self.plugin else {})}), encoding="utf-8")
                     # Skrypty pobiera każde stanowisko z centrali (port panelu musi być otwarty w sieci: -Lan).
-                    base = f"http://{os.environ['RACECOACH_SERVER_HOST']}:{os.getenv('RACECOACH_PORT', '8000')}/api/ac/"
+                    base = f"http://{self.option('RACECOACH_SERVER_HOST')}:{os.getenv('RACECOACH_PORT', '8000')}/api/ac/"
                     sections = script_section("weather_probe", base + "weather-probe.lua", 91)
                     if not collisions:
                         sections += collision_script_section(base + "no-collisions.lua")
@@ -446,7 +451,7 @@ class ServerManager:
                 self.run_id = None
                 self._restore()
                 raise
-            connection = {"host": os.environ["RACECOACH_SERVER_HOST"], "port": port,
+            connection = {"host": self.option("RACECOACH_SERVER_HOST"), "port": port,
                           "http_port": http_port, "password": server.get("PASSWORD", "")}
             self.rcon = self.rain = self.rain_status = None
             if kind == ASSETTOSERVER:

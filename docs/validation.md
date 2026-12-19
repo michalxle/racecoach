@@ -93,6 +93,23 @@ Nadal do sprawdzenia: dwa osobne komputery z prawdziwą grą (dwa konta Steam), 
 dwóch aut przy wyłączonych kolizjach, prawdziwa baza, pedały i kierownica, wyłącznik awaryjny na sprzęcie,
 30 minut ciągłej jazdy. Postój w boksie z przeładowaniem gry nie jest doliczany do łącznego czasu wyścigu.
 
+### Pakiety z panelu i sterowanie (19.12.2026, prawdziwa gra, Magione)
+
+Stanowisko z czystym środowiskiem Pythona i odsuniętym Custom Shaders Patch, jeden komputer, bez kierownicy i pedałów.
+
+| Sprawdzenie | Wynik |
+| --- | --- |
+| „Przygotuj stanowisko” jednym kliknięciem | biblioteki, CSP 0.2.11, sterownik bazy DD i frazy głosu zainstalowane, restart samoczynny, stanowisko online po ok. 38 s |
+| AssettoServer z panelu | zainstalowany, próbnie uruchomiony i włączony; połączenie stanowiska z serwerem sprawdzone |
+| Instalacja w trakcie jazdy | odrzucona |
+| Wyścig 3 okrążenia z boksem | paliwo 25 l i ciśnienie potwierdzone odczytem z gry, 1 postój w klasyfikacji, najechania na tarkę zapisane przy okrążeniach |
+| Sesja grupowa na tym serwerze (jedno auto) | start bez kliknięcia po 12 s, zmiana chmur potwierdzona w grze, deszcz „niepewny” z powodu braku RainFX |
+| Sterowanie z profilu panelu | wartości w `controls.ini` w trakcie gry, po sesji oryginalny plik przywrócony |
+
+Nie sprawdzono z prawdziwą kierownicą i pedałami: numeracji urządzeń `JOY` przy kilku kontrolerach i rozpoznawania osi
+(„Ustaw”). Obejmują je testy `test_controls.py`, a to, że gra nie czyta `[CONTROLLERS]`, wynika z zawartości `acs.exe`.
+Nie sprawdzono też własnego pliku CSP z modułem RainFX ani instalacji na dwóch stanowiskach naraz.
+
 ## Wcześniejsze sprawdzenia (28.10.2026, macOS, Python 3.12, Node 26.12)
 
 - 25 testów backendu, domeny i adapterów — pozytywnie.

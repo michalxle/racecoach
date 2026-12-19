@@ -11,7 +11,7 @@
   Nazwa reguły zawiera PID okna centrali, więc dwie centrale nie usuwają sobie nawzajem reguł.
 
 .PARAMETER Spec
-  Porty, np. "TCP:8000;TCP:9600,8081;UDP:9600".
+  Porty i programy, np. "TCP:8000;TCP:9600,8081;UDP:9600;APP:C:\RaceCoach\AssettoServer.exe".
 #>
 param(
     [Parameter(Mandatory = $true)][int]$WatchPid,
@@ -34,6 +34,15 @@ $created = @()
 try {
     foreach ($part in $Spec.Split(";", [System.StringSplitOptions]::RemoveEmptyEntries)) {
         $protocol, $ports = $part.Split(":", 2)
+        if ($protocol -eq "APP") {
+            # Program serwera gry: bez własnej reguły Windows pokazałby przy pierwszym starcie osobne pytanie na ekranie centrali.
+            $name = "$prefix, PID $WatchPid) $(Split-Path (Split-Path $ports) -Leaf) $(Split-Path $ports -Leaf)"
+            Remove-NetFirewallRule -DisplayName $name -ErrorAction SilentlyContinue
+            $rule = New-NetFirewallRule -DisplayName $name -Description "Otwierana na czas działania centrali RaceCoach (START-Admin.bat)" `
+                -Direction Inbound -Program $ports -Profile Private -Action Allow
+            $created += $rule.Name
+            continue
+        }
         $name = "$prefix, PID $WatchPid) $protocol $ports"
         Remove-NetFirewallRule -DisplayName $name -ErrorAction SilentlyContinue
         $rule = New-NetFirewallRule -DisplayName $name -Description "Otwierana na czas działania centrali RaceCoach (START-Admin.bat)" `

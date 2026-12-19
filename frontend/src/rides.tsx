@@ -41,6 +41,8 @@ type RideStation = {
   blocked: string;
   /** Czy gra na stanowisku pokaże deszcz */
   rain: boolean;
+  /** Co na tym stanowisku nie zadziała – zwykłymi słowami */
+  notes: string[];
 };
 export type Ride = {
   stations: RideStation[];
@@ -92,20 +94,37 @@ function StationPick({
   value: string;
   onChange: (id: string) => void;
 }) {
+  const notes = ride.stations.find((s) => s.id === value)?.notes ?? [];
   return (
-    <label>
-      Stanowisko, przy którym siedzisz
-      <select required value={value} onChange={(e) => onChange(e.target.value)}>
-        <option value="">Wybierz wolne stanowisko</option>
-        {ride.stations.map((s) => (
-          <option key={s.id} value={s.id} disabled={!!s.blocked}>
-            {s.name}
-            {s.description ? ` · ${s.description}` : ""}
-            {s.blocked ? ` · ${s.blocked}` : ""}
-          </option>
-        ))}
-      </select>
-    </label>
+    <>
+      <label>
+        Stanowisko, przy którym siedzisz
+        <select
+          required
+          value={value}
+          onChange={(e) => onChange(e.target.value)}
+        >
+          <option value="">Wybierz wolne stanowisko</option>
+          {ride.stations.map((s) => (
+            <option key={s.id} value={s.id} disabled={!!s.blocked}>
+              {s.name}
+              {s.description ? ` · ${s.description}` : ""}
+              {s.blocked ? ` · ${s.blocked}` : ""}
+            </option>
+          ))}
+        </select>
+      </label>
+      {notes.length > 0 && (
+        <div className="notice station-notes">
+          <strong>Na tym stanowisku:</strong>
+          <ul>
+            {notes.map((n) => (
+              <li key={n}>{n}</li>
+            ))}
+          </ul>
+        </div>
+      )}
+    </>
   );
 }
 

@@ -47,6 +47,33 @@ def test_queue_auto_start_respects_the_game_server_barrier(logged):
     assert db.one("SELECT id FROM audit WHERE action='run.autostart_failed' AND target=?", (run["id"],))
 
 
+def test_auto_start_waits_for_the_server_weather_instead_of_giving_up(logged):
+    """Stanowisko gotowe szybciej niż serwer: sesja nie może zawisnąć w stanie „gotowe”."""
+    from racecoach.training import retry_autostarts
+    c = setup(logged)
+    run = new_run(c, auto_start=True).json()
+    db = c.app.state.db
+    scenario = json.loads(db.one("SELECT scenario FROM runs WHERE id=?", (run["id"],))["scenario"])
+    with db.transaction() as conn:
+        conn.execute("UPDATE runs SET scenario=? WHERE id=?",
+                     (json.dumps({**scenario, "connection": {"host": "127.0.0.1", "port": 9600}}), run["id"]))
+
+    class Warming(DeadServer):
+        state = "pending"
+        def status(self, run_id): return {"alive": True, "rain": {"state": self.state}}
+
+    server = c.app.state.server_manager = Warming()
+    status = lambda: db.one("SELECT status FROM runs WHERE id=?", (run["id"],))["status"]
+    assert ack_prepare(c).status_code == 200
+    retry_autostarts(db, server)
+    assert status() == "ready" and not db.one("SELECT id FROM audit WHERE action='run.autostart_failed'")
+    Warming.state = "applied"
+    retry_autostarts(db, server)
+    assert status() == "starting" and len(db.all("SELECT id FROM commands WHERE kind='start_session'")) == 1
+    retry_autostarts(db, server)
+    assert len(db.all("SELECT id FROM commands WHERE kind='start_session'")) == 1
+
+
 def test_queue_auto_start_without_game_server_still_starts(logged):
     c = setup(logged)
     run = new_run(c, auto_start=True).json()

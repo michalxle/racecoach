@@ -82,7 +82,7 @@ export const navigation = [
   { id: "attempts", name: "Przejazdy", icon: Timer },
   { id: "analysis", name: "Analiza przejazdu", icon: Activity },
   { id: "rankings", name: "Rankingi", icon: Trophy },
-  { id: "controls", name: "Sterowanie", icon: Gamepad2 },
+  { id: "controls", name: "Sterowanie i sprzęt", icon: Gamepad2 },
   { id: "settings", name: "Integracje i dziennik", icon: Settings },
 ] as const;
 

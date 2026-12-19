@@ -39,6 +39,17 @@ def install_apps(game_dir):
     return installed
 
 
+def apps_state(game_dir):
+    """"ok", "missing" albo "outdated" – aplikacje RaceCoach w folderze gry wobec plików tego agenta."""
+    states = set()
+    for base, folder, pattern in ((APPS, "apps/python", "*.py"), (LUA_APPS, "apps/lua", "*.*")):
+        for source in (p for p in base.iterdir() if p.is_dir()):
+            for file in source.glob(pattern):
+                installed = Path(game_dir) / folder / source.name / file.name
+                states.add("missing" if not installed.is_file() else "ok" if installed.read_bytes() == file.read_bytes() else "outdated")
+    return "ok" if states <= {"ok"} else "missing" if "ok" not in states and "outdated" not in states else "outdated"
+
+
 def parse_map_ini(text):
     parser = configparser.ConfigParser(strict=False, interpolation=None)
     parser.optionxform = str

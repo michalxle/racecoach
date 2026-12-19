@@ -4315,3 +4315,168 @@ label.toggle-archived input {
     margin-left: 0;
   }
 }
+
+/* ---------------------------------------------------------------- gotowość stanowisk i pakiety */
+.readiness {
+  display: grid;
+  gap: 10px;
+  padding: 14px 24px;
+  border-bottom: 1px solid var(--border);
+}
+.readiness-row {
+  display: flex;
+  gap: 10px;
+  align-items: flex-start;
+}
+.readiness-row svg {
+  flex: none;
+  margin-top: 3px;
+}
+.readiness-row strong {
+  font-size: 14px;
+}
+.readiness-row small {
+  display: block;
+  color: var(--muted);
+}
+.r-ready svg,
+.package-list .s-ok .state-mark {
+  color: #1c7a4a;
+}
+.r-limited svg,
+.package-list .s-outdated .state-mark,
+.package-list .s-missing .state-mark {
+  color: #b4560f;
+}
+.r-not_ready svg,
+.package-list .s-error .state-mark {
+  color: #b3261e;
+}
+.readiness-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 12px;
+  align-items: center;
+}
+.install-progress {
+  display: grid;
+  gap: 6px;
+  font-size: 13px;
+}
+.install-progress .bar {
+  height: 6px;
+  border-radius: 3px;
+  background: var(--border);
+  overflow: hidden;
+}
+.install-progress .bar i {
+  display: block;
+  height: 100%;
+  border-radius: 3px;
+  background: var(--orange);
+  transition: width 0.4s;
+}
+.install-progress .bar.waiting i {
+  animation: install-wait 1.6s ease-in-out infinite alternate;
+}
+@keyframes install-wait {
+  from {
+    margin-left: 0;
+  }
+  to {
+    margin-left: 60%;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .install-progress .bar.waiting i {
+    animation: none;
+  }
+}
+.package-list {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.package-list li {
+  display: grid;
+  grid-template-columns: 20px 1fr auto;
+  gap: 10px;
+  align-items: start;
+  padding: 10px 0;
+  border-top: 1px solid var(--border);
+}
+.package-list p {
+  margin: 2px 0 0;
+  font-size: 13px;
+}
+.state-name {
+  color: var(--muted);
+  font-size: 13px;
+}
+.package-block {
+  padding: 16px 0;
+  border-top: 1px solid var(--border);
+}
+.package-block:first-of-type {
+  padding-top: 0;
+  border-top: 0;
+}
+.package-block h3 {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 0 0 10px;
+}
+.dialog label.package-station {
+  display: flex;
+  flex-direction: row;
+  gap: 10px;
+  align-items: flex-start;
+  margin-bottom: 10px;
+}
+.package-station input {
+  width: auto;
+  margin-top: 4px;
+}
+.package-station > span {
+  flex: 1;
+}
+.package-station small {
+  display: block;
+  color: var(--muted);
+}
+.package-pick {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+  align-items: flex-end;
+  margin-top: 12px;
+}
+.package-pick label,
+.package-pick > span {
+  flex: 1 1 260px;
+  margin: 0;
+}
+.package-file {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  margin-bottom: 10px;
+}
+.station-fit p {
+  margin: 0 0 8px;
+  font-size: 13px;
+}
+.station-fit .good {
+  color: #1c7a4a;
+}
+.station-fit .warn {
+  color: #b4560f;
+}
+.station-fit .bad {
+  color: #b3261e;
+}
+.station-notes ul {
+  margin: 6px 0 0;
+  padding-left: 18px;
+}

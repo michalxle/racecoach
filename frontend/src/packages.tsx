@@ -1,0 +1,827 @@
+/** Gotowość stanowisk i pakiety: co działa, czego brakuje, instalacja jednym przyciskiem, serwer grupowy i własny plik CSP. */
+import { useCallback, useEffect, useRef, useState } from "react";
+import {
+  AlertTriangle,
+  Check,
+  Download,
+  Minus,
+  Package,
+  RefreshCw,
+  RotateCcw,
+  Server,
+  Trash2,
+  Upload,
+  Wrench,
+} from "lucide-react";
+import { api, post } from "./api";
+import { confirmDialog, Tip } from "./dialogs";
+import type { ReadinessItem, Station } from "./types";
+import { Dialog } from "./ui";
+
+type Notify = (text: string, error?: boolean) => void;
+type CspFile = {
+  sha256: string;
+  version: string;
+  rain: boolean;
+  custom: boolean;
+  ready: boolean;
+  name?: string;
+};
+type ServerInfo = {
+  installed: boolean;
+  enabled: boolean;
+  configured: boolean;
+  kind: string;
+  external: boolean;
+  version: string;
+  host: string;
+  job: null | {
+    state: "running" | "done" | "failed";
+    text: string;
+    percent: number | null;
+    error: string;
+  };
+};
+type Overview = {
+  csp: CspFile[];
+  csp_page: string;
+  voice_pack: { ready: boolean; count: number };
+  server: ServerInfo;
+};
+type DdVersion = {
+  commit: string;
+  label: string;
+  date: string;
+  newest: boolean;
+};
+
+const stateNames: Record<ReadinessItem["state"], string> = {
+  ok: "działa",
+  missing: "brak",
+  outdated: "wymaga aktualizacji",
+  error: "błąd",
+  unknown: "sprawdzam",
+};
+const installLabel = (item: ReadinessItem) =>
+  item.state === "missing"
+    ? "Zainstaluj"
+    : item.state === "outdated"
+      ? "Zaktualizuj"
+      : "Napraw";
+
+const idle = (s: Station) =>
+  s.online &&
+  s.state.game === "idle" &&
+  !s.attempt &&
+  s.install?.state !== "running";
+
+function StateIcon({ state }: { state: string }) {
+  if (state === "ok" || state === "ready") return <Check size={14} />;
+  if (state === "unknown") return <Minus size={14} />;
+  return <AlertTriangle size={14} />;
+}
+
+function Progress({
+  text,
+  percent,
+}: {
+  text: string;
+  percent?: number | null;
+}) {
+  return (
+    <div className="install-progress" role="status">
+      <span>
+        {text}
+        {percent != null && ` · ${percent}%`}
+      </span>
+      <div className={percent == null ? "bar waiting" : "bar"}>
+        <i style={{ width: percent == null ? "40%" : `${percent}%` }} />
+      </div>
+    </div>
+  );
+}
+
+/** Wysyła zlecenie instalacji; bez listy pakietów centrala wybiera wszystko, czego brakuje. */
+async function install(
+  stations: Station[],
+  notify: Notify,
+  options: { items?: string[]; csp?: string; ddcontrol?: string } = {},
+) {
+  try {
+    const result = await post<{
+      stations: number;
+      skipped: string[];
+      items: Record<string, string[]>;
+    }>("/packages/install", {
+      station_ids: stations.map((s) => s.id),
+      items: options.items ?? null,
+      csp: options.csp ?? null,
+      ddcontrol: options.ddcontrol ?? null,
+    });
+    const what = [...new Set(Object.values(result.items).flat())].join(", ");
+    notify(
+      `Zlecono: ${what}. Postęp widać przy stanowisku${result.skipped.length ? `. Pominięto – ${result.skipped.join("; ")}` : ""}.`,
+    );
+  } catch (e) {
+    notify((e as Error).message, true);
+  }
+}
+
+/** Krótki stan na karcie stanowiska: dwie gotowości, postęp i jeden przycisk. */
+export function StationReadiness({
+  station,
+  notify,
+}: {
+  station: Station;
+  notify: Notify;
+}) {
+  const [open, setOpen] = useState(false);
+  const r = station.readiness;
+  if (station.simulated || !r) return null;
+  const job = station.install;
+  return (
+    <div className="readiness">
+      {(
+        [
+          ["Sesja indywidualna", r.individual],
+          ["Sesja grupowa", r.group],
+        ] as const
+      ).map(([name, value]) => (
+        <div key={name} className={`readiness-row r-${value.state}`}>
+          <StateIcon state={value.state} />
+          <span>
+            <strong>{name}</strong>
+            <small>{value.text}</small>
+          </span>
+        </div>
+      ))}
+      {job?.state === "running" && (
+        <Progress text={job.text} percent={job.percent} />
+      )}
+      {job?.state === "failed" && (
+        <div className="notice error">
+          Instalacja nie powiodła się. {job.error}
+        </div>
+      )}
+      <div className="readiness-actions">
+        {r.missing.length > 0 && job?.state !== "running" && (
+          <button
+            className="button small"
+            disabled={!idle(station)}
+            title={
+              idle(station)
+                ? "Instaluje wszystko, czego brakuje"
+                : station.online
+                  ? "Poczekaj na koniec jazdy"
+                  : "Stanowisko jest offline"
+            }
+            onClick={() => void install([station], notify)}
+          >
+            <Download size={14} />
+            Przygotuj stanowisko
+          </button>
+        )}
+        <button className="text-button" onClick={() => setOpen(true)}>
+          <Package size={14} />
+          Co działa, a co nie
+        </button>
+      </div>
+      {open && (
+        <StationPackages
+          station={station}
+          notify={notify}
+          onClose={() => setOpen(false)}
+        />
+      )}
+    </div>
+  );
+}
+
+function useOverview(poll = 2000) {
+  const [overview, setOverview] = useState<Overview | null>(null);
+  const load = useCallback(
+    () =>
+      api<Overview>("/packages")
+        .then(setOverview)
+        .catch(() => {}),
+    [],
+  );
+  useEffect(() => {
+    void load();
+    const timer = setInterval(() => void load(), poll);
+    return () => clearInterval(timer);
+  }, [load, poll]);
+  return [overview, load] as const;
+}
+
+/** Wybór wersji sterownika bazy z listy wheel-control na GitHubie. */
+function DdVersionPick({
+  stations,
+  notify,
+}: {
+  stations: Station[];
+  notify: Notify;
+}) {
+  const [list, setList] = useState<{
+    versions: DdVersion[];
+    error: string;
+  } | null>(null);
+  const [commit, setCommit] = useState("");
+  useEffect(() => {
+    api<{ versions: DdVersion[]; error: string }>("/packages/ddcontrol")
+      .then((l) => {
+        setList(l);
+        setCommit(l.versions[0]?.commit ?? "");
+      })
+      .catch((e) => setList({ versions: [], error: (e as Error).message }));
+  }, []);
+  const day = (value: string) =>
+    value
+      ? ` · ${new Date(value).toLocaleDateString("pl-PL", { day: "numeric", month: "short" })}`
+      : "";
+  return (
+    <div className="package-pick">
+      <label>
+        <span>
+          Wersja sterownika bazy DD{" "}
+          <Tip>
+            Program wheel-control z GitHuba. Najnowsza wersja jest na górze;
+            starszą wybierz, gdy nowa sprawia kłopoty z bazą.
+          </Tip>
+        </span>
+        <select
+          value={commit}
+          onChange={(e) => setCommit(e.target.value)}
+          disabled={!list?.versions.length}
+        >
+          {!list && <option>Pobieram listę…</option>}
+          {list && !list.versions.length && <option>Brak wersji</option>}
+          {list?.versions.map((v) => (
+            <option key={v.commit} value={v.commit}>
+              {v.label}
+              {day(v.date)} ({v.commit.slice(0, 7)})
+            </option>
+          ))}
+        </select>
+      </label>
+      <button
+        className="button secondary small"
+        disabled={!commit || !stations.some(idle)}
+        onClick={() =>
+          void install(stations.filter(idle), notify, {
+            items: ["ddcontrol"],
+            ddcontrol: commit,
+          })
+        }
+      >
+        Zainstaluj tę wersję
+      </button>
+      {list?.error && <small className="muted">{list.error}</small>}
+    </div>
+  );
+}
+
+/** Wybór wersji Custom Shaders Patch: ustalona albo własny plik instruktora. */
+function CspPick({
+  files,
+  stations,
+  notify,
+}: {
+  files: CspFile[];
+  stations: Station[];
+  notify: Notify;
+}) {
+  const [sha, setSha] = useState(files[0]?.sha256 ?? "");
+  const chosen = files.find((f) => f.sha256 === sha) ?? files[0];
+  if (!chosen) return null;
+  async function replace() {
+    const ready = stations.filter(idle);
+    const changed = ready.filter((s) => {
+      const now = s.readiness?.items.find((i) => i.id === "csp")?.version;
+      return now && now !== chosen.version;
+    });
+    if (
+      changed.length &&
+      !(await confirmDialog({
+        title: "Zamienić działającą wersję?",
+        text: `${changed.map((s) => s.name).join(", ")}: obecna wersja Custom Shaders Patch zostanie zastąpiona wersją ${chosen.version}${chosen.rain ? "" : ", która nie ma deszczu"}. Dodatki dodane ręcznie zostają.`,
+        confirm: "Zamień wersję",
+      }))
+    )
+      return;
+    void install(ready, notify, { items: ["csp"], csp: chosen.sha256 });
+  }
+  return (
+    <div className="package-pick">
+      <label>
+        <span>
+          Wersja Custom Shaders Patch{" "}
+          <Tip>
+            Dodatek do gry, dzięki któremu działają: ustawienia auta w boksie,
+            duch, strzałki do boksu, odtwarzanie i zmiana pogody. Działająca
+            wersja na stanowisku zostaje, dopóki jej tu nie zamienisz.
+          </Tip>
+        </span>
+        <select value={chosen.sha256} onChange={(e) => setSha(e.target.value)}>
+          {files.map((f) => (
+            <option key={f.sha256} value={f.sha256}>
+              {f.version}
+              {f.custom ? ` · Twój plik ${f.name}` : " · ustalona"}
+              {f.rain ? " · z deszczem" : ""}
+            </option>
+          ))}
+        </select>
+      </label>
+      <button
+        className="button secondary small"
+        disabled={!stations.some(idle)}
+        onClick={() => void replace()}
+      >
+        Zainstaluj tę wersję
+      </button>
+    </div>
+  );
+}
+
+function ItemList({ station, notify }: { station: Station; notify: Notify }) {
+  const items = station.readiness?.items ?? [];
+  const group = (scope: string) => items.filter((i) => i.scope === scope);
+  const row = (i: ReadinessItem) => (
+    <li key={i.id} className={`s-${i.state}`}>
+      <span className="state-mark">
+        <StateIcon state={i.state} />
+      </span>
+      <div>
+        <strong>{i.name}</strong>{" "}
+        <span className="state-name">{stateNames[i.state]}</span>
+        {i.version && <small className="muted"> · {i.version}</small>}
+        {i.state !== "ok" && i.reason && <p>{i.reason}.</p>}
+        {i.affects && <p className="muted">{i.affects}.</p>}
+        {i.note && <p className="muted">{i.note}.</p>}
+      </div>
+      {i.install && i.install !== "server" && i.state !== "unknown" && (
+        <button
+          className="button secondary small"
+          disabled={!idle(station)}
+          onClick={() =>
+            void install([station], notify, { items: [i.install] })
+          }
+        >
+          {installLabel(i)}
+        </button>
+      )}
+    </li>
+  );
+  return (
+    <>
+      <ul className="package-list">{group("both").map(row)}</ul>
+      <h4>Dodatkowo do sesji grupowej</h4>
+      <ul className="package-list">{group("group").map(row)}</ul>
+    </>
+  );
+}
+
+/** Pełna lista funkcji jednego stanowiska. */
+function StationPackages({
+  station,
+  notify,
+  onClose,
+}: {
+  station: Station;
+  notify: Notify;
+  onClose: () => void;
+}) {
+  const [overview] = useOverview(5000);
+  const job = station.install;
+  const order = (path: string, done: string) =>
+    post(path)
+      .then(() => notify(done))
+      .catch((e: Error) => notify(e.message, true));
+  return (
+    <Dialog
+      title={`Co działa na: ${station.name}`}
+      subtitle="Stanowisko sprawdza to samo przy każdym uruchomieniu."
+      onClose={onClose}
+    >
+      {job?.state === "running" && (
+        <Progress text={job.text} percent={job.percent} />
+      )}
+      {job?.state === "failed" && (
+        <div className="notice error">
+          Ostatnia instalacja nie powiodła się. {job.error}
+        </div>
+      )}
+      {job?.state === "done" && <div className="notice">{job.text}.</div>}
+      {station.readiness?.supported === false && (
+        <div className="notice warning">
+          Ten komputer ma starszy program stanowiska, który nie podaje stanu
+          pakietów. Zaktualizuj go, a reszta listy pojawi się sama.
+        </div>
+      )}
+      <ItemList station={station} notify={notify} />
+      <details className="more-options">
+        <summary>
+          Wybór wersji
+          <span className="muted">Custom Shaders Patch i baza DD</span>
+        </summary>
+        {overview && (
+          <CspPick files={overview.csp} stations={[station]} notify={notify} />
+        )}
+        <DdVersionPick stations={[station]} notify={notify} />
+        <div className="package-pick">
+          <span className="muted">
+            Coś się psuje? Zainstaluj biblioteki od nowa: nakładki, głos,
+            ściszanie gry i obsługa bazy.
+          </span>
+          <button
+            className="button secondary small"
+            disabled={!idle(station)}
+            onClick={() =>
+              void install([station], notify, { items: ["libraries"] })
+            }
+          >
+            <Wrench size={13} />
+            Napraw biblioteki
+          </button>
+        </div>
+      </details>
+      <div className="dialog-actions">
+        <button
+          className="button secondary"
+          disabled={!idle(station)}
+          onClick={() =>
+            void order(
+              `/stations/${station.id}/check`,
+              "Stanowisko sprawdza pakiety jeszcze raz.",
+            )
+          }
+        >
+          <RefreshCw size={14} />
+          Sprawdź ponownie
+        </button>
+        <button
+          className="button secondary"
+          disabled={!idle(station)}
+          title="Zamyka i uruchamia program stanowiska; stanowisko wróci po kilku sekundach"
+          onClick={() =>
+            void order(
+              `/stations/${station.id}/restart`,
+              "Stanowisko uruchamia się ponownie i zaraz wróci.",
+            )
+          }
+        >
+          <RotateCcw size={14} />
+          Uruchom ponownie
+        </button>
+        <button
+          className="button"
+          disabled={!idle(station) || !station.readiness?.missing.length}
+          onClick={() => void install([station], notify)}
+        >
+          <Download size={14} />
+          {station.readiness?.missing.length
+            ? "Przygotuj stanowisko"
+            : "Niczego nie brakuje"}
+        </button>
+      </div>
+    </Dialog>
+  );
+}
+
+function GroupServerCard({
+  server,
+  reload,
+  notify,
+}: {
+  server: ServerInfo;
+  reload: () => Promise<void>;
+  notify: Notify;
+}) {
+  const [host, setHost] = useState<string | null>(null);
+  const job = server.job;
+  const save = (enabled: boolean, address = host ?? server.host) =>
+    api("/server", {
+      method: "PUT",
+      body: JSON.stringify({ enabled, host: address }),
+    })
+      .then(reload)
+      .then(() => {
+        setHost(null);
+        notify(
+          enabled ? "Serwer sesji grupowych włączony." : "Serwer wyłączony.",
+        );
+      })
+      .catch((e: Error) => notify(e.message, true));
+  return (
+    <section className="package-block">
+      <h3>
+        <Server size={16} /> Serwer sesji grupowych{" "}
+        <Tip>
+          Program AssettoServer działa na tym komputerze (centrali). Dzięki
+          niemu kursanci jadą razem na jednym torze, a Ty zmieniasz pogodę i
+          możesz wyłączyć kolizje.
+        </Tip>
+      </h3>
+      {job?.state === "running" ? (
+        <Progress text={job.text} percent={job.percent} />
+      ) : (
+        <>
+          {job?.state === "failed" && (
+            <div className="notice error">
+              Instalacja nie powiodła się, poprzedni stan został. {job.error}
+            </div>
+          )}
+          <p>
+            {server.external
+              ? `Działa serwer podany przy starcie centrali (${server.kind === "assettoserver" ? "AssettoServer" : "acServer – bez pogody i jazdy bez kolizji"}).`
+              : !server.installed
+                ? "Nie jest jeszcze zainstalowany. Pobierze się ok. 45 MB i centrala sprawdzi, czy serwer wstaje."
+                : server.enabled
+                  ? `Włączony. AssettoServer ${server.version}, adres dla stanowisk: ${server.host}.`
+                  : "Zainstalowany, ale wyłączony – bez niego nie ma wspólnej jazdy."}
+          </p>
+          <div className="readiness-actions">
+            {!server.installed ? (
+              <button
+                className="button small"
+                onClick={() =>
+                  void post("/server/install")
+                    .then(reload)
+                    .catch((e: Error) => notify(e.message, true))
+                }
+              >
+                <Download size={14} />
+                Zainstaluj i włącz
+              </button>
+            ) : (
+              <>
+                <button
+                  className={`button small ${server.enabled ? "secondary" : ""}`}
+                  onClick={() => void save(!server.enabled)}
+                >
+                  {server.enabled ? "Wyłącz" : "Włącz"}
+                </button>
+                <button
+                  className="text-button"
+                  onClick={() =>
+                    void post("/server/install")
+                      .then(reload)
+                      .catch((e: Error) => notify(e.message, true))
+                  }
+                >
+                  <Wrench size={13} />
+                  Napraw
+                </button>
+              </>
+            )}
+          </div>
+          {server.installed && (
+            <details className="more-options">
+              <summary>
+                Adres centrali
+                <span className="muted">{server.host}</span>
+              </summary>
+              <div className="package-pick">
+                <label>
+                  <span>
+                    Adres dla stanowisk{" "}
+                    <Tip>
+                      Wykrywa się sam. Zmień go, gdy komputer ma kilka sieci, a
+                      stanowiska nie łączą się z serwerem. Puste pole przywraca
+                      wykrywanie.
+                    </Tip>
+                  </span>
+                  <input
+                    value={host ?? server.host}
+                    onChange={(e) => setHost(e.target.value.trim())}
+                  />
+                </label>
+                <button
+                  className="button secondary small"
+                  disabled={host === null || host === server.host}
+                  onClick={() => void save(server.enabled)}
+                >
+                  Zapisz adres
+                </button>
+              </div>
+            </details>
+          )}
+        </>
+      )}
+    </section>
+  );
+}
+
+function CustomCsp({
+  overview,
+  reload,
+  notify,
+}: {
+  overview: Overview;
+  reload: () => Promise<void>;
+  notify: Notify;
+}) {
+  const input = useRef<HTMLInputElement>(null);
+  const [percent, setPercent] = useState<number | null>(null);
+  const own = overview.csp.filter((f) => f.custom);
+  function upload(file: File) {
+    // XMLHttpRequest, bo fetch nie podaje postępu wysyłania, a plik ma ponad 100 MB.
+    const request = new XMLHttpRequest();
+    request.open(
+      "POST",
+      `/api/packages/csp?name=${encodeURIComponent(file.name)}`,
+    );
+    request.setRequestHeader("Content-Type", "application/octet-stream");
+    request.setRequestHeader("X-RaceCoach", "1");
+    request.upload.onprogress = (e) =>
+      e.lengthComputable && setPercent(Math.round((e.loaded * 100) / e.total));
+    request.onloadend = () => {
+      setPercent(null);
+      let body: { detail?: unknown; version?: string; rain?: boolean } = {};
+      try {
+        body = JSON.parse(request.responseText);
+      } catch {
+        /* brak odpowiedzi – komunikat niżej */
+      }
+      if (request.status === 201)
+        notify(
+          `Dodano Custom Shaders Patch ${body.version}${body.rain ? " z deszczem" : " – ta wersja nie ma deszczu"}. Wybierz ją teraz przy stanowiskach.`,
+        );
+      else
+        notify(
+          typeof body.detail === "string"
+            ? body.detail
+            : "Nie udało się wysłać pliku. Sprawdź połączenie z centralą.",
+          true,
+        );
+      void reload();
+    };
+    setPercent(0);
+    request.send(file);
+  }
+  return (
+    <section className="package-block">
+      <h3>
+        <Upload size={16} /> Własny plik Custom Shaders Patch{" "}
+        <Tip>
+          Publiczna wersja nie ma deszczu. Jeżeli masz wersję z deszczem, dodaj
+          tu jej plik .zip pobrany od autora, a centrala zainstaluje go na
+          wybranych stanowiskach.
+        </Tip>
+      </h3>
+      {own.map((f) => (
+        <div className="package-file" key={f.sha256}>
+          <span>
+            <strong>{f.version}</strong>
+            {f.rain ? " · z deszczem" : " · bez deszczu"}
+            <small className="muted"> · {f.name}</small>
+          </span>
+          <button
+            className="icon-button"
+            aria-label={`Usuń plik ${f.name}`}
+            title="Usuń z centrali (na stanowiskach zostaje)"
+            onClick={() =>
+              void api(`/packages/csp/${f.sha256}`, { method: "DELETE" })
+                .then(reload)
+                .catch((e: Error) => notify(e.message, true))
+            }
+          >
+            <Trash2 size={15} />
+          </button>
+        </div>
+      ))}
+      {percent !== null ? (
+        <Progress
+          text={percent < 100 ? "Wysyłanie pliku" : "Sprawdzanie pliku"}
+          percent={percent < 100 ? percent : null}
+        />
+      ) : (
+        <button
+          className="button secondary small"
+          onClick={async () => {
+            if (
+              await confirmDialog({
+                title: "Dodać własny plik?",
+                text: "Centrala sprawdzi budowę paczki, ale nie zna jej sumy kontrolnej, więc nie potwierdzi pochodzenia. Dodawaj tylko plik pobrany prosto od autora Custom Shaders Patch i zgodnie z jego licencją.",
+                confirm: "Wybierz plik",
+              })
+            )
+              input.current?.click();
+          }}
+        >
+          <Upload size={14} />
+          Dodaj plik .zip
+        </button>
+      )}
+      <input
+        ref={input}
+        type="file"
+        accept=".zip"
+        hidden
+        onChange={(e) => {
+          const file = e.target.files?.[0];
+          e.target.value = "";
+          if (file) upload(file);
+        }}
+      />
+    </section>
+  );
+}
+
+/** Pakiety wszystkich stanowisk, serwer grupowy i własne pliki w jednym miejscu. */
+export function PackagesDialog({
+  stations,
+  notify,
+  onClose,
+}: {
+  stations: Station[];
+  notify: Notify;
+  onClose: () => void;
+}) {
+  const [overview, reload] = useOverview();
+  const real = stations.filter((s) => !s.simulated);
+  const [chosen, setChosen] = useState<string[] | null>(null);
+  const ids = chosen ?? real.map((s) => s.id);
+  const selected = real.filter((s) => ids.includes(s.id));
+  const missing = selected.filter(
+    (s) => idle(s) && s.readiness?.missing.length,
+  );
+  return (
+    <Dialog
+      title="Pakiety i serwer"
+      subtitle="Wszystko, czego stanowiska potrzebują do jazdy. Centrala pobiera pliki raz i rozsyła je przez sieć lokalną."
+      onClose={onClose}
+    >
+      <section className="package-block">
+        <h3>
+          <Package size={16} /> Stanowiska
+        </h3>
+        {!real.length && (
+          <p className="muted">
+            Dodaj stanowisko, a jego stan pojawi się tutaj.
+          </p>
+        )}
+        {real.map((s) => (
+          <label className="package-station" key={s.id}>
+            <input
+              type="checkbox"
+              checked={ids.includes(s.id)}
+              onChange={(e) =>
+                setChosen(
+                  e.target.checked
+                    ? [...ids, s.id]
+                    : ids.filter((id) => id !== s.id),
+                )
+              }
+            />
+            <span>
+              <strong>{s.name}</strong>
+              {s.install?.state === "running" ? (
+                <Progress text={s.install.text} percent={s.install.percent} />
+              ) : (
+                <small>
+                  {s.readiness?.individual.text}
+                  {s.install?.state === "failed" && (
+                    <em className="field-error"> {s.install.error}</em>
+                  )}
+                </small>
+              )}
+            </span>
+          </label>
+        ))}
+        {real.length > 0 && (
+          <button
+            className="button"
+            disabled={!missing.length}
+            onClick={() => void install(missing, notify)}
+          >
+            <Download size={15} />
+            {missing.length
+              ? `Przygotuj zaznaczone (${missing.length})`
+              : "Zaznaczonym niczego nie brakuje"}
+          </button>
+        )}
+        {overview && selected.length > 0 && (
+          <details className="more-options">
+            <summary>
+              Wybór wersji dla zaznaczonych
+              <span className="muted">Custom Shaders Patch i baza DD</span>
+            </summary>
+            <CspPick files={overview.csp} stations={selected} notify={notify} />
+            <DdVersionPick stations={selected} notify={notify} />
+          </details>
+        )}
+      </section>
+      {overview && (
+        <>
+          <GroupServerCard
+            server={overview.server}
+            reload={reload}
+            notify={notify}
+          />
+          <CustomCsp overview={overview} reload={reload} notify={notify} />
+        </>
+      )}
+    </Dialog>
+  );
+}

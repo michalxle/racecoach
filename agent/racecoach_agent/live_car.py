@@ -20,6 +20,7 @@ mieszankę z poleceniem instruktora.
 from __future__ import annotations
 
 import json
+import logging
 import os
 import re
 import shutil
@@ -29,6 +30,8 @@ from pathlib import Path
 
 from .car_settings import compound_matches
 from .csp_weather import set_ini_values
+
+log = logging.getLogger("racecoach-agent")
 
 ASSISTS = ("abs", "tc")
 SECTIONS = {"abs": ("ABSUP", "ABSDN"), "tc": ("TCUP", "TCDN")}
@@ -81,6 +84,18 @@ def parse_key(value):
     return code if 0 < code < 256 else None
 
 
+def game_controllers():
+    """Kierownice, pedały i pady, które widzi gra (DirectInput); None = nie da się sprawdzić."""
+    if os.name != "nt":
+        return None
+    from .dinput import attached
+    try:
+        return attached()
+    except OSError as exc:
+        log.warning("Nie udało się odczytać listy kontrolerów: %s", exc)
+        return None
+
+
 class ControlsFile:
     """``Documents/Assetto Corsa/cfg/controls.ini``: klawisze ABS/TC dla agenta, z kopią i przywróceniem."""
 
@@ -118,13 +133,19 @@ class ControlsFile:
             temporary.replace(self.path)
         return keys
 
-    def write_profile(self, profile):
-        """Sterowanie z panelu (profil RaceCoach) zamiast controls.ini stanowiska; kopia i przywrócenie jak wyżej."""
-        from .controls_profile import export_ini, import_profile, merge
-        if profile.get("partial") and self.path.exists():
-            # Stanowisko bez zapisanego profilu: ustawienia kursanta nakładamy na obecne sterowanie gry,
-            # inaczej z pliku zniknęłaby reszta mapowania.
-            profile = merge(import_profile(self.path.read_text(encoding="utf-8-sig", errors="replace")), profile)
+    def write_profile(self, profile, attached=None):
+        """Sterowanie z panelu (profil RaceCoach) zamiast controls.ini stanowiska; kopia i przywrócenie jak wyżej.
+
+        Zwraca nazwy urządzeń z profilu, których nie ma w komputerze. ``attached`` – urządzenia DirectInput (domyślnie odczyt)."""
+        from .controls_profile import export_ini, import_profile, merge, missing_devices
+        if attached is None:
+            attached = game_controllers() or []
+        if self.path.exists():
+            current = import_profile(self.path.read_text(encoding="utf-8-sig", errors="replace"), attached)
+            if not profile.get("partial"):
+                # Profil stanowiska: sekcje z panelu w całości, z pliku gry tylko te, których profil nie ma.
+                current["sections"] = {n: v for n, v in current["sections"].items() if n not in (profile.get("sections") or {})}
+            profile = merge(current, profile)
         self.data_dir.mkdir(parents=True, exist_ok=True)
         if self.path.exists() and not self.backup.exists():
             shutil.copy2(self.path, self.backup)
@@ -132,8 +153,9 @@ class ControlsFile:
             self.path.parent.mkdir(parents=True, exist_ok=True)
             self.backup.write_text("", encoding="utf-8")   # pusta kopia = pliku nie było
         temporary = self.path.with_suffix(".racecoach.tmp")
-        temporary.write_text(export_ini(profile), encoding="utf-8")
+        temporary.write_text(export_ini(profile, attached), encoding="utf-8")
         temporary.replace(self.path)
+        return missing_devices(profile, attached)
 
     def restore(self):
         if self.backup.exists():

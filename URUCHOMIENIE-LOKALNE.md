@@ -37,17 +37,18 @@ oznaczona jako **prywatna**.
    pokazać, skopiować albo wygenerować na nowo w **Stanowiska → Zarządzaj** (tam też zmiana nazwy,
    opisu i usunięcie stanowiska).
 
-Sesje grupowe na wspólnym torze: `START-Admin.bat -AcServer "C:\RaceCoachServer"` (kopia folderu
-`server` z instalacji AC; zapamiętywane). Skrypt otwiera wtedy na czas pracy także porty serwera gry
-(TCP i UDP 9600, TCP 8081).
+Sesje grupowe na wspólnym torze: w panelu **Stanowiska → Pakiety i serwer → Zainstaluj i włącz**. Centrala pobierze
+AssettoServer, sprawdzi go próbnym uruchomieniem i włączy. `START-Admin.bat` od razu otwiera na czas pracy także porty
+serwera gry (TCP i UDP 9600, TCP 8081), w tym samym oknie UAC. Własną instalację serwera wskazuje
+`START-Admin.bat -AcServer "C:\RaceCoachServer"` (zapamiętywane).
 
 ## Stanowisko: `START-Stanowisko.bat`
 
 1. **Włącz Steam**, a Assetto Corsa zostaw **zamknięte** (grę uruchamia agent).
 2. Dwuklik **`START-Stanowisko.bat`**. Za pierwszym razem skrypt:
    - znajduje Pythona 3.11+ (w razie braku instaluje 3.12 przez `winget` dla bieżącego użytkownika),
-   - tworzy `.venv` i instaluje agenta z obsługą bazy DD, głosem neuronowym (`edge-tts`) i oknem
-     nakładek nad grą (PySide6, ok. 300 MB; pomiń przez `-NoOverlayWindow`),
+   - tworzy `.venv` i instaluje komplet pakietów: obsługę bazy DD, głos neuronowy (`edge-tts`), ściszanie gry, okno
+     nakładek nad grą (PySide6, ok. 300 MB; pomiń przez `-NoOverlayWindow`) i Custom Shaders Patch,
    - wykrywa folder gry w bibliotekach Steam (`libraryfolders.vdf`) i folder `Dokumenty\Assetto Corsa`
      (także przekierowany do OneDrive).
 3. Agent startuje w tym oknie i otwiera **`http://127.0.0.1:31399/stanowisko`**. Za pierwszym razem jest
@@ -80,13 +81,31 @@ Potem w panelu:
    W **Ostatnich sesjach** jest analiza każdego kursanta i **Powtórz** (ten sam skład jednym kliknięciem).
 5. **Analiza** — wybierz próbę i okrążenie: mapa z linią jazdy, sekcje, delta i wykresy, a niżej lista
    okrążeń zmierzonych przez grę ze wskazówkami trenera. Możesz ustawić okrążenie wzorcowe ćwiczenia.
-   **Odtwórz w grze** na dole analizy uruchamia przejazd w Assetto Corsie na wybranym stanowisku (wymaga CSP).
+   **Odtwórz w grze** uruchamia przejazd w Assetto Corsie na wybranym stanowisku (wymaga CSP), a **Na mapie** pokazuje
+   go na mapie toru. Oba przyciski są też na liście przejazdów, u instruktora i u kursanta.
 6. **Rankingi** — najlepsze czasy na każdej kombinacji auta i toru, rekordy osobiste z wykresem postępu,
    wyścigi i osiągnięcia kursanta.
 
+## Pakiety stanowisk i gotowość
+
+Karta stanowiska pokazuje osobno, czy da się prowadzić **sesję indywidualną** i **grupową**. „Co działa, a co nie” otwiera
+listę funkcji z powodem braku i tym, co przez to nie zadziała. Kursant przy wyborze stanowiska widzi krótką wersję tej listy.
+
+- **Przygotuj stanowisko** instaluje wszystko, czego brakuje. **Stanowiska → Pakiety i serwer** robi to samo dla wielu
+  stanowisk naraz. Centrala pobiera każdy plik raz, sprawdza sumę kontrolną i rozsyła go przez sieć lokalną.
+- Instalacja i restart działają tylko bez jazdy i uruchomionej gry. Postęp i błąd widać na karcie. Nieudana instalacja
+  przywraca poprzedni stan, a gdy potrzebny jest restart programu stanowiska, odbywa się on sam.
+- **Custom Shaders Patch:** działająca inna wersja zostaje, a panel informuje o możliwości zamiany na ustaloną (0.2.11).
+- **Baza DD:** sterownik `wheel-control` pochodzi z GitHuba; wersję wybierasz z listy w „Wybór wersji”.
+- **Głos:** centrala nagrywa typowe frazy raz i wysyła je na stanowiska, więc trener mówi także bez internetu.
+  Pierwsze nagranie trwa kilka minut i nie wstrzymuje innych pakietów.
+- **Deszcz:** publiczny Custom Shaders Patch nie ma modułu RainFX. Własny plik `.zip` z tym modułem dodasz w „Pakiety
+  i serwer → Własny plik Custom Shaders Patch”, a potem wybierzesz go dla stanowisk.
+- **Uruchom ponownie** (w „Co działa, a co nie”) restartuje program stanowiska bez podchodzenia do komputera.
+
 ## Sterowanie (kierownica, pedały, przyciski)
 
-Zakładka **Sterowanie** w panelu – dla instruktora i kursanta – zastępuje ustawianie sterowania w grze:
+Zakładka **Sterowanie i sprzęt** w panelu – dla instruktora i kursanta – zastępuje ustawianie sterowania w grze:
 osie (kierownica, gaz, hamulec, sprzęgło, ręczny), zakres i gamma pedałów, kąt obrotu, siła zwrotna (FFB)
 z efektami, przyciski (biegi, ABS/TC, balans, światła, kamery…) z kierownicy albo klawiatury i skrzynia H –
 te same ustawienia, co w Content Managerze.
@@ -96,16 +115,18 @@ te same ustawienia, co w Content Managerze.
   kąt kierownicy, zakres pedałów, przyciski – nakładane na profil stanowiska przy jego jeździe.
 - **Ustaw (porusz osią / naciśnij przycisk):** wybierz stanowisko, przy którym siedzi kursant, kliknij i w ciągu
   10 s porusz osią albo naciśnij przycisk – agent odczyta urządzenie przez DirectInput (jak gra).
+  Panel ostrzega, gdy ta sama oś steruje dwiema rzeczami albo urządzenie nie jest podłączone do stanowiska.
   „Klawisz”: kliknij i naciśnij klawisz na komputerze, przy którym siedzisz.
 - **Baza kierownicy (jak w DD Control):** moc, kąt obrotu, efekty z gry i bazy, blokada i filtry, dla OpenFFBoard
   i FFBeast. „Odczytaj ustawienia bazy” pobiera je ze stanowiska, „Zastosuj teraz” zmienia bazę od razu (poza
   jazdą), „Zapisz” zapamiętuje na kolejne jazdy; po jeździe wracają wartości sprzed niej. Kursant zmienia
   ustawienia z profilu użytkownika DD Control, instruktor także filtry. Moc nie przekroczy limitu stanowiska
   (`-MaxStrength`, domyślnie 25%). Ustawienia silnika, enkodera, zasilania i kalibracja zostają w DD Control.
-  Wymaga projektu `wheel-control`: skrypt stanowiska wykrywa go obok folderu `racecoach` albo w `C:\sim_soft`.
+  Wymaga sterownika `wheel-control`: instaluje go panel, a kopię obok folderu `racecoach` albo w `C:\sim_soft` skrypt wykrywa sam.
 - Zmiany działają od następnego uruchomienia sesji: agent zapisuje sterowanie do `controls.ini` przed grą
   i przywraca oryginał po jeździe. Urządzenia są rozpoznawane po identyfikatorze produktu, więc profil
-  pasuje do każdego stanowiska z takim samym sprzętem.
+  pasuje do każdego stanowiska z takim samym sprzętem. Numery urządzeń agent odczytuje z Windows tuż przed grą.
+- Przypisania kursanta do sprzętu, którego dane stanowisko nie ma, są pomijane – działa wtedy mapowanie stanowiska.
 
 ## Konta, plany i usuwanie
 
@@ -196,7 +217,7 @@ grupowym bez skonfigurowanego serwera AC każdy jedzie na swoim stanowisku (wyś
 lokalnie na każdym stanowisku), z serwerem — na wspólnym torze. Na serwerze wyścig zaczyna się rozgrzewką: gdy
 wszyscy są w grze, kliknij **Start wyścigu**; kursanci klikają wtedy ikonę kierownicy w menu gry i stają na polach
 startowych. Deszcz na wspólnym torze wymaga AssettoServer
-(`-AcServer`, [instrukcja](docs/windows-station.md#deszcz-w-sesji-grupowej-assettoserver)).
+(Stanowiska → Pakiety i serwer, [szczegóły](docs/windows-station.md#deszcz-w-sesji-grupowej-assettoserver)).
 
 Kolejne uruchomienia: `START-Admin.bat` na centrali i `START-Stanowisko.bat` na stanowiskach — instalacja,
 ścieżki, adres centrali i token są zapamiętane.
@@ -225,7 +246,7 @@ Parametry dopisuje się po nazwie pliku w PowerShell/cmd, np. `.\START-Admin.bat
 | Parametr `START-Admin.bat` | Znaczenie |
 | --- | --- |
 | `-Port 8002` | Inny port panelu (gdy 8000 jest zajęty). Na stanowisku wpisz wtedy adres z portem, np. `192.168.50.26:8002`; dla `PRZYGOTUJ-SCENARIUSZ.bat` podaj `-Port 8002`. |
-| `-AcServer "C:\RaceCoachServer"` | Folder osobnej instalacji serwera do sesji grupowych na wspólnym torze (z `AssettoServer.exe` — także deszcz). Zapamiętywany. Wyłączenie: `-NoAcServer`. |
+| `-AcServer "C:\RaceCoachServer"` | Zwykle niepotrzebne: serwer włącza się w panelu. Folder własnej instalacji serwera do sesji grupowych na wspólnym torze (z `AssettoServer.exe` — także deszcz). Zapamiętywany. Wyłączenie: `-NoAcServer`. |
 | `-AcServerHost 192.168.x.x` | Adres serwera dla stanowisk, gdy automatyczne wykrycie IP wybierze złą kartę sieciową. |
 | `-NoFirewall` | Bez otwierania portów w zaporze (np. gdy masz stałą regułę). |
 | `-Rebuild` | Wymusza ponowne zbudowanie panelu. |
@@ -337,7 +358,10 @@ Folder `.local` nie trafia do Git. Żeby zacząć od zera: zatrzymaj oba okna i 
 | „Na stanowisku brakuje auta lub toru” | Agent widzi tylko zawartość z `content\cars` i `content\tracks` tego folderu gry. |
 | Gra startuje, ale brak telemetrii | Steam włączony, AC 64-bit, ten sam użytkownik Windows; sprawdź `-Documents`. |
 | Tor nie ma na liście | Tor bez `ai\fast_lane.ai` nie da się wyeksportować automatycznie. |
-| „…nie ma Custom Shaders Patch z WeatherFX” | Zainstaluj CSP (np. przez Content Manager) i włącz WeatherFX; agent wykrywa `extension\config\weather_fx.ini` w folderze gry. Uruchom ponownie agenta. |
+| „…nie ma Custom Shaders Patch z WeatherFX” | Na karcie stanowiska kliknij „Przygotuj stanowisko”. |
+| Auto nie reaguje na kierownicę albo pedały | Na karcie stanowiska „Co działa, a co nie” → Kierownica i pedały podaje powód: urządzenie niepodłączone, oś nieprzypisana albo jedna oś przypisana do dwóch rzeczy. Popraw w „Sterowanie i sprzęt”, zapisz i uruchom jazdę od nowa. |
+| „Ustaw” przypisuje pedał zamiast kierownicy | Wersja sprzed poprawki: zaktualizuj centralę i program stanowiska. |
+| „Za duży profil sterowania” | Wersja sprzed poprawki odrzucała pliki z Content Managera: zaktualizuj centralę. |
 | „Kontroler pogody RaceCoach nie uruchomił się” | WeatherFX wyłączony albo gra uruchomiona przez Content Managera z innym kontrolerem; sprawdź `cfg\extension\weather_fx.ini` i log CSP. |
 | Polskie znaki w oknach jako „krzaki” | Kosmetyka konsoli; działanie nie jest zagrożone. |
 | Brak nakładek nad grą | Gra w pełnym ekranie wyłącznym – przełącz na okno/bez ramki albo włącz aplikacje RaceCoach w grze. W oknie AGENT widać, który wariant wybrano. |

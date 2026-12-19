@@ -122,6 +122,21 @@ def test_replay_respects_queue_and_blocks_new_session(logged):
     assert blocked.status_code == 409 and "kolejka" in blocked.json()["detail"]
 
 
+def test_trainee_can_replay_only_own_session_on_the_map(logged):
+    (source, auth), = stations(logged)
+    beat(logged, auth)
+    run, _ = finished_attempt(logged, source, auth)
+    url = f"/api/runs/{run}/replay"
+    assert len(logged.get(url).json()["tracks"]) == 1
+    logged.post("/api/trainees", json={"name": "Celina Nowa", "email": "celina@local", "password": "dlugie-haslo-1", "notes": ""})
+    logged.post("/api/auth/logout")
+    logged.post("/api/auth/login", json={"email": "celina@local", "password": "dlugie-haslo-1"})
+    assert logged.get(url).status_code == 403
+    with logged.app.state.db.transaction() as c:
+        c.execute("UPDATE attempts SET trainee_id=(SELECT id FROM users WHERE email='celina@local') WHERE run_id=?", (run,))
+    assert len(logged.get(url).json()["tracks"]) == 1
+
+
 # ---------------------------------------------------------------- B8: ustawienia po boksie
 def test_pit_service_with_rejected_setting_still_restores_assists(tmp_path):
     agent, store, _, _ = make_service_agent(tmp_path, lambda *a: {"tyre_compound": "Hard (H)"})

@@ -18,7 +18,7 @@ from pathlib import Path, PurePosixPath
 ROOT = Path(__file__).resolve().parents[1]      # folder agent/ (racecoach_agent + pyproject.toml)
 RESTART = 75
 MAX_BYTES = 50_000_000
-TEXT = {".py", ".js", ".css", ".html", ".lua", ".ini", ".toml"}
+TEXT = {".py", ".js", ".css", ".html", ".lua", ".ini", ".toml", ".json"}
 
 
 def agent_files(folder):

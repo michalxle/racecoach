@@ -153,7 +153,7 @@ export function MyAccount({
       {!instructor && (
         <p className="muted">
           Imię, nazwisko i e-mail zmienia instruktor. Siłę zwrotną, przyciski i
-          pedały ustawisz w zakładce Sterowanie.
+          pedały ustawisz w zakładce Sterowanie i sprzęt.
         </p>
       )}
       <section className="station-manage-block">

@@ -20,4 +20,4 @@ racecoach-agent = "racecoach_agent.__main__:main"
 where = ["."]
 
 [tool.setuptools.package-data]
-racecoach_agent = ["csp/racecoach/*", "overlay/static/*", "acapps/*/*.py", "luaapps/*/*"]
+racecoach_agent = ["packages.json", "csp/racecoach/*", "overlay/static/*", "acapps/*/*.py", "luaapps/*/*"]
