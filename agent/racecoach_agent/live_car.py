@@ -85,26 +85,39 @@ def parse_key(value):
 
 
 class PedalWatch:
-    """Wykrywa hamulec stale wciśnięty: kursant dodaje gazu na biegu, a auto stoi (zwykle odwrócona oś hamulca)."""
-    HOLD_S = 3.0
+    """Wykrywa pedał działający na odwrót: hamulec stale wciśnięty, gdy kursant dodaje gazu na biegu, a auto stoi, albo gaz wciśnięty
+    od początku jazdy. ``problem`` widzi instruktor, a wynik ``update`` – kursant w nakładce."""
+    BRAKE_S, GAS_S = 3.0, 5.0
+    FIX = "Zakończ jazdę i w „Sterowanie i sprzęt” kliknij przy nim „Odwróć” albo ustaw go ponownie"
 
     def __init__(self, clock=time.monotonic):
         self.clock, self.since, self.problem = clock, None, ""
+        self.gas_since, self.gas_released = None, False
 
     def update(self, gas, brake, gear, speed):
-        """Zwraca True w chwili wykrycia. ``gear`` jak w pamięci gry: 0 = wsteczny, 1 = luz."""
+        """Tekst dla kursanta w chwili wykrycia, poza tym "". ``gear`` jak w pamięci gry: 0 = wsteczny, 1 = luz."""
+        if gas < 0.1 and not self.gas_released:
+            self.gas_released, self.problem = True, ""
+        if not self.gas_released and gas >= 0.5:
+            self.gas_since = self.gas_since if self.gas_since is not None else self.clock()
+            if not self.problem and self.clock() - self.gas_since >= self.GAS_S:
+                self.problem = f"Gaz jest wciśnięty od początku jazdy ({gas:.0%}). {self.FIX}"
+                return "Gaz jest cały czas wciśnięty. Wciśnij go raz do końca i puść; jeśli to nie pomaga, powiedz instruktorowi"
+            return ""
+        self.gas_since = None
         if brake < 0.1 or speed > 5:
-            self.since, self.problem = None, ""
-            return False
+            self.since = None
+            if self.gas_released:
+                self.problem = ""
+            return ""
         if gas < 0.3 or brake < 0.2 or gear == 1:
             self.since = None
-            return False
+            return ""
         self.since = self.since if self.since is not None else self.clock()
-        if self.problem or self.clock() - self.since < self.HOLD_S:
-            return False
-        self.problem = (f"Hamulec jest cały czas wciśnięty ({brake:.0%}), więc auto nie rusza. Zakończ jazdę i w „Sterowanie i sprzęt” "
-                        "kliknij „Odwróć” przy hamulcu albo ustaw go ponownie")
-        return True
+        if self.problem or self.clock() - self.since < self.BRAKE_S:
+            return ""
+        self.problem = f"Hamulec jest cały czas wciśnięty ({brake:.0%}), więc auto nie rusza. {self.FIX}"
+        return "Hamulec jest cały czas wciśnięty. Puść go; jeśli to nie pomaga, powiedz instruktorowi"
 
 
 def game_controllers():

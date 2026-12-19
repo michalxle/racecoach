@@ -94,6 +94,8 @@ class Agent:
         self.restart = False      # po aktualizacji agent kończy pracę i uruchamia się w nowej wersji
         self.data_dir = data_dir
         self.pedals = PedalWatch()
+        self.inputs = self.inputs_for = None      # otwarte urządzenia do mapowania i podglądu (controls_command)
+        self.inputs_used, self.inputs_lock = 0.0, threading.Lock()
         self.controllers = None   # kierownice i pedały, które widzi gra (watch_controllers)
         self.packages = None      # stan pakietów (check_packages) do sygnału życia
         self.install = None       # trwająca instalacja: {"name", "step", "percent"}
@@ -864,6 +866,10 @@ class Agent:
             if not self.active and not self.replay and self.game != "starting":
                 found = game_controllers()
                 self.controllers = None if found is None else [{"name": d["name"], "product_guid": d["product_guid"]} for d in found]
+            with self.inputs_lock:
+                if self.inputs is not None and (self.active or self.game == "starting" or time.monotonic() - self.inputs_used > 120):
+                    self.inputs.close()
+                    self.inputs = None
             self.shutdown.wait(every)
 
     def controls_command(self, kind, payload):
@@ -885,15 +891,21 @@ class Agent:
                 raise RuntimeError("Ustawienia bazy można zmieniać tylko poza jazdą")
             return self.hardware.apply_wheel(payload.get("values") or {}, payload.get("role", "trainee"))
         from .dinput import DirectInput, capture
-        if kind == "controls_devices":
-            di = DirectInput()
-            try:
-                return {"devices": di.snapshot()}
-            finally:
-                di.close()
-        if self.active:
+        if kind != "controls_devices" and self.active:
             raise RuntimeError("W trakcie jazdy nie można mapować sterowania")
-        found = capture(payload.get("kind", "button"), timeout=float(payload.get("timeout", 10)))
+        with self.inputs_lock:
+            # Urządzenia zostają otwarte między poleceniami: kolejny odczyt zna już prawdziwe położenie pedałów, a świeżo otwarte
+            # urządzenie podaje wartości domyślne do pierwszego ruchu.
+            if self.inputs is not None and self.inputs_for != self.controllers:
+                self.inputs.close()
+                self.inputs = None
+            if self.inputs is None:
+                self.inputs, self.inputs_for = DirectInput(), self.controllers
+            self.inputs_used = time.monotonic()
+            if kind == "controls_devices":
+                return {"devices": self.inputs.snapshot()}
+            found = capture(payload.get("kind", "button"), timeout=float(payload.get("timeout", 10)), source=self.inputs)
+            self.inputs_used = time.monotonic()
         if found is None:
             raise RuntimeError("Nie wykryto naciśnięcia ani ruchu w ciągu 10 sekund")
         return found
@@ -925,8 +937,9 @@ class Agent:
                 live.max_fuel = float(reader.maps[2].read().max_fuel) or None
             except (OSError, IndexError, AttributeError):
                 pass
-        if self.pedals.update(getattr(physics, "gas", 0), physics.brake, getattr(physics, "gear", 1), physics.speed):
-            coach.set_message("Hamulec jest cały czas wciśnięty. Puść go; jeśli to nie pomaga, powiedz instruktorowi")
+        hint = self.pedals.update(getattr(physics, "gas", 0), physics.brake, getattr(physics, "gear", 1), physics.speed)
+        if hint:
+            coach.set_message(hint)
         live.assists.tick(physics.abs, physics.tc, physics.acceleration[0], physics.brake, physics.speed)
         values = live.assists.values
         coach.update_car({"compound": compound, "abs": values["abs"], "tc": values["tc"]})

@@ -274,8 +274,12 @@ def register_controls(app, db):
     def command(station_id, kind, payload, current, ttl=30):
         online_idle(station_id)
         with db.transaction() as c:
+            if kind == "controls_devices":
+                # Podgląd pedałów pyta co chwilę: bez śladu w dzienniku i bez gromadzenia starych odczytów.
+                c.execute("DELETE FROM commands WHERE kind='controls_devices' AND station_id=? AND created<?", (station_id, time.time() - 60))
+            else:
+                db.audit(current["id"], "controls." + kind, station_id, payload, c)
             command_id = enqueue(c, station_id, kind, payload, ttl=ttl)
-            db.audit(current["id"], "controls." + kind, station_id, payload, c)
         return {"command_id": command_id}
 
     @app.post("/api/stations/{station_id}/controls/import", status_code=202)

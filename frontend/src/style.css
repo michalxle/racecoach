@@ -3987,6 +3987,37 @@ label.toggle-archived input {
 .controls-row strong {
   min-width: 150px;
 }
+.controls-title {
+  align-items: center;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 12px;
+  justify-content: space-between;
+}
+.pedal-preview {
+  border: 1px solid var(--line, #dde3e8);
+  border-radius: 10px;
+  margin: 12px 0;
+  padding: 12px 16px;
+}
+.pedal-row {
+  align-items: center;
+  display: grid;
+  gap: 12px;
+  grid-template-columns: minmax(90px, 160px) 1fr 48px;
+  margin: 8px 0;
+}
+.pedal-row .progress-track {
+  background: #e6ebef;
+  border-radius: 6px;
+  height: 12px;
+  overflow: hidden;
+}
+.pedal-row .progress-track i {
+  background: var(--orange, #e8743b);
+  display: block;
+  height: 100%;
+}
 .controls-clash {
   color: var(--red, #b3261e);
   font-size: 12px;

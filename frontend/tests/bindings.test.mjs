@@ -13,7 +13,7 @@ const compiled = ts.transpileModule(source, {
     target: ts.ScriptTarget.ES2022,
   },
 }).outputText;
-const { assign, duplicates, sameBinding } = await import(
+const { assign, duplicates, pedalValue, sameBinding } = await import(
   "data:text/javascript;base64," + Buffer.from(compiled).toString("base64")
 );
 
@@ -44,6 +44,14 @@ test("duplicates cover gears of an active shifter", () => {
   assert.equal(duplicates(all("1")).length, 1);
   assert.equal(duplicates(all("0")).length, 0);
   assert.equal(sameBinding(all("1"), "KERS", ["BUTTON"])[0].label, "Bieg 2");
+});
+
+test("pedal preview follows the range saved for the game", () => {
+  assert.equal(pedalValue(0, "-1", "1"), 0);
+  assert.equal(pedalValue(1, "1", "-1"), 0);
+  assert.equal(pedalValue(0.02, "1", "-1") > 0.95, true);
+  assert.equal(pedalValue(0.98, "0.884", "-0.883"), 0);
+  assert.equal(pedalValue(0.5, "1", "1"), 0);
 });
 
 test("changing the device clears the section's other bindings", () => {

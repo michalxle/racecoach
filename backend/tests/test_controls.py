@@ -228,11 +228,16 @@ def pedal(*values, rest=None):
 def test_pedal_direction_comes_from_the_released_position():
     assert pedal(.02, .02, .4, .97, .97, .5, .02) == (1, .02, .97)
     assert pedal(.98, .98, .6, .05, .05, .5, .98) == (1, .98, .05)                   # oś odwrócona
-    # Pierwszy raport dopiero przy wciśniętym pedale: stara wersja brała puszczenie za wciśnięcie i hamulec był stale włączony.
-    assert pedal(0.0, 0.0, .05, .05, .4, .8, .98) == (1, .98, 0.0)
+    # Drugie wciśnięcie przytrzymane na dłużej nie odwraca osi.
+    assert pedal(.98, .98, .5, .05, .5, .985, .5, *[.05] * 60, .5, .98) == (1, .98, .05)
     assert pedal(.5, .5, 1.0, .7, .1, .1, .6, 1.0) == (1, 1.0, .1)
-    with pytest.raises(RuntimeError, match="do końca"):
+    with pytest.raises(RuntimeError, match="za mało"):
         pedal(.02, .02, .22, .22)
+    # Trzymany do końca czasu albo pierwszy raport dopiero przy wciśniętym: kierunek nieznany, więc lepiej poprosić o powtórzenie
+    # niż zapisać gaz, który sam się wciska (tak działo się wcześniej).
+    for held in ((.98, .98, .5, .05), (0.0, 0.0, .05, .05, .4, .8, .98)):
+        with pytest.raises(RuntimeError, match="puszczony"):
+            pedal(*held)
 
 
 def test_automatic_clutch_is_on_when_the_wheel_has_no_clutch(tmp_path):
@@ -250,12 +255,76 @@ def test_held_brake_is_reported_only_when_the_car_cannot_move():
         for _ in range(int(seconds * 10)):
             now[0] += .1
             seen.append(watch.update(**{"gas": .8, "brake": 1.0, "gear": 2, "speed": 0.1, **state}))
-        return seen.count(True)
+        return sum(map(bool, seen))
 
+    assert drive(1, gas=0, brake=0) == 0
     assert drive(2) == 0 and drive(5, gear=1) == 0 and drive(5, gas=0) == 0      # krótko, na luzie, bez gazu
     assert drive(5) == 1 and "100%" in watch.problem and drive(5) == 0           # jeden komunikat
     assert drive(1, brake=0) == 0 and watch.problem == ""
     assert drive(10, speed=90) == 0
+
+
+def test_throttle_pressed_since_the_start_is_reported():
+    now = [0.0]
+
+    def drive(watch, seconds, gas, speed=0.0):
+        seen = []
+        for _ in range(int(seconds * 10)):
+            now[0] += .1
+            seen.append(watch.update(gas, 0.0, 1, speed))
+        return sum(map(bool, seen))
+
+    watch = PedalWatch(clock=lambda: now[0])
+    assert drive(watch, 4, 1.0) == 0 and drive(watch, 4, 1.0, speed=60) == 1 and "Gaz" in watch.problem and drive(watch, 5, 1.0) == 0
+    assert drive(watch, 1, 0.0) == 0 and watch.problem == ""
+    assert drive(watch, 30, 1.0, speed=200) == 0                      # później długi pełny gaz to zwykła jazda
+
+
+def test_pedal_preview_leaves_no_trace_in_the_log(logged):
+    db = logged.app.state.db
+    station = logged.post("/api/stations", json={"name": "Laptop"}).json()
+    headers = {"Authorization": "Bearer " + station["token"]}
+    beat = {"version": "1", "game": "idle", "hardware": {}, "capabilities": [], "catalog": []}
+    assert logged.post("/api/agent/heartbeat", headers=headers, json=beat).status_code == 200
+    audits = len(db.all("SELECT id FROM audit"))
+    for _ in range(2):
+        sent = logged.post(f"/api/stations/{station['id']}/controls/devices").json()["command_id"]
+        assert logged.post(f"/api/agent/commands/{sent}/result", headers=headers,
+                           json={"status": "succeeded", "result": {"devices": []}}).status_code == 200
+        assert logged.get(f"/api/commands/{sent}").json()["result"] == {"devices": []}
+        with db.transaction() as c:
+            c.execute("UPDATE commands SET created=created-100")
+    assert logged.get("/api/commands").json() == [] and len(db.all("SELECT id FROM audit")) == audits
+    assert len(db.all("SELECT id FROM commands")) == 1
+
+
+def test_devices_stay_open_between_commands(monkeypatch, tmp_path):
+    """Drugi odczyt zna prawdziwe położenie pedałów; podłączenie innego sprzętu i początek jazdy zamykają urządzenia."""
+    import threading
+    from racecoach_agent import dinput
+    from racecoach_agent.runtime import Agent
+    opened = []
+
+    class Fake:
+        def __init__(self):
+            opened.append(self)
+            self.closed = False
+
+        def snapshot(self):
+            return []
+
+        def close(self):
+            self.closed = True
+
+    monkeypatch.setattr(dinput, "DirectInput", Fake)
+    agent = SimpleNamespace(active=None, controllers=[{"name": "Pedaly"}], inputs=None, inputs_for=None, inputs_used=0, inputs_lock=threading.Lock())
+    read = lambda: Agent.controls_command(agent, "controls_devices", {})
+    assert read() == {"devices": []} and read() and len(opened) == 1
+    agent.controllers = [{"name": "Pedaly"}, {"name": "Baza"}]
+    assert read() and len(opened) == 2 and opened[0].closed and not opened[1].closed
+    agent.active = {"attempt_id": "x"}
+    with pytest.raises(RuntimeError, match="W trakcie jazdy"):
+        Agent.controls_command(agent, "controls_capture", {"kind": "pedal"})
 
 
 def press(*frames, axes=(0.0,)):

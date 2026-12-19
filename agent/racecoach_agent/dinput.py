@@ -205,28 +205,26 @@ UNREPORTED = (0.0, 0.5, 1.0)   # wartości, które DirectInput podaje, dopóki u
 
 
 def measure_pedal(di, found, deadline, poll, clock, sleep):
-    """Śledzi znaleziony pedał do puszczenia: "from" = spoczynek, "to" = wciśnięty do końca. Spoczynek to wartość po puszczeniu, więc
-    kierunek jest pewny także wtedy, gdy pierwszy raport przyszedł w połowie ruchu."""
-    guid, axis = found["device"]["product_guid"], found["axis"]
-    value = low = high = found["to"]
-    low, high = min(low, found["from"]), max(high, found["from"])
+    """Śledzi znaleziony pedał do puszczenia: "from" = spoczynek, "to" = wciśnięty do końca.
+
+    Wynik jest tylko wtedy, gdy pedał wrócił tam, skąd ruszył. Inaczej nie wiadomo, czy stoi puszczony, czy ktoś go trzyma (albo
+    pierwszy raport przyszedł dopiero przy wciśniętym), a zgadywanie dawało oś działającą na odwrót."""
+    guid, axis, start = found["device"]["product_guid"], found["axis"], found["from"]
+    value = peak = found["to"]
     steady, since = value, clock()
     while clock() < deadline:
         for d in di.snapshot():
             if d["product_guid"] == guid and d["state"]:
                 value = d["state"]["axes"][axis]
-        low, high = min(low, value), max(high, value)
+        peak = max(peak, value, key=lambda v: abs(v - start))
         if abs(value - steady) > 0.02:
             steady, since = value, clock()
-        peak = high if abs(high - value) > abs(value - low) else low
-        # Po puszczeniu pedał jest daleko od skrajnego położenia, do którego doszedł, i stoi.
-        if clock() - since >= 0.5 and abs(peak - value) >= 0.3 and peak != found["from"]:
-            break
+        if clock() - since >= 0.4 and abs(value - start) < AXIS_MOVE and abs(peak - value) >= 0.3:
+            return {**found, "from": value, "to": peak, "calibrated": True}
         sleep(poll)
-    peak = high if abs(high - value) > abs(value - low) else low
-    if abs(peak - value) < 0.3:
-        raise RuntimeError("Pedał ruszył się za mało. Wciśnij go do końca i puść")
-    return {**found, "from": value, "to": peak, "calibrated": True}
+    if abs(peak - start) < 0.3:
+        raise RuntimeError("Pedał ruszył się za mało. Kliknij „Ustaw” jeszcze raz, wciśnij go do końca i puść")
+    raise RuntimeError("Nie widać, kiedy pedał jest puszczony. Kliknij „Ustaw” jeszcze raz, wciśnij go do końca i od razu puść")
 
 
 def capture(kind, timeout=10.0, poll=0.02, source=None, clock=None, sleep=None):

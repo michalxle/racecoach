@@ -395,7 +395,7 @@ def create_app(data_dir: str | Path | None = None, demo=False, bootstrap_admin=T
     @app.get("/api/commands")
     def commands(actor=Depends(instructor)):
         rows = db.all("SELECT c.id,c.station_id,c.kind,c.status,c.created,c.expires,c.result,"
-                      "json_remove(c.payload,'$.scenario.track.geometry','$.coach','$.controls') AS payload,s.name AS station_name FROM commands c JOIN stations s ON s.id=c.station_id ORDER BY c.created DESC LIMIT 100")
+                      "json_remove(c.payload,'$.scenario.track.geometry','$.coach','$.controls') AS payload,s.name AS station_name FROM commands c JOIN stations s ON s.id=c.station_id WHERE c.kind!='controls_devices' ORDER BY c.created DESC LIMIT 100")
         for row in rows:
             row["payload"] = json.loads(row["payload"])
             row["result"] = json.loads(row["result"])

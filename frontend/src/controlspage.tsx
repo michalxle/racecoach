@@ -2,6 +2,7 @@
  *  Instruktor edytuje profil stanowiska (sprzęt), kursant – swoje ustawienia nakładane na profil stanowiska. */
 import { useEffect, useMemo, useRef, useState } from "react";
 import {
+  Activity,
   ArrowLeftRight,
   Download,
   Gamepad2,
@@ -22,6 +23,7 @@ import {
 } from "./bindings";
 import type { Sections, Use } from "./bindings";
 import { confirmDialog } from "./dialogs";
+import { PedalPreview } from "./pedalpreview";
 import type { Data } from "./types";
 import { WheelBase } from "./wheelbase";
 import type { Wheel } from "./wheelbase";
@@ -314,6 +316,7 @@ export function ControlsPage({
   const [dirty, setDirty] = useState(false);
   const [busy, setBusy] = useState("");
   const [live, setLive] = useState<LiveDevice[] | null>(null);
+  const [preview, setPreview] = useState(false);
 
   useEffect(() => onDirty(dirty), [dirty, onDirty]);
   useEffect(() => {
@@ -353,6 +356,7 @@ export function ControlsPage({
       })
       .catch(() => setBase(null));
     setLive(null);
+    setPreview(false);
   }, [stationId, mode]);
   useEffect(() => {
     if (mode !== "trainee" || !traineeId) return;
@@ -726,7 +730,33 @@ export function ControlsPage({
       ) : (
         <>
           <section className="panel controls-section">
-            <h2>Osie</h2>
+            <div className="controls-title">
+              <h2>Osie</h2>
+              <Button
+                secondary
+                disabled={!station?.online || !!busy}
+                onClick={() => setPreview((p) => !p)}
+              >
+                <Activity size={15} />
+                {preview ? "Zamknij podgląd" : "Sprawdź pedały"}
+              </Button>
+            </div>
+            {preview && !busy && (
+              <PedalPreview
+                sections={shown.sections}
+                read={async () =>
+                  (
+                    (await runCommand(
+                      `/stations/${encodeURIComponent(stationId)}/controls/devices`,
+                    )) as { devices: LiveDevice[] }
+                  ).devices
+                }
+                onClose={(error) => {
+                  setPreview(false);
+                  if (error) notify(error, true);
+                }}
+              />
+            )}
             {AXES.map(([id, label]) => {
               const s = shown.sections[id] ?? {};
               const bound =
@@ -768,6 +798,7 @@ export function ControlsPage({
                             }
                           }
                           void bind(id, label, values, d);
+                          if (id !== "STEER") setPreview(true);
                         })
                       }
                     >

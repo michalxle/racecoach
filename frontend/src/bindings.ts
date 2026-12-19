@@ -99,6 +99,14 @@ export function uses(sections: Sections): Use[] {
   return found;
 }
 
+/** Ile z osi widzi gra: 0 = puszczony, 1 = wciśnięty do końca. `raw` to odczyt urządzenia 0..1, MIN i MAX są w zakresie -1..1. */
+export function pedalValue(raw: number, min = "-1", max = "1") {
+  const from = Number(min),
+    to = Number(max);
+  if (from === to) return 0;
+  return Math.min(1, Math.max(0, (raw * 2 - 1 - from) / (to - from)));
+}
+
 /** Inne funkcje na tym samym przycisku, klawiszu albo osi co podane pole. */
 export function sameBinding(
   sections: Sections,
