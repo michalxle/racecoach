@@ -45,8 +45,9 @@ class AssistsFile:
     def pending_restore(self):
         return self.backup.exists() or self.existed.exists()
 
-    def apply(self, settings):
-        if not settings:
+    def apply(self, settings, extra=None):
+        """``extra``: klucze spoza ustawień auta (np. ukryta linia idealna przy odtwarzaniu przejazdu)."""
+        if not settings and not extra:
             return None
         config = configparser.ConfigParser(interpolation=None)
         config.optionxform = str
@@ -59,7 +60,7 @@ class AssistsFile:
             self.existed.write_text("", encoding="utf-8")
         if "ASSISTS" not in config:
             config["ASSISTS"] = {}
-        values = assists_values(settings)
+        values = {**(assists_values(settings) if settings else {}), **(extra or {})}
         config["ASSISTS"].update(values)
         self.path.parent.mkdir(parents=True, exist_ok=True)
         temporary = self.path.with_suffix(".racecoach.tmp")

@@ -234,8 +234,11 @@ class AdoptedProcess:
 
 
 class KunosPlugin:
-    """Port wtyczek UDP acServer.exe: przejście z rozgrzewki do wyścigu na sygnał instruktora."""
-    NEW_SESSION, NEXT_SESSION = 50, 207   # ACSP_NEW_SESSION (serwer → wtyczka), ACSP_NEXT_SESSION
+    """Port wtyczek UDP acServer.exe: przejście z rozgrzewki do wyścigu na sygnał instruktora.
+
+    AssettoServer nie ma polecenia zmiany sesji w RCON, ale udostępnia ten sam port po EnableLegacyPluginInterface.
+    """
+    NEW_SESSION, SESSION_INFO, GET_SESSION_INFO, NEXT_SESSION = 50, 59, 204, 207   # ACSP_*
 
     def __init__(self, port=0, server_port=None):
         self.socket = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
@@ -257,12 +260,15 @@ class KunosPlugin:
         self.socket.sendto(bytes([self.NEXT_SESSION]), ("127.0.0.1", self.server_port))
         deadline = time.monotonic() + timeout
         while (left := deadline - time.monotonic()) > 0:
-            self.socket.settimeout(left)
+            self.socket.settimeout(min(left, .3))
             try:
                 data = self.socket.recv(2048)
             except OSError:
+                # AssettoServer 0.0.54 po zmianie sesji nie wysyła zdarzenia (błąd numeracji), więc pytamy o bieżącą (-1).
+                self.socket.sendto(struct.pack("<Bh", self.GET_SESSION_INFO, -1), ("127.0.0.1", self.server_port))
                 continue
-            if len(data) > 2 and data[0] == self.NEW_SESSION and data[2] > 0:   # bajt 2: numer sesji (0 = rozgrzewka)
+            # Bajt 3: numer bieżącej sesji (0 = rozgrzewka).
+            if len(data) > 3 and data[0] in (self.NEW_SESSION, self.SESSION_INFO) and data[3] > 0:
                 return "OK"
         raise RuntimeError("Serwer AC nie potwierdził przejścia do wyścigu")
 
@@ -413,7 +419,7 @@ class ServerManager:
                     self.backups.append((path, None))
             self.run_id = run_id
             try:
-                if kind == KUNOS and scenario.get("race_laps"):
+                if scenario.get("race_laps"):
                     self.plugin = KunosPlugin()
                     server.update({"UDP_PLUGIN_LOCAL_PORT": str(self.plugin.server_port),
                                    "UDP_PLUGIN_ADDRESS": f"127.0.0.1:{self.plugin.port}"})
@@ -424,7 +430,8 @@ class ServerManager:
                     entries.write(f, space_around_delimiters=False)
                 if kind == ASSETTOSERVER:
                     extra = extra_path.read_text(encoding="utf-8-sig") if extra_path.exists() else ""
-                    extra_path.write_text(set_yaml_keys(extra, {"EnableWeatherFx": "true", "RconPort": str(self.rcon_port)}), encoding="utf-8")
+                    extra_path.write_text(set_yaml_keys(extra, {"EnableWeatherFx": "true", "RconPort": str(self.rcon_port),
+                                                                **({"EnableLegacyPluginInterface": "true"} if self.plugin else {})}), encoding="utf-8")
                     # Skrypty pobiera każde stanowisko z centrali (port panelu musi być otwarty w sieci: -Lan).
                     base = f"http://{os.environ['RACECOACH_SERVER_HOST']}:{os.getenv('RACECOACH_PORT', '8000')}/api/ac/"
                     sections = script_section("weather_probe", base + "weather-probe.lua", 91)
@@ -473,7 +480,7 @@ class ServerManager:
                 self.plugin = KunosPlugin(*saved["plugin"])
             except OSError:
                 log.warning("Nie odtworzono połączenia z portem wtyczek serwera AC; start wyścigu na sygnał nie zadziała")
-        elif self.kind == ASSETTOSERVER and self.process:
+        if self.kind == ASSETTOSERVER and self.process:
             config = configparser.ConfigParser(interpolation=None, strict=False)
             config.read(self.backups[0][0], encoding="utf-8-sig")
             self.rcon = Rcon("127.0.0.1", self.rcon_port, config.get("SERVER", "ADMIN_PASSWORD", fallback=""))
@@ -512,14 +519,17 @@ class ServerManager:
 
     # ---------- deszcz na AssettoServer ----------
     def _send_rain(self, rcon, values):
-        """``setrain <intensywność> <mokrość> <woda>``; potwierdzeniem jest odpowiedź serwera."""
+        """``setrain <intensywność> <mokrość> <woda>``. AssettoServer 0.0.54 po udanej zmianie nie odpowiada nic, starszy
+        pisał „rain has been set”; każdy inny tekst to błąd (np. niepoprawna liczba)."""
+        def refused(text):
+            return bool(text.strip()) and "rain has been set" not in text.lower()
         numbers = [f"{max(0.0, min(1.0, values[k])):.3f}" for k in ("rain", "wetness", "water")]
         reply = rcon.command("setrain " + " ".join(numbers))
-        if "rain has been set" not in reply.lower():
+        if refused(reply):
             # Serwer z polskimi ustawieniami regionalnymi może oczekiwać przecinka dziesiętnego.
             reply = rcon.command("setrain " + " ".join(n.replace(".", ",") for n in numbers))
-        if "rain has been set" not in reply.lower():
-            raise RconError("Serwer nie potwierdził zmiany deszczu: " + (reply.strip() or "brak odpowiedzi"))
+        if refused(reply):
+            raise RconError("Serwer nie przyjął zmiany deszczu: " + reply.strip())
 
     def _notify(self, change_id, state, detail):
         if self.listener and change_id:
@@ -584,17 +594,12 @@ class ServerManager:
         self.rain_thread.start()
 
     def race_start(self, run_id):
-        """Sygnał startu wyścigu: przejście z rozgrzewki do sesji wyścigu (RCON albo port wtyczek acServer)."""
+        """Sygnał startu wyścigu: przejście z rozgrzewki do sesji wyścigu (port wtyczek, w obu serwerach ten sam)."""
         if self.run_id != run_id or not self.process or self.process.poll() is not None:
             raise RuntimeError("Serwer tej sesji nie działa")
-        if self.plugin:
-            return self.plugin.next_session()
-        if self.rcon is None:
+        if self.plugin is None:
             raise RuntimeError("Brak połączenia z serwerem tej sesji; zakończ ją i powtórz")
-        reply = self.rcon.command("next_session")
-        if "ok" not in reply.lower():
-            raise RconError("Serwer nie zmienił sesji: " + (reply.strip() or "brak odpowiedzi"))
-        return reply
+        return self.plugin.next_session()
 
     def status(self, run_id):
         """Stan zarządzanego serweru dla panelu i bariery startu: czy działa i jak z deszczem."""

@@ -9,7 +9,7 @@ from fastapi import Depends, HTTPException
 
 from .accounts import require_trainee
 from .app import instructor, require_row, station, user
-from .db import dump, uid
+from .db import LIGHT_SCENARIO, dump, uid
 from .models import (AttemptFinish, AttemptReview, CarSettings, Conditions, ExerciseCreate, ExerciseReference, ExerciseUpdate,
                      HardwareProfile, PlanItemMigration, QuickRunCreate, RunCreate, RunRepeat, TelemetryBatch, TrackCreate,
                      WeatherChange)
@@ -388,7 +388,9 @@ def register_training_routes(app, db):
     @app.get("/api/runs")
     def runs(actor=Depends(instructor)):
         # Tytuł z migawki sesji: późniejsza zmiana nazwy scenariusza nie zmienia historii (audyt A05).
-        rows = db.all("SELECT r.*,COALESCE(json_extract(r.scenario,'$.title'),e.title) AS title FROM runs r "
+        rows = db.all("SELECT r.id,r.mode,r.exercise_id,r.status,r.created,r.ended,CASE WHEN r.status IN ('completed','interrupted') "
+                      "THEN json_remove(r.scenario,'$.track.geometry') ELSE r.scenario END AS scenario,"
+                      "COALESCE(json_extract(r.scenario,'$.title'),e.title) AS title FROM runs r "
                       "JOIN exercises e ON e.id=r.exercise_id ORDER BY r.created DESC LIMIT 100")
         for row in rows:
             row["scenario"] = json.loads(row["scenario"])
@@ -663,7 +665,7 @@ def register_training_routes(app, db):
 
     @app.get("/api/attempts")
     def attempts(actor=Depends(user)):
-        query = "SELECT a.*,u.name AS trainee_name,s.name AS station_name,COALESCE(json_extract(r.scenario,'$.title'),e.title) AS exercise_title,r.mode,r.scenario FROM attempts a JOIN users u ON u.id=a.trainee_id JOIN stations s ON s.id=a.station_id JOIN runs r ON r.id=a.run_id JOIN exercises e ON e.id=r.exercise_id"
+        query = "SELECT a.*,u.name AS trainee_name,s.name AS station_name,COALESCE(json_extract(r.scenario,'$.title'),e.title) AS exercise_title,r.mode," + LIGHT_SCENARIO + " FROM attempts a JOIN users u ON u.id=a.trainee_id JOIN stations s ON s.id=a.station_id JOIN runs r ON r.id=a.run_id JOIN exercises e ON e.id=r.exercise_id"
         args = ()
         if actor["role"] == "trainee":
             query += " WHERE (a.trainee_id=? OR a.id IN (SELECT attempt_id FROM exercise_references))"
@@ -801,7 +803,7 @@ def register_training_routes(app, db):
         if record["station_id"] != source["id"]:
             raise HTTPException(403, "Próba należy do innego stanowiska")
         # Delayed uploads are accepted after completion so an offline buffer can drain.
-        inserted = store_chunk(db, attempt_id, body.chunk_id, [s.model_dump() for s in body.samples])
+        inserted = store_chunk(db, attempt_id, body.chunk_id, [s.model_dump(exclude_none=True) for s in body.samples])
         return {"ok": True, "inserted": inserted, "last_seq": body.samples[-1].seq}
 
     @app.post("/api/agent/attempts/{attempt_id}/finish")

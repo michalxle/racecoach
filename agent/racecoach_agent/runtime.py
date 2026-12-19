@@ -19,6 +19,7 @@ from . import content as game_content
 from .connection import check_connection, normalize_server
 from .coach.session import LiveSession
 from .coach.snapshot import from_memory
+from .borderless import bring_to_front
 from .contacts import ContactFilter
 from .launcher import game_running
 from .live_car import (AssistController, CompoundCache, GameCompounds, KeySender, LiveCar, compounds_for,
@@ -81,6 +82,7 @@ class Agent:
         self.launcher.cancel = self.shutdown
         # Trener i nakładki
         self.coach = None
+        self.replay = None     # odtwarzany w grze przejazd (polecenie replay_start)
         self.live_car = None   # ABS/TC i wezwanie do boksu z panelu instruktora (tylko w trakcie próby)
         self.restarting = False   # przeładowanie gry w boksie (zmiana opon) – koniec procesu to nie koniec próby
         self.driver_name = "Kursant RaceCoach"
@@ -319,6 +321,9 @@ class Agent:
                 self.driver_name = info.get("trainee") or "Kursant RaceCoach"
                 controls = payload.get("controls") or {}
                 self.launcher.controls_profile = controls
+                if self.app_files is not None:
+                    self.app_files.write_replay(None)
+                    self.app_files.clear_setup()
                 wheel_note = self.begin_wheel(controls, profile)
                 actual = self.launcher.start(payload["scenario"], self.driver_name)
                 actual["hardware"] = self.hardware.snapshot()
@@ -350,6 +355,12 @@ class Agent:
                 if not had_active:
                     self.store.queue(f"/api/agent/attempts/{payload['attempt_id']}/finish", {"status": "interrupted", "config": {}, "note": "Sesja zatrzymana"})
                 self.game = "idle"
+                result = {"stopped": True}
+            elif kind == "replay_start":
+                result = self.start_replay(command_id, payload)
+            elif kind == "replay_stop":
+                if self.replay:
+                    self.stop_replay()
                 result = {"stopped": True}
             elif kind == "message":
                 text = str(payload.get("text", ""))[:300]
@@ -429,6 +440,50 @@ class Agent:
                 self.game = "idle"
             self.store.result(command_id, "failed", {"error": str(exc)})
 
+    # ------------------------------------------------------------------ odtwarzanie przejazdu w grze
+    def can_replay(self):
+        game_dir = getattr(self.launcher, "game_dir", None)
+        return game_dir is not None and self.app_files is not None and (game_dir / "dwrite.dll").is_file() \
+            and (game_dir / "extension/config").is_dir()
+
+    def start_replay(self, command_id, payload):
+        """Gra z tym samym torem i autem; aplikacja RaceCoach w CSP prowadzi auto po zapisanej trasie."""
+        if self.active or self.replay:
+            raise RuntimeError("Stanowisko jest zajęte")
+        if not self.can_replay():
+            raise RuntimeError("Odtwarzanie w grze wymaga Custom Shaders Patch na tym stanowisku")
+        scenario = {**payload["scenario"], "replay": True}
+        self.launcher.prepare(scenario)
+        response = self.client.get(f"/api/agent/replays/{command_id}", timeout=60)
+        response.raise_for_status()
+        self.game = "starting"
+        overlay_files.install_apps(self.launcher.game_dir)
+        try:
+            if not self.app_files.write_replay({**response.json(), "driver": payload.get("driver", "")}):
+                raise RuntimeError("Nie udało się zapisać nagrania w folderze gry")
+            self.launcher.controls_profile = None
+            self.launcher.start(scenario, payload.get("driver") or "RaceCoach")
+        except Exception:
+            self.stop_replay()
+            raise
+        self.replay = {"attempt_id": payload["attempt_id"], "title": payload["scenario"].get("title", ""), "driver": payload.get("driver", "")}
+        self.game = "live"
+        for _ in range(10):
+            try:
+                if bring_to_front(getattr(self.launcher.process, "pid", None)):
+                    break
+            except OSError:
+                break
+            time.sleep(.5)
+        return {"started": True}
+
+    def stop_replay(self):
+        try:
+            self.launcher.stop()
+        finally:
+            self.app_files.write_replay(None)
+            self.replay, self.game = None, "idle"
+
     # ------------------------------------------------------------------ auto w trakcie jazdy
     def make_live_car(self, scenario):
         """Sterowanie ABS/TC: klawisze przygotowane przez launcher i wysyłanie do okna gry."""
@@ -461,7 +516,7 @@ class Agent:
     def plan_pit(self, live, payload):
         """Czy obsługę w boksie zrobi agent (przeładowanie gry z nowym setupem), czy kursant w menu gry."""
         request = dict(payload)
-        services = bool(payload.get("tyres") or payload.get("refuel") or payload.get("repair"))
+        services = any(payload.get(k) for k in ("tyres", "refuel", "repair", "fuel", "setup"))
         index, reason = None, ""
         if payload.get("tyres"):
             index = match_compound(live.compounds, payload["tyres"])
@@ -483,15 +538,27 @@ class Agent:
         """
         self.restarting = True
         try:
-            values = {}
+            # Gra wczytuje setup od nowa, więc zapisujemy też ustawienia, których instruktor nie zmienia.
+            # Mieszanka nazywa się w menu gry COMPOUND, a w pliku setupu TYRES.
+            values = {"TYRES" if i["name"] == "COMPOUND" else i["name"]: i["value"] for i in live.setup if not i.get("readonly")}
+            # Lista z menu gry bywa nieaktualna po poprzedniej zmianie opon – liczy się mieszanka założona teraz.
+            fitted = next((c["index"] for c in live.compounds if c["short"] and f"({c['short']})" in live.compound), None)
+            if fitted is not None:
+                values["TYRES"] = fitted
+            values.update(request.get("setup") or {})
             if request.get("tyre_index") is not None:
                 values["TYRES"] = request["tyre_index"]
-            fuel = live.max_fuel if request.get("refuel") and live.max_fuel else live.fuel
+            fuel = request.get("fuel") or (live.max_fuel if request.get("refuel") and live.max_fuel else live.fuel)
             if fuel:
-                values["FUEL"] = fuel
+                values["FUEL"] = min(fuel, live.max_fuel) if live.max_fuel else fuel
             live.assists.release()
+            if self.app_files is not None:
+                self.app_files.clear_setup()
             state = self.launcher.relaunch(self.active["scenario"], self.driver_name, values)
             live.set_pid(self.launcher.process.pid)
+            wrong = self.check_setup(live, request.get("setup") or {})
+            if wrong:
+                raise RuntimeError("gra nie przyjęła ustawień: " + ", ".join(wrong))
             CompoundCache(self.launcher.data_dir).learn(self.active["scenario"]["car"], request.get("tyre_index"),
                                                         state.get("tyre_compound"))
             live.assists.reapply()
@@ -504,6 +571,20 @@ class Agent:
             coach.set_message("Zmiana w boksie nieudana – instruktor sprawdzi stanowisko")
         finally:
             self.restarting = False
+
+    def check_setup(self, live, wanted, timeout=15):
+        """Nazwy ustawień, które po wczytaniu gry mają inną wartość niż zlecona (odczyt z gry, nie z pliku)."""
+        if not wanted or self.app_files is None:
+            return []
+        deadline = time.monotonic() + timeout
+        while time.monotonic() < deadline:
+            items = self.app_files.read_setup(self.active["scenario"]["car"])
+            if items:
+                live.setup = items
+                values = {i["name"]: i["value"] for i in items}
+                return [next((i["label"] for i in items if i["name"] == k), k) for k, v in wanted.items() if values.get(k) != v]
+            time.sleep(.3)
+        raise RuntimeError("gra nie potwierdziła ustawień auta")
 
     def begin_wheel(self, controls, scenario_profile):
         """Ustawienia bazy DD na czas jazdy; brak bazy nie blokuje sesji."""
@@ -570,6 +651,9 @@ class Agent:
         compound = memory_text(graphics.tyre_compound)
         live.compound = compound
         self.read_game_compounds(live)
+        place = getattr(graphics, "coordinates", None)
+        if live.box is None and place is not None and graphics.in_pits and physics.speed < 1:
+            live.box = [round(place[0], 1), round(place[2], 1)]
         live.pit_entry_m = entry_distance(live.guide, getattr(graphics, "progress", 0.0))
         live.fuel = round(float(physics.fuel), 1) if getattr(physics, "fuel", None) is not None else None
         if live.max_fuel is None and getattr(reader, "maps", None):
@@ -608,6 +692,9 @@ class Agent:
         if now - getattr(live, "compounds_checked", 0) < 2:
             return
         live.compounds_checked = now
+        if self.app_files is not None and not self.restarting:
+            scenario = (self.active or {}).get("scenario") or {}
+            live.setup = self.app_files.read_setup(scenario.get("car")) or live.setup
         try:
             if getattr(self, "game_compounds", None) is None:
                 self.game_compounds = GameCompounds()
@@ -777,7 +864,7 @@ class Agent:
             webbrowser.open(f"http://127.0.0.1:{self.overlay_port}/stanowisko")
         while not self.shutdown.is_set():
             cycle_start = time.monotonic()
-            if self.active and hasattr(self.launcher, "keep_borderless"):
+            if (self.active or self.replay) and hasattr(self.launcher, "keep_borderless"):
                 # AC potrafi przywrócić ramkę po wczytaniu sesji albo po Alt+Tab – pilnujemy co sekundę (tanie).
                 self.launcher.keep_borderless()
             if self.client is None:
@@ -785,7 +872,11 @@ class Agent:
                 self.shutdown.wait(1)
                 continue
             try:
-                if not self.active and (self.future is None or self.future.done()):
+                if self.replay:
+                    # Grę z odtwarzaniem można też zamknąć na stanowisku.
+                    if (self.future is None or self.future.done()) and self.launcher.process.poll() is not None:
+                        self.stop_replay()
+                elif not self.active and (self.future is None or self.future.done()):
                     self.game = "error" if game_running() else "idle"
                     if self.game == "error":
                         self.error = "Gra działa poza bieżącą próbą agenta; zamknij ją i sprawdź konfigurację"
@@ -795,6 +886,8 @@ class Agent:
                     capabilities.append("weather.csp")
                 if hardware.get("connected"):
                     capabilities.append("hardware.profile")
+                if self.can_replay():
+                    capabilities.append("replay.csp")
                 capabilities.append("car.live")   # ABS/TC i wezwanie do boksu w trakcie jazdy
                 coach = self.overlay_state() if self.coach else None
                 if coach:
@@ -807,6 +900,8 @@ class Agent:
                     "active_attempt": self.active["attempt_id"] if self.active else None,
                     "telemetry": self.latest, "coach": coach, "error": self.error, "weather": self.weather_report(),
                     "voice": self.speaker.status()}
+                if self.replay:
+                    beat["replay"] = self.replay
                 if self.live_car and self.active:
                     # Tylko w trakcie jazdy: poza nią sygnał życia jest zgodny ze starszą centralą.
                     beat["car_live"] = self.live_car.state()
@@ -867,6 +962,8 @@ class Agent:
         if self.screen_client is not None:
             self.screen_client.close()
         self.pool.shutdown(wait=True)
+        if self.replay:
+            self.stop_replay()
         self.stop_recording()
         try:
             self.launcher.stop()

@@ -1,15 +1,19 @@
--- RaceCoach Ghost: znacznik okrążenia wzorcowego na torze i zapis kontaktów (aplikacja Lua CSP).
+-- RaceCoach Ghost: duch najlepszego przejazdu, droga do boksu, odtwarzanie przejazdów i zapis kontaktów (Lua CSP).
 --
--- Agent RaceCoach zapisuje w apps/python/RaceCoach plik reference.json (przebieg wzorca: czas, x, z
--- w 500 punktach toru) i overlay.json (m.in. "ghost": włączony/wyłączony w sesji). Skrypt rysuje
--- półprzezroczysty pierścień ze strzałką kierunku tam, gdzie wzorzec był w tej samej chwili okrążenia.
+-- Agent RaceCoach zapisuje w apps/python/RaceCoach pliki reference.json (przebieg wzorca: czas, x, z w 500
+-- punktach toru), overlay.json (m.in. "ghost": włączony/wyłączony w sesji), pitlane.json i replay.json.
 -- Kontakty z innym autem albo z barierą trafiają przez pamięć współdzieloną do agenta (incydenty).
+
+local carmodel = require('carmodel')
+local pitguide = require('pitguide')
+local replay = require('replay')
 
 local base = ac.getFolder(ac.FolderID.ACAppsPython) .. '/RaceCoach/'
 local ref, refId, enabled = nil, nil, true
 local reloadTimer = 0
 -- Wezwanie do boksu: linia alei z pitlane.json (agent, z ai/pit_lane.ai toru) i stan wezwania z overlay.json.
 local pit, pitId, pitStatus = nil, nil, nil
+local ghost, replayId = nil, nil
 
 local function readJson(name)
   local raw = io.load(base .. name, nil)
@@ -24,9 +28,11 @@ local function reload()
   pitStatus = overlay.pit and overlay.pit.active and overlay.pit.status or nil
   local lane = readJson('pitlane.json')
   if not lane or lane.none or not lane.x then
+    if pit then pitguide.set(nil) end
     pit, pitId = nil, nil
   elseif lane.id ~= pitId then
     pit, pitId = lane, lane.id
+    pitguide.set(lane)
   end
   local data = readJson('reference.json')
   if not data or data.none or not data.t or not data.x then
@@ -34,97 +40,78 @@ local function reload()
   elseif data.id ~= refId then
     ref, refId = data, data.id
   end
-end
-
--- Pozycja wzorca po czasie okrążenia (ms): x, z, kierunek, pozycja na torze 0..1.
-local function refPoint(ms)
-  local t, n = ref.t, #ref.t
-  if n < 3 or ms <= 0 or ms > (ref.time_ms or t[n]) then return nil end
-  local lo, hi = 1, n
-  while lo < hi do
-    local mid = math.floor((lo + hi + 1) / 2)
-    if t[mid] <= ms then lo = mid else hi = mid - 1 end
-  end
-  local j = math.min(n, lo + 1)
-  local span = t[j] - t[lo]
-  local f = span > 0 and math.min(1, math.max(0, (ms - t[lo]) / span)) or 0
-  local x = ref.x[lo] + (ref.x[j] - ref.x[lo]) * f
-  local z = ref.z[lo] + (ref.z[j] - ref.z[lo]) * f
-  local k = math.min(n, lo + 3)
-  return x, z, ref.x[k] - ref.x[lo], ref.z[k] - ref.z[lo], (lo - 1 + f) / n
-end
-
-local up = vec3(0, 1, 0)
-local fill, edge = rgbm(0.35, 0.8, 1, 0.3), rgbm(0.35, 0.8, 1, 0.9)
-
--- Droga do boksu: pomarańczowe strzałki na wjeździe do alei (gdy wjazd jest blisko) i wzdłuż alei.
-local pitColor, pitFill = rgbm(1, 0.55, 0.15, 1), rgbm(1, 0.55, 0.15, 0.25)
-local pitIndex = 1
-local APPROACH_M, ARROW_STEP, ARROWS_AHEAD = 700, 4, 14
-
-local function pitPoint(i)
-  return vec3(pit.x[i], pit.y[i] + 0.4, pit.z[i])
-end
-
-local function nearestPitIndex(pos)
-  local n, best, bestD = #pit.x, pitIndex, math.huge
-  for i = 1, n do
-    local dx, dz = pit.x[i] - pos.x, pit.z[i] - pos.z
-    local d = dx * dx + dz * dz
-    if d < bestD then best, bestD = i, d end
-  end
-  return best, math.sqrt(bestD)
-end
-
-local function arrowsFrom(first, count)
-  local n = #pit.x
-  for k = 0, count - 1 do
-    local a = first + k * ARROW_STEP
-    local b = a + ARROW_STEP - 1
-    if b > n then return end
-    render.debugArrow(pitPoint(a), pitPoint(b), 0.9, pitColor)
+  -- Sprawdzamy tylko znacznik: sam zapis przejazdu ma kilka MB i jest czytany raz.
+  local order = readJson('replay_id.json')
+  if not order or order.none then
+    if replay.active then replay.stop() end
+    replayId = nil
+  elseif order.id ~= replayId then
+    replayId = order.id
+    local recorded = readJson('replay.json')
+    if recorded and recorded.t and #recorded.t > 10 then replay.start(recorded) end
   end
 end
 
-local function drawPitGuide(car)
-  if car.isInPitlane then
-    -- W alei: strzałki od bieżącej pozycji do przodu (do stanowiska gra zatrzymuje auto sama).
-    pitIndex = nearestPitIndex(car.position)
-    arrowsFrom(math.min(pitIndex + 2, #pit.x), ARROWS_AHEAD)
-    local ok, box = pcall(function () return car.pitTransform and car.pitTransform.position end)
-    if ok and box then render.circle(box + vec3(0, 0.05, 0), vec3(0, 1, 0), 2.2, pitFill, pitColor) end
+-- Trasa ducha: wzorzec zagęszczony do punktów co ok. 4 m (na długich torach 500 punktów to co 40 m).
+local function ghostPath()
+  local raw = carmodel.path(ref.t, ref.x, ref.z, nil, function () return 0 end)
+  local n = #ref.t
+  local count = math.min(6000, math.max(n, math.ceil((ref.len_m or 2500) / 4)))
+  local t, x, z = {}, {}, {}
+  for k = 1, count do
+    local at = 1 + (n - 1) * (k - 1) / (count - 1)
+    local i = math.min(n - 1, math.floor(at))
+    local time = ref.t[i] + (ref.t[i + 1] - ref.t[i]) * (at - i)
+    if #t == 0 or time > t[#t] then
+      local pos = raw(time)
+      t[#t + 1], x[#x + 1], z[#z + 1] = time, pos.x, pos.z
+    end
+  end
+  local spline = ac.hasTrackSpline()
+  return carmodel.path(t, x, z, nil, function (i)
+    return spline and ac.trackProgressToWorldCoordinate((i - 1) / #t).y or ac.getCar(0).position.y
+  end), t[1], t[#t]
+end
+
+local ghostLast, ghostTime, path, pathFrom, pathTo, pathId = nil, nil, nil, 0, 0, nil
+
+-- Duch: model tego samego auta, półprzezroczysty, tam gdzie wzorzec był w tej samej chwili okrążenia.
+local function updateGhost(car, dt)
+  local on = enabled and ref and car and not pitStatus and not car.isInPitlane and not replay.active
+    and #ref.t > 3 and car.lapTimeMs > 0 and car.lapTimeMs < (ref.time_ms or 0)
+  if not on then
+    if ghost then ghost.show(false) end
+    ghostLast, ghostTime = nil, nil
     return
   end
-  if pitStatus ~= 'called' then return end
-  local ahead = ((pit.entry_progress or 0) - (car.splinePosition or 0)) % 1 * (pit.length_m or 0)
-  if ahead > APPROACH_M then return end
-  -- Przed wjazdem: duży znacznik na początku alei i strzałki prowadzące w nią.
-  local entry = vec3(pit.x[1], pit.y[1] + 0.05, pit.z[1])
-  render.circle(entry, vec3(0, 1, 0), 3.5, pitFill, pitColor)
-  render.debugArrow(entry + vec3(0, 6, 0), entry + vec3(0, 1.2, 0), 1.5, pitColor)
-  arrowsFrom(1, ARROWS_AHEAD)
-  pcall(render.debugText, entry + vec3(0, 7, 0), string.format('BOKS  %d m', math.floor(ahead)), pitColor, 2)
+  ghost = ghost or carmodel.create('GHOST', 'ghost')
+  if pathId ~= refId then
+    path, pathFrom, pathTo = ghostPath()
+    pathId, ghostLast = refId, nil
+  end
+  -- Czas okrążenia z gry zmienia się skokami, więc duch ma własny zegar i tylko łagodnie go koryguje.
+  ghostTime = ghostTime and ghostTime + dt * 1000 or car.lapTimeMs
+  local drift = car.lapTimeMs - ghostTime
+  ghostTime = math.abs(drift) > 200 and car.lapTimeMs or ghostTime + drift * math.min(1, dt * 2)
+  local time = math.clamp(ghostTime, pathFrom + 40, pathTo - 40)
+  local behind, ahead = path(time - 40), path(time + 40)
+  local pos, up = path(time)
+  local look = ahead - behind
+  if look:length() < 0.02 then return end
+  local moved = ghostLast and pos:distance(ghostLast) or 0
+  ghostLast = pos:clone()
+  ghost.place(pos, look:normalize(), up:normalize(), moved < 20 and moved or 0, 0)
+  -- Tuż przy własnym aucie duch zasłaniałby widok z kabiny.
+  ghost.show(pos:distance(car.position) > (ghost.visible and 2.5 or 4))
 end
 
 render.on('main.root.transparent', function ()
   local car = ac.getCar(0)
-  if pitStatus and pit and car then
-    drawPitGuide(car)
-    return
-  end
-  if not enabled or not ref then return end
-  if not car or car.isInPitlane then return end
-  local x, z, dx, dz, progress = refPoint(car.lapTimeMs)
-  if not x then return end
-  local y = car.position.y
-  if ac.hasTrackSpline() then y = ac.trackProgressToWorldCoordinate(progress).y end
-  local dir = vec3(dx, 0, dz)
-  if dir:length() < 0.01 then return end
-  dir:normalize()
-  local pos = vec3(x, y + 0.05, z)
-  render.circle(pos, up, 1.7, fill, edge)
-  local lift = vec3(0, 0.7, 0)
-  render.debugArrow(pos + lift - dir * 2, pos + lift + dir * 2, 0.6, edge)
+  if pitStatus and pit and car and not replay.active then pitguide.draw(car, pitStatus) end
+end)
+
+ui.onExclusiveHUD(function ()
+  return replay.hud() or nil
 end)
 
 -- Kontakty: pierścień 8 ostatnich zdarzeń; agent odczytuje nowe po liczniku.
@@ -195,9 +182,25 @@ local function exportCompounds()
   carInfo.version = 1
 end
 
+-- Ustawienia, które udostępnia to auto (menu setupu): agent pokazuje je w panelu i zmienia przy postoju w boksie.
+local setupId = nil
+
+local function exportSetup()
+  local items = {}
+  for _, s in ipairs(ac.getSetupSpinners() or {}) do
+    items[#items + 1] = { name = s.name, label = s.label, min = s.min, max = s.max, step = s.step, value = s.value,
+      mult = s.displayMultiplier, units = s.units, items = s.items, readonly = s.readOnly }
+  end
+  if #items == 0 then return end
+  local text = JSON.stringify({ car = ac.getCarID(0), items = items })
+  if text ~= setupId and io.save(base .. 'setup.json', text) then setupId = text end
+end
+
 local compoundsTimer = 0
 
 function script.update(dt)
+  updateGhost(ac.getCar(0), dt)
+  replay.update(dt)
   reloadTimer = reloadTimer - dt
   if reloadTimer <= 0 then
     reloadTimer = 1
@@ -207,11 +210,13 @@ function script.update(dt)
   if compoundsTimer <= 0 then
     compoundsTimer = 5
     pcall(exportCompounds)
+    local ok, err = pcall(exportSetup)
+    if not ok then ac.log('RaceCoach: brak listy ustawień auta: ' .. tostring(err)) end
   end
 end
 
 function script.windowMain(dt)
-  ui.text(ref and enabled and 'Wzorzec na torze: aktywny' or 'Wzorzec na torze: brak/wyłączony')
+  ui.text(ref and enabled and ('Duch: ' .. (ghost and (ghost.failed or 'aktywny') or 'czeka na okrążenie')) or 'Duch: brak wzorca albo wyłączony')
   ui.text(events and 'Zapis kontaktów: aktywny' or 'Zapis kontaktów: niedostępny')
   ui.text(carInfo and carInfo.count > 0 and ('Mieszanki opon: ' .. carInfo.count) or 'Mieszanki opon: brak odczytu')
   ui.text(pit and ('Aleja serwisowa: ' .. #pit.x .. ' punktów' .. (pitStatus and ' · wezwanie aktywne' or '')) or 'Aleja serwisowa: brak (tor bez pit_lane.ai)')

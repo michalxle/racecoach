@@ -176,7 +176,7 @@ def test_neural_voice_uses_cache_and_falls_back_to_windows(tmp_path, monkeypatch
 def test_lua_ghost_app_is_installed(tmp_path):
     overlay_files.install_apps(tmp_path)
     folder = tmp_path / "apps/lua/RaceCoachGhost"
-    assert (folder / "manifest.ini").exists() and "render.circle" in (folder / "RaceCoachGhost.lua").read_text(encoding="utf-8")
+    assert (folder / "manifest.ini").exists() and "carmodel.create" in (folder / "RaceCoachGhost.lua").read_text(encoding="utf-8")
 
 
 def test_agent_arms_race_with_server_clock_and_queues_incidents(tmp_path):

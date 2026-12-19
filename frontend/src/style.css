@@ -4067,3 +4067,36 @@ label.toggle-archived input {
     flex-basis: 70%;
   }
 }
+
+.setup-group summary {
+  cursor: pointer;
+  padding: 4px 0;
+}
+.setup-item {
+  display: grid;
+  grid-template-columns: 1fr auto 76px auto;
+  gap: 6px;
+  align-items: center;
+  padding: 2px 0;
+  font-size: 13px;
+}
+.setup-item strong {
+  text-align: center;
+}
+.setup-item.changed strong {
+  color: #b35c2e;
+}
+.replay-start {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 12px;
+  align-items: end;
+}
+
+.game-replay > :not(.panel-heading) {
+  margin-left: 21px;
+  margin-right: 21px;
+}
+.game-replay > :last-child {
+  margin-bottom: 18px;
+}

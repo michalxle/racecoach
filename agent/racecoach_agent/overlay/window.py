@@ -73,6 +73,9 @@ def run_overlay_window(url: str, follow_game: bool = True) -> int:
         # Tryb zgodności: rysowanie bez GPU (wolniejsze, ale bez migania na problematycznych sterownikach).
         os.environ["QTWEBENGINE_CHROMIUM_FLAGS"] = (os.environ.get("QTWEBENGINE_CHROMIUM_FLAGS", "") +
                                                     " --disable-gpu --disable-gpu-compositing").strip()
+    # Przezroczyste okno rysowane przez Direct3D 11 (domyślne w Qt) co kilka–kilkanaście sekund pokazywało nad grą
+    # pustą klatkę – nakładki znikały na ok. 40 ms. Przez OpenGL nie znikają (pomiar: 8 zniknięć w 70 s wobec 0).
+    os.environ.setdefault("QSG_RHI_BACKEND", "opengl")
     from PySide6.QtCore import QRect, Qt, QTimer, QUrl
     from PySide6.QtGui import QColor
     from PySide6.QtWebEngineWidgets import QWebEngineView

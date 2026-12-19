@@ -269,7 +269,7 @@ def test_pit_drive_through_mismatch_and_cancel():
 
 def test_pit_message_and_voice():
     request = {"tyres": "H", "refuel": True, "repair": True, "note": "spokojnie"}
-    assert lc.pit_message(request) == "ZJEDŹ DO BOKSU: opony H, tankowanie, naprawa · spokojnie"
+    assert lc.pit_message(request) == "ZJEDŹ DO BOKSU: opony H, tankowanie do pełna, naprawa · spokojnie"
     assert lc.pit_message({}) == "ZJEDŹ DO BOKSU"
     assert voice.pit_phrase(request) == ("Zapraszamy do boksu na tym okrążeniu. W menu boksu wybierz opony H. "
                                          "Zatankuj auto. Wybierz też naprawę. Spokojnie.")
@@ -748,7 +748,7 @@ def test_pit_call_with_automatic_service():
 
 def test_auto_pit_voice_and_message():
     request = {"tyres": "H", "refuel": True, "auto": True}
-    assert lc.pit_message(request) == "ZJEDŹ DO BOKSU I STAŃ: opony H, tankowanie – zrobi to agent"
+    assert lc.pit_message(request) == "ZJEDŹ DO BOKSU I STAŃ: opony H, tankowanie do pełna – zrobi to agent"
     assert voice.pit_phrase(request) == ("Zapraszamy do boksu na tym okrążeniu. Zatrzymaj się na swoim stanowisku, "
                                          "resztą zajmiemy się my. Założymy opony H. Zatankujemy auto.")
     assert voice.PIT_SERVICE_PHRASE in voice.session_phrases()
@@ -799,7 +799,7 @@ def test_agent_services_pit_by_reloading_game(tmp_path):
     agent.live_car.assists.expected["abs"] = 0.0
     agent.execute(command("pit_call", tyres="H", refuel=True, repair=False, note=""))
     assert agent.live_car.pit.state()["request"]["auto"] is True
-    assert agent.coach.message["text"] == "ZJEDŹ DO BOKSU I STAŃ: opony H, tankowanie – zrobi to agent"
+    assert agent.coach.message["text"] == "ZJEDŹ DO BOKSU I STAŃ: opony H, tankowanie do pełna – zrobi to agent"
 
     def reader(in_pitlane=0, in_pits=0, speed=0.0):
         physics = SimpleNamespace(abs=game.values["abs"], tc=game.values["tc"], acceleration=[0, 0, 0], brake=0.0,

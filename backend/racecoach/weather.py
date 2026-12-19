@@ -111,7 +111,7 @@ def record_heartbeat(db, station_id, weather):
             sim = weather.get("sim") or {}
             detail = {"sim": sim, "rain_fx": weather.get("rain_fx"), "read_at": time.time()}
             if target["rain"] > 0 and weather.get("rain_fx") is False:
-                _update(c, row, "uncertain", {**detail, "reason": "RainFX jest wyłączony: deszcz tylko wizualny, bez fizyki"})
+                _update(c, row, "uncertain", {**detail, "reason": "Custom Shaders Patch na stanowisku nie ma działającego RainFX: zmieniają się chmury i światło, ale nie deszcz i przyczepność"})
             elif server and server["state"] == "failed":
                 _update(c, row, "failed", {**detail, "reason": "Serwer nie ustawił warunków"})
             elif server and server["state"] == "applied":

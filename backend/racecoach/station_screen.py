@@ -18,7 +18,7 @@ import time
 from fastapi import Depends, HTTPException
 
 from .app import instructor, require_row, station
-from .db import dump
+from .db import LIGHT_SCENARIO, dump
 from .models import OverlayLayout, ReviewUpdate
 
 PSEUDO = {"id": "station-screen", "role": "instructor"}
@@ -73,7 +73,7 @@ def register_station_screen(app, db):
         ids = shared(source["id"])
         marks = ",".join("?" * len(ids))
         query = ("SELECT a.*,u.name AS trainee_name,s.name AS station_name,COALESCE(json_extract(r.scenario,'$.title'),e.title) "
-                 "AS exercise_title,r.mode,r.scenario FROM attempts a JOIN users u ON u.id=a.trainee_id "
+                 "AS exercise_title,r.mode," + LIGHT_SCENARIO + " FROM attempts a JOIN users u ON u.id=a.trainee_id "
                  "JOIN stations s ON s.id=a.station_id JOIN runs r ON r.id=a.run_id JOIN exercises e ON e.id=r.exercise_id "
                  "WHERE a.station_id=? OR a.id IN (SELECT attempt_id FROM exercise_references)"
                  + (f" OR a.id IN ({marks})" if ids else "") + " ORDER BY a.created DESC LIMIT 200")

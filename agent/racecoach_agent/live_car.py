@@ -407,6 +407,7 @@ class PitCall:
         with self.lock:
             self.request = {"id": request.get("id"), "tyres": (request.get("tyres") or "").strip(),
                             "refuel": bool(request.get("refuel")), "repair": bool(request.get("repair")),
+                            "fuel": request.get("fuel"), "setup": dict(request.get("setup") or {}),
                             "note": " ".join(str(request.get("note") or "").split())[:120],
                             # auto: obsługę w boksie robi agent (przeładowanie gry), kursant nic nie wybiera.
                             "auto": bool(request.get("auto")), "tyre_index": request.get("tyre_index"),
@@ -500,7 +501,11 @@ def pit_message(request):
     if request.get("tyres"):
         parts.append(f"opony {request['tyres']}")
     if request.get("refuel"):
-        parts.append("tankowanie")
+        parts.append("tankowanie do pełna")
+    if request.get("fuel"):
+        parts.append(f"paliwo {request['fuel']} l")
+    if request.get("setup"):
+        parts.append("ustawienia auta")
     if request.get("repair"):
         parts.append("naprawa")
     if request.get("auto"):
@@ -523,6 +528,8 @@ class LiveCar:
         self.max_fuel = None
         self.guide = None            # droga do boksu (pitlane.pit_guide) albo None
         self.pit_entry_m = None      # metry do wjazdu do alei po wezwaniu
+        self.box = None              # położenie własnego stanowiska w alei [x, z]
+        self.setup = []              # ustawienia z menu setupu, które udostępnia auto (z gry przez CSP)
 
     def set_pid(self, pid):
         if self.sender is not None:
@@ -540,11 +547,12 @@ class LiveCar:
                "entry_m": self.pit_entry_m if pit["status"] == "called" else None}
         if self.guide:
             out["path"] = self.guide["map"]
+        out["box"] = self.box
         return out
 
     def state(self):
         return {"assists": self.assists.state(), "pit": self.pit.state(), "compound": self.compound,
-                "compounds": [{"short": c["short"], "name": c["name"]} for c in self.compounds]}
+                "compounds": [{"short": c["short"], "name": c["name"]} for c in self.compounds], "setup": self.setup}
 
 
 # ------------------------------------------------------------------ automatyczna zmiana opon w boksie

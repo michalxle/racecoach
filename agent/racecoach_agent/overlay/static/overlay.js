@@ -213,37 +213,35 @@ function renderStatic() {
   const lapNo = (lv.lap_no || 0) + 1;
   // W wyścigu liczą się tylko okrążenia wyścigu (bez wyjazdu z boksu i bez rozgrzewki przed sygnałem).
   const raceLap = race && race.laps ? Math.min((race.count || 0) + 1, race.laps) : null;
-  $('#t-lap').textContent = !st.active ? 'BRAK SESJI' : race && race.waiting ? 'ROZGRZEWKA'
-    : raceLap ? `OKRĄŻENIE ${raceLap}/${race.laps}` : `OKRĄŻENIE ${lapNo}`;
-  $('#t-pos').textContent = race && race.done ? 'META' : race ? 'WYŚCIG' : '';
+  setText($('#t-lap'), !st.active ? 'BRAK SESJI' : race && race.waiting ? 'ROZGRZEWKA'
+    : raceLap ? `OKRĄŻENIE ${raceLap}/${race.laps}` : `OKRĄŻENIE ${lapNo}`);
+  setText($('#t-pos'), race && race.done ? 'META' : race ? 'WYŚCIG' : '');
   renderCountdown(race);
-  $('#t-last').textContent = fmtMs(lv.last_ms);
-  $('#t-last').style.color = lv.last_ms && lv.last_valid === false ? 'var(--red)' : '';
-  $('#t-best').textContent = fmtMs(lv.best_ms);
-  $('#t-pb').textContent = fmtMs(st.pb_ms);
-  $('#delta-vs').textContent = st.ref ? `vs ${st.ref.label}` : '';
-  $('#msg-goal').textContent = session.goal ? `Cel: ${session.goal}` : session.exercise ? session.exercise : '';
-  const msg = st.message;
-  $('#msg-text').textContent = msg ? msg.text : '';
+  setText($('#t-last'), fmtMs(lv.last_ms));
+  setStyle($('#t-last'), 'color', lv.last_ms && lv.last_valid === false ? 'var(--red)' : '');
+  setText($('#t-best'), fmtMs(lv.best_ms));
+  setText($('#t-pb'), fmtMs(st.pb_ms));
+  setText($('#delta-vs'), st.ref ? `vs ${st.ref.label}` : '');
+  setText($('#msg-goal'), session.goal ? `Cel: ${session.goal}` : session.exercise ? session.exercise : '');
+  const msg = st.message, pit = st.pit;
+  setText($('#msg-text'), msg ? msg.text : session.goal || pit ? '' : 'Brak wiadomości.');
   if (msg && msg.id !== msgId) {
     msgId = msg.id;
     $('#w-msg').classList.add('fresh');
     setTimeout(() => $('#w-msg').classList.remove('fresh'), 8000);
   }
   // Wezwanie do boksu: odległość do wjazdu do alei, potem etap.
-  const pit = st.pit;
-  $('#msg-pit').textContent = !pit ? ''
-    : pit.status === 'called' ? (pit.entry_m != null ? `BOKS → ${pit.entry_m} m` : 'ZJEDŹ DO BOKSU')
+  setText($('#msg-pit'), !pit ? ''
+    : pit.status === 'called' ? (pit.entry_m === 0 ? 'ZJAZD DO BOKSU' : pit.entry_m != null ? `BOKS → ${pit.entry_m} m` : 'ZJEDŹ DO BOKSU')
     : pit.status === 'pitlane' ? 'ALEJA – JEDŹ DO SWOJEGO STANOWISKA'
     : pit.status === 'service' ? 'ZMIANA W BOKSIE…'
-    : 'BOKS – CZEKAJ NA SYGNAŁ';
-  if (!session.goal && !msg && !pit) $('#msg-text').textContent = 'Brak wiadomości.';
-  $('#w-msg').style.opacity = session.goal || msg || pit ? 1 : 0.55;
+    : 'BOKS – CZEKAJ NA SYGNAŁ');
+  setStyle($('#w-msg'), 'opacity', session.goal || msg || pit ? '1' : '0.55');
   const tips = st.tips;
   if (tips) {
-    $('#tips-lap').textContent = `po okrążeniu ${tips.lap_no}`;
-    $('#tips-body').innerHTML = `<div class="tips-sum">${esc(tips.summary)}</div>` + (tips.lines || []).map((l) =>
-      `<div class="tip"><span class="num">${l.corner}</span><span>${esc(l.text.replace(/^Zakręt \d+, /, ''))}</span></div>`).join('');
+    setText($('#tips-lap'), `po okrążeniu ${tips.lap_no}`);
+    setHtml($('#tips-body'), `<div class="tips-sum">${esc(tips.summary)}</div>` + (tips.lines || []).map((l) =>
+      `<div class="tip"><span class="num">${l.corner}</span><span>${esc(l.text.replace(/^Zakręt \d+, /, ''))}</span></div>`).join(''));
     if (tipsLap !== tips.lap_no) {
       tipsLap = tips.lap_no;
       $('#w-tips').classList.add('fresh');
@@ -252,8 +250,8 @@ function renderStatic() {
   } else if (tipsLap !== null) {
     // Nowa sesja: czyścimy wskazówki poprzedniej (A09).
     tipsLap = null;
-    $('#tips-lap').textContent = '';
-    $('#tips-body').innerHTML = '<span class="muted">Pojawią się po okrążeniu.</span>';
+    setText($('#tips-lap'), '');
+    setHtml($('#tips-body'), '<span class="muted">Pojawią się po okrążeniu.</span>');
   }
 }
 // Okno nad grą (przezroczyste) odświeżamy ok. 20 razy na sekundę i zmieniamy tylko to, co się zmieniło:
@@ -262,6 +260,7 @@ function renderStatic() {
 const FRAME_MS = GAME ? 50 : 0;
 let lastFrame = 0;
 function setText(el, value) { if (el.textContent !== value) el.textContent = value; }
+function setHtml(el, value) { if (el.dataset.html !== value) { el.dataset.html = value; el.innerHTML = value; } }
 function setClass(el, value) { if (el.className !== value) el.className = value; }
 function setStyle(el, key, value) { if (el.style[key] !== value) el.style[key] = value; }
 function renderLive(now) {
@@ -460,9 +459,24 @@ function drawPitPath(px, pz, ini, rot, k, ox, oy) {
   ctx.stroke();
   ctx.setLineDash([]);
   const [ex, ey] = at(0);
-  ctx.fillStyle = '#ff8c26';
-  ctx.beginPath(); ctx.arc(ex, ey, 6, 0, Math.PI * 2); ctx.fill();
+  pitLabel(ex, ey, 'WJAZD');
+  if (st.pit.box) {
+    const mx = (st.pit.box[0] + ini.X_OFFSET) / sf - px, mz = (st.pit.box[1] + ini.Z_OFFSET) / sf - pz;
+    pitLabel(ox + (mx * c0 - mz * s0) * k, oy + (mx * s0 + mz * c0) * k, 'BOKS');
+  }
   ctx.restore();
+}
+function pitLabel(x, y, text) {
+  ctx.fillStyle = '#ff8c26';
+  ctx.beginPath(); ctx.arc(x, y, 5, 0, Math.PI * 2); ctx.fill();
+  ctx.font = 'bold 10px Segoe UI, sans-serif';
+  ctx.textAlign = 'left';
+  ctx.textBaseline = 'middle';
+  const w = ctx.measureText(text).width + 8;
+  ctx.fillStyle = 'rgba(20,22,26,.85)';
+  ctx.fillRect(x + 8, y - 8, w, 16);
+  ctx.fillStyle = '#ffb16b';
+  ctx.fillText(text, x + 12, y);
 }
 // Pozostali uczestnicy sesji grupowej (pozycje z centrali, ok. 1 raz/s).
 function drawRivals(px, pz, ini, rot, k, ox, oy, W, H) {
@@ -594,6 +608,8 @@ function drawRefMap(s) {
     }
     ctx.stroke();
     ctx.setLineDash([]);
+    pitLabel(...tx(pitPath.x[0], pitPath.z[0]), 'WJAZD');
+    if (st.pit.box) pitLabel(...tx(st.pit.box[0], st.pit.box[1]), 'BOKS');
   }
   drawCar(ox, oy);
   ctx.restore();

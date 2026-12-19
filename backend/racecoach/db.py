@@ -132,6 +132,11 @@ CREATE TABLE IF NOT EXISTS ride_requests (
 """
 
 
+# Scenariusz sesji bez obrysu toru (ok. 70 KB): na listach z setkami przejazdów obrysy ważyły megabajty i zajmowały
+# centralę na kilkanaście sekund. Obrys zostaje przy trwających sesjach i w analizie pojedynczego przejazdu.
+LIGHT_SCENARIO = "json_remove(r.scenario,'$.track.geometry') AS scenario"
+
+
 class Database:
     def __init__(self, path: str | Path):
         path = Path(path)

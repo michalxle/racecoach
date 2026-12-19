@@ -74,8 +74,23 @@ protokołem AC; w ostatniej próbie na jednym stanowisku jechała prawdziwa gra 
 | Awaria centrali w trakcie jazdy | bez luk w nagraniu; centrala przejmuje działający serwer i zamyka go z sesją |
 | Anulowanie w trakcie przygotowania i ładowania, koniec czasu sesji, powtórzenie sesji | poprawne |
 
-Nadal do sprawdzenia: dwa osobne komputery z prawdziwą grą (dwa konta Steam), AssettoServer (kolizje wyłączone, deszcz
-w grupie), prawdziwa baza, pedały i kierownica, wyłącznik awaryjny na sprzęcie, deszcz i lista mieszanek z CSP,
+### Custom Shaders Patch 0.2.11 i AssettoServer 0.0.54 (19.12.2026, prawdziwa gra, Magione)
+
+| Sprawdzone | Wynik |
+|---|---|
+| Wjazd do alei na mapie | 12 m od miejsca, w którym gra zgłasza aleję (wcześniej 235 m); geometria policzona dla 37 torów |
+| Strzałki na asfalcie, WJAZD i BOKS na mapie | widoczne w sesji indywidualnej i grupowej |
+| Zmiana w boksie: opony, litry paliwa, ciśnienia, hamulce, pochylenie kół | wartości potwierdzone odczytem z gry, ok. 10 s; w grupie auto wraca na serwer |
+| Duch | model auta na torze; prędkość pionowa zmienia się najwyżej o 0,035 m/s na klatkę |
+| Odtwarzanie przejazdu | start w ok. 8 s, auto na nawierzchni, kamery przy torze, za autem, z powietrza, z maski |
+| Migotanie okna nakładek | 0 zniknięć w 216 s jazdy (wcześniej 8 w 70 s) |
+| Rywal w sesji grupowej | widoczny na torze i na minimapie, także w ruchu |
+| AssettoServer | start sesji, zmiana pogody potwierdzona przez serwer, skrypty CSP wczytane, start wyścigu na sygnał |
+
+Publiczny CSP 0.2.11 nie ma modułu RainFX: po zmianie pogody zmieniają się chmury i światło, ale nie deszcz i przyczepność.
+
+Nadal do sprawdzenia: dwa osobne komputery z prawdziwą grą (dwa konta Steam), deszcz z CSP mającym RainFX, zderzenie
+dwóch aut przy wyłączonych kolizjach, prawdziwa baza, pedały i kierownica, wyłącznik awaryjny na sprzęcie,
 30 minut ciągłej jazdy. Postój w boksie z przeładowaniem gry nie jest doliczany do łącznego czasu wyścigu.
 
 ## Wcześniejsze sprawdzenia (28.10.2026, macOS, Python 3.12, Node 26.12)

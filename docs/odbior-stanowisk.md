@@ -37,7 +37,7 @@ Jeden wypełniony egzemplarz na każde wydanie, które idzie na zajęcia.
 | 2.2 | W grze: krople, mokra nawierzchnia | Widoczny deszcz; przy RainFX auto wyraźnie traci przyczepność | | |
 | 2.3 | Zmień warunki → „Sucho”, przejście 30 s | Panel: „w trakcie przejścia”, po ~30 s „potwierdzono w grze”; odczyt gry ≈ cel | | |
 | 2.4 | Zmień warunki → „Mokro bez opadów” | Brak kropel, nawierzchnia dalej mokra; stan „potwierdzono w grze” | | |
-| 2.5 | Wyłącz RainFX w CSP, powtórz 2.1 | Stan „niepewne – RainFX jest wyłączony”, nigdy „potwierdzono” | | |
+| 2.5 | Wyłącz RainFX w CSP, powtórz 2.1 | Stan „niepewne – CSP nie ma działającego RainFX”, nigdy „potwierdzono” | | |
 | 2.6 | Analiza tej próby | Ostrzeżenie o zmianach warunków podczas jazdy | | |
 
 ## 3. Dwa stanowiska, wspólny AssettoServer

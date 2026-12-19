@@ -2,6 +2,7 @@
 import { useState } from "react";
 import { Flag, Minus, Plus, Power, X } from "lucide-react";
 import type { Action } from "./runs";
+import { SetupForm, type SetupValues } from "./setupform";
 import type { AssistResult, CarLive, PitState, Station } from "./types";
 
 const assistNames = { abs: "ABS", tc: "Kontrola trakcji" } as const;
@@ -37,7 +38,11 @@ export function pitText(pit: PitState) {
   const what = r
     ? [
         r.tyres && `opony ${r.tyres}`,
-        r.refuel && "tankowanie",
+        r.refuel && "tankowanie do pełna",
+        r.fuel && `paliwo ${r.fuel} l`,
+        r.setup &&
+          Object.keys(r.setup).length > 0 &&
+          `ustawienia auta: ${Object.keys(r.setup).length}`,
         r.repair && "naprawa",
       ]
         .filter(Boolean)
@@ -89,6 +94,8 @@ export function CarLiveControls({
   const [form, setForm] = useState(false);
   const [tyres, setTyres] = useState("");
   const [refuel, setRefuel] = useState(false);
+  const [fuel, setFuel] = useState("");
+  const [setup, setSetup] = useState<SetupValues>({});
   const [repair, setRepair] = useState(false);
   const [note, setNote] = useState("");
   const attempt = station.attempt;
@@ -97,6 +104,7 @@ export function CarLiveControls({
   const base = `/attempts/${attempt.id}`;
   const busy = (a: Assist) => assists.busy === a || assists.queued.includes(a);
   const pit = live.pit;
+  const tank = live.setup?.find((i) => i.name === "FUEL");
   const active = ["called", "pitlane", "stopped"].includes(pit.status);
 
   function send(a: Assist, change: "off" | "down" | "up") {
@@ -115,9 +123,19 @@ export function CarLiveControls({
   function call() {
     void action(
       `${base}/pit`,
-      { tyres: tyres.trim(), refuel, repair, note: note.trim() },
+      {
+        tyres: tyres.trim(),
+        refuel,
+        repair,
+        note: note.trim(),
+        fuel: !refuel && Number(fuel) > 0 ? Math.round(Number(fuel)) : null,
+        setup,
+      },
       "Kursant wezwany do boksu.",
-    ).then(() => setForm(false));
+    ).then(() => {
+      setForm(false);
+      setSetup({});
+    });
   }
 
   return (
@@ -250,7 +268,7 @@ export function CarLiveControls({
               checked={refuel}
               onChange={(e) => setRefuel(e.target.checked)}
             />
-            Tankowanie
+            Tankowanie do pełna
           </label>
           <label className="check-row">
             <input
@@ -260,6 +278,21 @@ export function CarLiveControls({
             />
             Naprawa
           </label>
+          <label className="wide">
+            Paliwo po postoju (l)
+            <input
+              type="number"
+              min={1}
+              max={tank?.max ?? 500}
+              value={refuel ? "" : fuel}
+              disabled={refuel}
+              placeholder={refuel ? "do pełna" : "bez zmiany"}
+              onChange={(e) => setFuel(e.target.value)}
+            />
+          </label>
+          {live.setup && live.setup.length > 0 && (
+            <SetupForm items={live.setup} values={setup} onChange={setSetup} />
+          )}
           <label className="wide">
             Dla kursanta
             <input
@@ -277,7 +310,8 @@ export function CarLiveControls({
             Kursant dostaje komunikat w grze i głosem, zjeżdża i staje w boksie
             – nic nie wybiera. Agent przeładowuje grę z nową mieszanką (ok.
             30–60 s, auto zostaje w boksie; przy okazji nowy komplet opon i
-            naprawa), przywraca ABS/TC i sprawdza mieszankę.
+            naprawa), zachowuje pozostałe ustawienia auta, przywraca ABS/TC i
+            sprawdza w grze mieszankę oraz zmienione ustawienia.
             {!live.compounds?.length &&
               " Lista mieszanek pojawi się, gdy gra wczyta auto (aplikacja RaceCoach w CSP). Do tego czasu opony wybierze kursant w menu pit stopu."}
           </p>

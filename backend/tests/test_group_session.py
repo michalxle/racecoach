@@ -51,7 +51,8 @@ def config_of(folder):
     return cfg
 
 
-def test_kunos_race_has_open_warm_up_and_starts_on_signal(server, tmp_path):
+@pytest.mark.parametrize("event", [True, False])
+def test_race_has_open_warm_up_and_starts_on_signal(server, tmp_path, event):
     manager = sm.ServerManager(tmp_path / "data")
     manager.start("run", RACE, [object(), object()])
     try:
@@ -67,8 +68,12 @@ def test_kunos_race_has_open_warm_up_and_starts_on_signal(server, tmp_path):
             def reply():
                 data, address = fake.recvfrom(64)
                 assert data == bytes([207])
-                fake.sendto(bytes([58, 0]), address)
-                fake.sendto(bytes([50, 4, 1, 1, 2]), address)
+                if event:
+                    fake.sendto(bytes([50, 4, 1, 1, 2]), address)
+                    return
+                fake.sendto(bytes([60]) + "ERROR".encode("utf-32-le"), address)   # AssettoServer 0.0.54
+                assert fake.recvfrom(64)[0] == bytes([204, 255, 255])
+                fake.sendto(bytes([59, 4, 1, 1, 2]), address)
             thread = threading.Thread(target=reply)
             thread.start()
             manager.race_start("run")
@@ -86,6 +91,25 @@ def test_race_signal_without_confirmation_is_an_error(server, tmp_path):
             manager.plugin.next_session(timeout=.2)
     finally:
         manager.stop("run")
+
+
+def test_silent_assettoserver_reply_means_rain_was_set(tmp_path):
+    class Rcon:
+        def __init__(self, *replies):
+            self.replies, self.sent = list(replies), []
+
+        def command(self, text):
+            self.sent.append(text)
+            return self.replies.pop(0)
+    manager, rain = sm.ServerManager(tmp_path), {"rain": .3, "wetness": 1, "water": 0}
+    silent = Rcon("")
+    manager._send_rain(silent, rain)
+    assert silent.sent == ["setrain 0.300 1.000 0.000"]   # bez drugiej próby z przecinkami
+    comma = Rcon("Failed to parse 'intensity'", "")
+    manager._send_rain(comma, rain)
+    assert comma.sent[1] == "setrain 0,300 1,000 0,000"
+    with pytest.raises(sm.RconError, match="Unknown command"):
+        manager._send_rain(Rcon("Unknown command", "Unknown command"), rain)
 
 
 def test_busy_port_is_reported_before_config_changes(server, tmp_path, monkeypatch):

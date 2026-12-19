@@ -286,14 +286,18 @@ odszyfrowywany). Bez listy panel pozwala wpisać skrót, a opony wybiera kursant
 przyjmuje tylko mieszankę dozwoloną na serwerze (`LEGAL_TYRES`), a przeładowanie to ponowne dołączenie
 stanowiska do serwera. Wezwanie można odwołać (poza samym przeładowaniem).
 
-**Droga do boksu.** Po wezwaniu aplikacja Lua RaceCoach Ghost zamiast znacznika wzorca rysuje drogę do boksu
-z linii alei serwisowej toru (`ai/pit_lane.ai`; agent zapisuje ją w `apps/python/RaceCoach/pitlane.json`):
-na 700 m przed wjazdem duży pomarańczowy znacznik na początku alei ze strzałkami w nią i napisem
-„BOKS … m”, a w alei strzałki od bieżącej pozycji do przodu (pozycję stanowiska rysuje, jeśli CSP podaje
-`pitTransform`; zatrzymanie przy stanowisku robi gra). W nakładkach okienko „Instruktor” pokazuje
-„BOKS → 350 m”, potem etap („ALEJA…”, „ZMIANA W BOKSIE…”), a minimapa – aleję przerywaną linią.
-Odległość liczona jest po linii toru do najbliższego punktu `fast_lane.ai` przy wjeździe. Tor bez
-`pit_lane.ai` – zostaje komunikat bez strzałek (okno aplikacji w grze pokazuje „Aleja serwisowa: brak”).
+**Droga do boksu.** Linia alei serwisowej pochodzi z `ai/pit_lane.ai` toru. Plik zaczyna się jeszcze na torze
+(od kilkudziesięciu do ponad tysiąca metrów przed zjazdem), dlatego agent liczy prawdziwy zjazd: pierwszy punkt,
+w którym linia wychodzi poza krawędź jezdni zapisaną w `fast_lane.ai`. Od tego punktu jest liczona odległość
+„BOKS → 350 m”, a minimapa pokazuje tylko aleję z podpisami **WJAZD** i **BOKS** (własne stanowisko).
+W grze (CSP) aplikacja RaceCoach Ghost maluje na asfalcie pomarańczowe strzałki: dojazd z toru do alei i aleję
+do stanowiska, które ma obrys na ziemi. Tak samo działa w sesji indywidualnej i grupowej. Tor bez osobnej alei
+(np. tory do drag racingu) albo bez `pit_lane.ai` – zostaje komunikat bez strzałek.
+
+**Ustawienia auta w boksie.** Z CSP gra podaje ustawienia, które udostępnia dane auto (ciśnienia opon, paliwo,
+skrzydła, hamulce, zawieszenie…) razem z zakresami. Instruktor zmienia je w formularzu wezwania; agent zapisuje
+w setupie także pozostałe, niezmieniane wartości, a po wczytaniu gry sprawdza odczytem, czy zmiany weszły.
+Bez CSP zostają opony, tankowanie do pełna, litry paliwa i naprawa.
 
 **Odcinki jazdy i analiza.** Zmiana mieszanki, ABS albo TC (przez instruktora albo kursanta) i postój w
 boksie zaczynają nowy odcinek (`stint`); okrążenie, w którym coś się zmieniło, jest oznaczone jako
@@ -301,10 +305,19 @@ mieszane. W szczegółach próby lista okrążeń jest podzielona na odcinki z o
 dziennik zmian (`car_events`). Analiza ostrzega, gdy porównywane okrążenie jest mieszane albo gdy
 porównywane okrążenia jechano na innych ustawieniach.
 
-Do sprawdzenia na stanowisku z AC: czy gra przyjmuje klawisze F13–F16 i SendInput w pełnym ekranie,
-jakie wartości `physics.abs`/`physics.tc` odpowiadają poziomom ABS/TC, zachowanie flag
-`isInPit`/`isInPitLane` przy postoju w boksie, czy AC/CSP wczytuje częściowy setup z `[TYRES]`/`[FUEL]`
-przez `[CAR_0] SETUP` (także online) i czy serwer przyjmuje ponowne dołączenie kierowcy w trwającej sesji.
+## Duch i odtwarzanie przejazdu w grze (CSP)
+
+Duch najlepszego przejazdu to półprzezroczysty model tego samego auta, które jechało wzorzec. Znika w alei, po wezwaniu
+do boksu i tuż przy własnym aucie (nie zasłania widoku z kabiny).
+
+**Odtwórz w grze** (Analiza → „Przejazd w Assetto Corsie”, instruktor i kursant dla własnych przejazdów): wolne
+stanowisko z CSP uruchamia grę na tym samym torze i z tym samym autem, a auto samo przejeżdża zapisaną trasę – całą albo
+jedno okrążenie. Kamery zmieniają się jak w filmie (kamery toru, za autem, z powietrza, z maski). Klawisze na stanowisku:
+spacja – pauza, ←→ – 5 s, ↑↓ – tempo, C – kamera. Nagrania od tej wersji mają kierunek, pochylenie i przechył auta
+z gry; starsze układają auto wzdłuż trasy. Odtwarzanie nie tworzy próby ani wyników. Zamyka je przycisk w panelu
+albo zamknięcie gry.
+
+Po aktualizacji centrali i agenta uruchom je ponownie razem: nowe pola nagrania odrzuci starsza centrala.
 
 ## Pogoda i CSP
 

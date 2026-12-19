@@ -124,10 +124,28 @@ class AppFiles:
     def write_pitlane(self, guide):
         """Linia alei serwisowej toru bieżącej sesji (pitlane.py) dla aplikacji Lua w grze."""
         if guide:
-            data = {k: guide[k] for k in ("entry_progress", "length_m", "x", "y", "z")}
+            data = {k: guide[k] for k in ("entry_progress", "entry_index", "length_m", "x", "y", "z")}
         else:
             data = {"none": True}
         return self._write("pitlane.json", {"id": time.time(), **data})
+
+    def write_replay(self, data):
+        """Nagranie do odtworzenia w grze (None = koniec). Osobny mały plik mówi grze, że pojawiło się nowe."""
+        if data is None:
+            (self.folder / "replay.json").unlink(missing_ok=True)
+            return self._write("replay_id.json", {"none": True})
+        return self._write("replay.json", data) and self._write("replay_id.json", {"id": time.time()})
+
+    def read_setup(self, car):
+        """Ustawienia z menu setupu podane przez grę (aplikacja Lua) albo []."""
+        try:
+            data = json.loads((self.folder / "setup.json").read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            return []
+        return data["items"] if isinstance(data, dict) and data.get("car") == car and isinstance(data.get("items"), list) else []
+
+    def clear_setup(self):
+        (self.folder / "setup.json").unlink(missing_ok=True)
 
     def update(self, state, reference, desktop_overlay):
         live = state.get("live") or {}

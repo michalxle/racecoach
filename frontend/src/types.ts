@@ -128,13 +128,29 @@ export type PitState = {
     refuel: boolean;
     repair: boolean;
     note: string;
+    fuel?: number | null;
+    setup?: Record<string, number>;
     auto?: boolean;
     manual_reason?: string;
   };
   reminders: number;
   result: null | { tyres: string; compound: string; reason?: string };
 };
+/** Ustawienie z menu setupu auta podane przez grę (zakres i bieżąca wartość). */
+export type SetupItem = {
+  name: string;
+  label: string;
+  min: number;
+  max: number;
+  step: number;
+  value: number;
+  mult?: number;
+  units?: string;
+  items?: string[];
+  readonly?: boolean;
+};
 export type CarLive = {
+  setup?: SetupItem[];
   simulated?: boolean;
   compound: string;
   compounds?: { short: string; name: string }[];

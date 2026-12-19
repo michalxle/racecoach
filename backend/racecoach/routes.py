@@ -91,6 +91,8 @@ def register_routes(app, db):
     register_station_screen(app, db)
     from .live_car import register_live_car
     register_live_car(app, db)
+    from .replays import register_replays
+    register_replays(app, db)
     from .controls import register_controls
     register_controls(app, db)
 

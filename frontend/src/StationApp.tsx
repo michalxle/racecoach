@@ -208,6 +208,7 @@ export default function StationApp() {
         )}
         {tab === "analysis" && info && (
           <Report
+            onStation
             data={data}
             selectedId={selected}
             setSelectedId={setSelected}

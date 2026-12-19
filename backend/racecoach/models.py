@@ -231,6 +231,8 @@ class Heartbeat(Model):
     weather: dict | None = None
     # ABS/TC i wezwanie do boksu w trakcie jazdy (agent z funkcją car.live).
     car_live: dict | None = None
+    # Odtwarzany w grze przejazd (agent z CSP); poza odtwarzaniem pola nie ma.
+    replay: dict | None = None
     voice: dict | None = None
     error: str | None = Field(default=None, max_length=2000)
 
@@ -255,6 +257,10 @@ class Sample(Model):
     gear: int = Field(ge=-1, le=20)
     rpm: float = Field(ge=0, le=50000)
     valid: bool = True
+    # Kierunek, pochylenie i przechył auta (rad); starsze nagrania ich nie mają.
+    h: float | None = Field(default=None, ge=-100, le=100)
+    p: float | None = Field(default=None, ge=-100, le=100)
+    r: float | None = Field(default=None, ge=-100, le=100)
 
 
 class TelemetryBatch(Model):
@@ -321,6 +327,14 @@ class PitCallIn(Model):
     refuel: bool = False
     repair: bool = False
     note: str = Field(default="", max_length=120)
+    # Litry w zbiorniku po postoju (zamiast pełnego zbiornika) i ustawienia z menu setupu auta (nazwa sekcji → wartość).
+    fuel: int | None = Field(default=None, ge=1, le=500)
+    setup: dict[Annotated[str, Field(pattern=r"^[A-Z0-9_]{1,40}$")], int] = Field(default_factory=dict, max_length=80)
+
+
+class ReplayStart(Model):
+    station_id: str
+    lap: int | None = Field(default=None, ge=0)
 
 
 class CarEvent(Model):

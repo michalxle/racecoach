@@ -149,7 +149,20 @@ class Launcher:
             config["REMOTE"] = {"ACTIVE": "1", "SERVER_IP": connection["host"], "SERVER_PORT": str(connection["port"]),
                                 "SERVER_HTTP_PORT": str(connection["http_port"]), "PASSWORD": connection.get("password", ""),
                                 "REQUESTED_CAR": scenario["car"], "NAME": driver_name}
+            if connection.get("csp_weather"):
+                # Jak Content Manager: CSP zgłasza te funkcje serwerowi, a AssettoServer z pogodą WeatherFX
+                # odrzuca grę, która ich nie zgłosi. Na końcu listy jest numer wersji CSP.
+                config["REMOTE"]["__FEATURES"] = ",".join(filter(None, ("WEATHERFX_V1", self.csp_build())))
         return config
+
+    def csp_build(self):
+        """Numer wersji zainstalowanego CSP albo pusty tekst."""
+        manifest = configparser.ConfigParser(interpolation=None, strict=False)
+        try:
+            manifest.read(self.game_dir / "extension/config/data_manifest.ini", encoding="utf-8-sig")
+        except (configparser.Error, OSError, UnicodeDecodeError):
+            return ""
+        return manifest.get("VERSION", "SHADERS_PATCH_BUILD", fallback="").strip()
 
     def start(self, scenario, driver_name="Kursant RaceCoach"):
         self.prepare(scenario)
@@ -167,7 +180,7 @@ class Launcher:
                 self.weather.enable(scenario["conditions"])
                 self.weather_active = True
             # Asysty i tempo zużycia także w sesji grupowej: serwer tylko pozwala/zabrania, włącza je klient.
-            self.assists.apply(scenario.get("car_settings"))
+            self.assists.apply(scenario.get("car_settings"), {"IDEAL_LINE": "0"} if scenario.get("replay") else None)
             if self.controls_profile and self.controls_profile.get("sections"):
                 self.controls.write_profile(self.controls_profile)
             # Brak klawiszy ABS/TC nie blokuje jazdy – tylko sterowania asystami z panelu.

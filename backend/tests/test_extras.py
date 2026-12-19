@@ -173,14 +173,13 @@ def test_server_race_waits_in_warm_up_until_signal(tmp_path, monkeypatch):
     cfg.read(folder / "cfg/server_cfg.ini")
     assert cfg["PRACTICE"]["NAME"] == "Rozgrzewka" and cfg["RACE"]["LAPS"] == "5"
 
-    class Rcon:
-        commands = []
-        def command(self, text):
-            self.commands.append(text)
-            return "OK. Moving to next session"
-    manager.rcon = Rcon()
+    # AssettoServer nie ma w RCON zmiany sesji – sygnał idzie portem wtyczek zgodnym z acServer.
+    assert "EnableLegacyPluginInterface: true" in (folder / "cfg/extra_cfg.yml").read_text(encoding="utf-8")
+    assert cfg["SERVER"]["UDP_PLUGIN_ADDRESS"] == f"127.0.0.1:{manager.plugin.port}"
+    sent = []
+    monkeypatch.setattr(manager.plugin, "next_session", lambda: sent.append("next") or "OK")
     manager.race_start("run")
-    assert Rcon.commands == ["next_session"]
+    assert sent == ["next"]
     manager.stop("run")
 
 

@@ -127,3 +127,38 @@ def make_borderless(pid):
     user32.SetWindowPos(hwnd, None, r.left, r.top, r.right - r.left, r.bottom - r.top,
                         SWP_FRAMECHANGED | SWP_NOZORDER | SWP_NOOWNERZORDER)
     return True
+
+
+def bring_to_front(pid):
+    """Okno gry na wierzch. Gra uruchomiona przez agenta w tle zostaje czasem pod innymi oknami, a przy
+    odtwarzaniu przejazdu nikt nie musi siedzieć przy stanowisku, żeby ją kliknąć. True, gdy jest aktywna."""
+    if os.name != "nt" or not pid:
+        return False
+    import ctypes
+    from ctypes import wintypes
+
+    user32, found = ctypes.windll.user32, []
+    user32.GetForegroundWindow.restype = wintypes.HWND
+
+    @ctypes.WINFUNCTYPE(wintypes.BOOL, wintypes.HWND, wintypes.LPARAM)
+    def callback(hwnd, _):
+        owner = wintypes.DWORD()
+        user32.GetWindowThreadProcessId(hwnd, ctypes.byref(owner))
+        if owner.value == pid and user32.IsWindowVisible(hwnd) and not user32.GetWindow(hwnd, 4):
+            found.append(hwnd)
+        return True
+
+    user32.EnumWindows(callback, 0)
+    if not found:
+        return False
+    front = user32.GetForegroundWindow()
+    if front == found[0]:
+        return True
+    # Windows pozwala zmienić aktywne okno tylko wątkowi związanemu z obecnie aktywnym.
+    own, other = ctypes.windll.kernel32.GetCurrentThreadId(), user32.GetWindowThreadProcessId(front, None)
+    user32.AttachThreadInput(own, other, True)
+    try:
+        user32.BringWindowToTop(wintypes.HWND(found[0]))
+        return bool(user32.SetForegroundWindow(wintypes.HWND(found[0])))
+    finally:
+        user32.AttachThreadInput(own, other, False)

@@ -100,6 +100,21 @@ def lap_warnings(db, own_id, own_lap, other_id, other_lap):
     return warnings
 
 
+def check_setup(values, items):
+    """Tylko ustawienia, które to auto udostępnia w menu setupu, w zakresie podanym przez grę."""
+    if not values:
+        return
+    known = {i["name"]: i for i in items}
+    if not known:
+        raise HTTPException(409, "Gra nie podała listy ustawień auta (potrzebny Custom Shaders Patch na stanowisku)")
+    for name, value in values.items():
+        item = known.get(name)
+        if not item or item.get("readonly"):
+            raise HTTPException(422, f"To auto nie ma regulowanego ustawienia {name}")
+        if not item["min"] <= value <= item["max"]:
+            raise HTTPException(422, f"{item.get('label') or name}: dozwolone wartości od {item['min']} do {item['max']}")
+
+
 def register_live_car(app, db):
     from .training import enqueue, station_car_settings
 
@@ -154,6 +169,7 @@ def register_live_car(app, db):
         known = [c.get("short") for c in (state.get("car_live") or {}).get("compounds") or [] if c.get("short")]
         if body.tyres and known and body.tyres.lower() not in {k.lower() for k in known}:
             raise HTTPException(422, f"To auto nie ma mieszanki {body.tyres} (dostępne: {', '.join(known)})")
+        check_setup(body.setup, (state.get("car_live") or {}).get("setup") or [])
         request = {**body.model_dump(), "note": " ".join(body.note.split()), "id": uid()}
         with db.transaction() as c:
             command = enqueue(c, attempt["station_id"], "pit_call", {"run_id": run["id"], "attempt_id": attempt_id, **request},

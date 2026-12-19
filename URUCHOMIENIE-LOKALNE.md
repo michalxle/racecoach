@@ -80,6 +80,7 @@ Potem w panelu:
    W **Ostatnich sesjach** jest analiza każdego kursanta i **Powtórz** (ten sam skład jednym kliknięciem).
 5. **Analiza** — wybierz próbę i okrążenie: mapa z linią jazdy, sekcje, delta i wykresy, a niżej lista
    okrążeń zmierzonych przez grę ze wskazówkami trenera. Możesz ustawić okrążenie wzorcowe ćwiczenia.
+   **Odtwórz w grze** na dole analizy uruchamia przejazd w Assetto Corsie na wybranym stanowisku (wymaga CSP).
 6. **Rankingi** — najlepsze czasy na każdej kombinacji auta i toru, rekordy osobiste z wykresem postępu,
    wyścigi i osiągnięcia kursanta.
 
@@ -290,11 +291,13 @@ Parametry dopisuje się po nazwie pliku w PowerShell/cmd, np. `.\START-Admin.bat
 **Pogoda i deszcz** (wymaga Custom Shaders Patch z włączonym WeatherFX)
 - W scenariuszu wybierasz **niebo** (pakiet pogody z gry, np. `3_clear` = Bezchmurnie,
   `7_heavy_clouds` = Duże zachmurzenie) i **deszcz na starcie** w %. Przy deszczu tor jest od startu mokry.
+- **Deszcz i mokra nawierzchnia wymagają CSP z modułem RainFX** (plik `extension\config\rain_fx.ini` w grze). Publiczna
+  wersja 0.2.11 go nie ma; panel oznacza wtedy zmianę jako „niepewną”.
 - Podczas jazdy: **Stanowiska → Zmień warunki** — formularz zaczyna od bieżącego celu sesji (są też gotowe
   ustawienia: Sucho, Mżawka, Deszcz, Ulewa, Mokro bez opadów). Zmiana narasta płynnie przez czas przejścia
   (domyślnie 30 s). Przy sesji widać stan osobno dla każdego stanowiska: „w trakcie przejścia”, „potwierdzono
-  w grze” (gra pokazuje żądane wartości), „niepewne” (np. **RainFX wyłączony – deszcz tylko wizualny,
-  bez fizyki**) albo „nie udało się”. Analiza przejazdu ostrzega o każdej zmianie warunków.
+  w grze” (gra pokazuje żądane wartości), „niepewne” (np. **CSP bez RainFX – zmieniają się tylko
+  chmury i światło**) albo „nie udało się”. Analiza przejazdu ostrzega o każdej zmianie warunków.
 - Na czas sesji agent instaluje w grze kontroler pogody `extension\weather-controllers\racecoach` i ustawia go
   w `Dokumenty\Assetto Corsa\cfg\extension\weather_fx.ini`. Po zakończeniu przywraca Twój poprzedni kontroler
   (np. Sol). Bez CSP stanowisko odmówi deszczowego scenariusza zamiast jechać na sucho.

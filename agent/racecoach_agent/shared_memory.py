@@ -209,6 +209,8 @@ class ACReader:
                   "x": graphics.coordinates[0], "y": graphics.coordinates[1], "z": graphics.coordinates[2],
                   "speed": max(0, physics.speed), "throttle": min(1, max(0, physics.gas)), "brake": min(1, max(0, physics.brake)),
                   "steer": physics.steer, "gear": physics.gear - 1, "rpm": max(0, physics.rpm),
+                  # Ułożenie auta (rad) – do odtwarzania przejazdu w grze: poślizgi i przechyły.
+                  "h": round(physics.heading, 4), "p": round(physics.pitch, 4), "r": round(physics.roll, 4),
                   "valid": not (graphics.in_pitlane or graphics.in_pits or physics.tyres_out > 2)}
         self.seq += 1
         return sample, "live"

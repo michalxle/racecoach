@@ -60,7 +60,7 @@ def evaluate(state, target, request_id):
     if any(v < 0 for v in sim.values()):
         return "uncertain", "Gra nie udostępnia odczytu deszczu"
     if target["rain"] > 0 and state["rain_fx"] == 0:
-        return "uncertain", "RainFX jest wyłączony: deszcz jest tylko wizualny, bez wpływu na fizykę"
+        return "uncertain", "Custom Shaders Patch na stanowisku nie ma działającego RainFX: zmieniają się chmury i światło, ale nie deszcz i przyczepność"
     if state["settled_id"] != request_id:
         return "transitioning", ""
     if matches(sim, target):

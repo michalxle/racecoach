@@ -154,9 +154,18 @@ export default function App() {
   }, []);
   useEffect(() => {
     if (!session) return;
-    refresh();
-    const timer = setInterval(refresh, 1500);
-    return () => clearInterval(timer);
+    // Następne odświeżenie dopiero 1,5 s po zakończeniu poprzedniego: przy wolnej sieci zapytania się nie piętrzą.
+    let active = true;
+    let timer: ReturnType<typeof setTimeout>;
+    const loop = async () => {
+      await refresh();
+      if (active) timer = setTimeout(loop, 1500);
+    };
+    void loop();
+    return () => {
+      active = false;
+      clearTimeout(timer);
+    };
   }, [refresh, session]);
   useEffect(() => {
     if (!toast) return;

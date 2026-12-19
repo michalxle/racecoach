@@ -14,6 +14,7 @@ import {
 } from "lucide-react";
 import { api, date, lapTime } from "./api";
 import { AttemptCoach } from "./coaching";
+import { GameReplay } from "./gamereplay";
 import { incidentLabel, Replay } from "./replay";
 import type { ReviewState, ReviewSync } from "./review";
 import type { Analysis, Attempt, Data, Incident, Lap } from "./types";
@@ -200,6 +201,7 @@ export function Report({
   action,
   sync,
   toolbar,
+  onStation = false,
 }: {
   data: Data;
   selectedId: string;
@@ -213,6 +215,8 @@ export function Report({
   sync?: ReviewSync | null;
   /** Dodatkowy pasek nad wyborem przejazdu (np. wspólna analiza w panelu instruktora). */
   toolbar?: ReactNode;
+  /** Ekran stanowiska: bez zlecania odtwarzania w grze (robi to panel instruktora albo kursanta). */
+  onStation?: boolean;
 }) {
   const candidates = data.attempts.filter((a) => a.sample_count > 10),
     attempt = candidates.find((a) => a.id === selectedId) || candidates[0];
@@ -976,10 +980,23 @@ export function Report({
               {showReplay && (
                 <Replay
                   runId={attempt.run_id}
-                  track={analysis?.track ?? attempt.scenario.track}
+                  track={
+                    analysis?.track ??
+                    data.tracks.find(
+                      (t) => t.id === attempt.scenario.track_key,
+                    ) ??
+                    attempt.scenario.track
+                  }
                 />
               )}
             </section>
+          )}
+          {!onStation && attempt.trainee_id !== "reference" && (
+            <GameReplay
+              key={attempt.id}
+              attemptId={attempt.id}
+              lap={analysis ? analysis.lap : null}
+            />
           )}
           <AttemptCoach attemptId={attempt.id} />
           {analysis && (

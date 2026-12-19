@@ -85,7 +85,7 @@ potrzebny jest własny reverse proxy HTTPS i `RACECOACH_SECURE_COOKIES=1`.
 - Wyścig startujący na sygnał instruktora (odliczanie, a na serwerze AC start z pól) z pozycjami
   i stratami na żywo; incydenty (wyjazdy, kontakty) na mapie; powtórka sesji z suwakiem czasu;
   porównanie dwóch kursantów; raport PDF kursanta.
-- W grze: znacznik okrążenia wzorcowego na torze (aplikacja Lua CSP) i komunikaty głosowe
+- W grze: duch najlepszego przejazdu jako auto na torze, strzałki do boksu na asfalcie i odtwarzanie przejazdów (CSP) i komunikaty głosowe
   (naturalny głos neuronowy Zofia/Marek, bez internetu syntezator Windows).
 - **Ekran stanowiska** (`http://127.0.0.1:31399/stanowisko` na komputerze stanowiska): przejazdy osoby
   przy stanowisku, analiza, układ nakładek pod siebie oraz **wspólna analiza z instruktorem** – instruktor
