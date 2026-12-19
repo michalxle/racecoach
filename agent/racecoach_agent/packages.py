@@ -35,6 +35,7 @@ IMPORTS = {"overlay": "PySide6.QtWebEngineWidgets", "voice": "edge_tts", "duckin
 DISTRIBUTION = {"overlay": "PySide6", "voice": "edge-tts", "ducking": "pycaw", "base": "hidapi"}
 GROUPS = tuple(IMPORTS)
 CSP_REQUIRED = ("dwrite.dll", "extension/config/data_manifest.ini")
+RAIN_FILE = "extension/config/rain_fx.ini"        # moduł RainFX: tylko w wersjach z Patreona autora
 NO_WINDOW = 0x08000000 if os.name == "nt" else 0
 
 
@@ -172,11 +173,12 @@ class FileTransaction:
         self.journal = self.work / "journal.json"
         self.backup = self.work / "kopia"
 
-    def begin(self, names):
+    def begin(self, names, size=0):
+        """``names``: pliki do zapisania albo usunięcia, ``size``: ile zajmą nowe pliki."""
         shutil.rmtree(self.work, ignore_errors=True)
         self.backup.mkdir(parents=True)
         existing = [n for n in names if (self.target / n).exists()]
-        need = sum((self.target / n).stat().st_size for n in existing)
+        need = sum((self.target / n).stat().st_size for n in existing) + size
         if shutil.disk_usage(self.target).free < need + 600_000_000:
             raise InstallError("Za mało miejsca na dysku z grą – zwolnij co najmniej 1 GB")
         for name in existing:
@@ -217,7 +219,7 @@ def csp_info(game_dir):
     game = Path(game_dir)
     present = [(game / name).is_file() for name in CSP_REQUIRED]
     info = {"present": any(present), "complete": all(present), "version": "", "build": "",
-            "weather": (game / "extension/config/weather_fx.ini").is_file(), "rain": (game / "extension/config/rain_fx.ini").is_file()}
+            "weather": (game / "extension/config/weather_fx.ini").is_file(), "rain": (game / RAIN_FILE).is_file()}
     if present[0]:
         try:
             with (game / "dwrite.dll").open("rb") as f:
@@ -248,7 +250,11 @@ def install_csp(archive_path, game_dir, game_running=lambda: False, progress=lam
             names = {name for _, name in members}
             if not all(name in names for name in CSP_REQUIRED):
                 raise InstallError("Ten plik nie jest pełną paczką Custom Shaders Patch (brakuje dwrite.dll albo extension/config/data_manifest.ini)")
-            transaction.begin(sorted(names))
+            # Plik ustawień deszczu po poprzedniej wersji udawałby, że nowa też ma ten moduł.
+            stale = [n for n in (RAIN_FILE,) if n not in names and (game / n).is_file()]
+            transaction.begin([*sorted(names), *stale])
+            for name in stale:
+                (game / name).unlink()
             for index, (item, name) in enumerate(members):
                 path = game / name
                 path.parent.mkdir(parents=True, exist_ok=True)
@@ -273,11 +279,76 @@ def install_csp(archive_path, game_dir, game_running=lambda: False, progress=lam
     return info
 
 
+# ------------------------------------------------------------------ tory i auta z centrali
+MOD_FOLDERS = ("content/cars/", "content/tracks/", "content/driver/", "content/fonts/", "content/texture/", "content/objects3D/",
+               "extension/config/cars/", "extension/config/tracks/")
+
+
+def mods_state(data_dir):
+    """{"car:id" albo "track:id": suma paczki} – co zainstalował RaceCoach."""
+    try:
+        return json.loads((Path(data_dir) / "mods.json").read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return {}
+
+
+def install_mod(archive_path, game_dir, data_dir, items, digest, game_running=lambda: False, progress=lambda percent: None):
+    """Dokłada tor albo auto. Tego, czego nie zainstalował RaceCoach, nie rusza: pomija foldery i wspólne pliki, które już są w grze."""
+    game, owned = Path(game_dir), mods_state(data_dir)
+    if game_running():
+        raise InstallError("Zamknij Assetto Corsę przed instalacją")
+    if not (game / "acs.exe").is_file():
+        raise InstallError("Nie znaleziono Assetto Corsy na tym stanowisku")
+    folders = {f"content/{i['kind']}s/{i['id']}/": f"{i['kind']}:{i['id']}" for i in items}
+    wanted = {folder: key for folder, key in folders.items() if key in owned or not (game / folder).exists()}
+    if not wanted:
+        raise InstallError("Ten tor albo auto jest już w grze i nie pochodzi z RaceCoach, więc zostaje bez zmian")
+    transaction = FileTransaction(game, game / "racecoach-instalacja")
+    try:
+        with zipfile.ZipFile(archive_path) as archive:
+            members = []
+            for item, name in safe_members(archive, ("content", "extension")):
+                if not name.startswith(MOD_FOLDERS):
+                    raise InstallError("Paczka zawiera niedozwolony plik: " + name[:80])
+                folder = "/".join(name.split("/")[:3]) + "/"
+                if folder in wanted or (not name.startswith(("content/cars/", "content/tracks/")) and not (game / name).exists()):
+                    members.append((item, name))
+            names = {name for _, name in members}
+            # Nowa wersja tego samego toru: pliki, których już nie ma, też znikają.
+            stale = [p.relative_to(game).as_posix() for folder in wanted for p in (game / folder).rglob("*") if p.is_file()]
+            stale = [n for n in stale if n not in names]
+            transaction.begin([*sorted(names), *stale], sum(item.file_size for item, _ in members))
+            for name in stale:
+                (game / name).unlink()
+            for index, (item, name) in enumerate(members):
+                path = game / name
+                path.parent.mkdir(parents=True, exist_ok=True)
+                with archive.open(item) as source, path.open("wb") as target:
+                    shutil.copyfileobj(source, target, 1 << 20)
+                if index % 20 == 0:
+                    progress(round(index * 100 / len(members)))
+        owned.update({key: digest for key in wanted.values()})
+        temporary = Path(data_dir) / "mods.tmp"
+        temporary.write_text(json.dumps(owned), encoding="utf-8")
+        temporary.replace(Path(data_dir) / "mods.json")
+    except PermissionError as exc:
+        transaction.rollback()
+        raise InstallError("Windows nie pozwala zapisywać w folderze gry – sprawdź uprawnienia do folderu Assetto Corsy") from exc
+    except (OSError, zipfile.BadZipFile) as exc:
+        transaction.rollback()
+        raise InstallError(f"Nie udało się zainstalować: {exc}") from exc
+    except InstallError:
+        transaction.rollback()
+        raise
+    transaction.commit()
+    return sorted(wanted.values())
+
+
 def recover_game(game_dir):
     """Przy starcie agenta: instalacja przerwana awarią wraca do stanu sprzed niej."""
     transaction = FileTransaction(game_dir, Path(game_dir) / "racecoach-instalacja")
     if transaction.rollback():
-        log.warning("Cofnięto przerwaną instalację Custom Shaders Patch")
+        log.warning("Cofnięto przerwaną instalację w folderze gry")
         return True
     shutil.rmtree(transaction.work, ignore_errors=True)
     return False
@@ -396,7 +467,8 @@ def csp_report(game_dir, seen=None):
         report["loaded"] = seen.get("loaded")
         if seen.get("loaded") is False:
             return {**report, "state": "error", "reason": "Custom Shaders Patch jest w folderze gry, ale gra go nie wczytała"}
-    if number(info["version"]) < number(wanted):
+    # Wersja z deszczem jest cenniejsza niż nowsza publiczna, która go nie ma.
+    if number(info["version"]) < number(wanted) and not info["rain"]:
         return {**report, "state": "outdated"}
     return {**report, "state": "ok"}
 

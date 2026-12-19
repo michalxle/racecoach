@@ -194,7 +194,14 @@ export type Verdict = {
   state: "ready" | "limited" | "not_ready" | "unknown";
   text: string;
 };
+export type StationMod = {
+  sha256: string;
+  name: string;
+  state: "ok" | "missing" | "outdated" | "unknown";
+};
 export type Station = {
+  /** Tory i auta z magazynu centrali na tym stanowisku. */
+  mods?: StationMod[];
   readiness?: {
     individual: Verdict;
     group: Verdict;

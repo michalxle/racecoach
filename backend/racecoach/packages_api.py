@@ -15,7 +15,7 @@ from .app import instructor, require_row, station
 from .controls import station_profile
 from .group_server import GroupServer, ReachTest
 from .models import GroupServerUpdate, PackagesInstall
-from .packages import CATALOG, CSP_LIMIT, PackageError, PackageStore, python_libraries
+from .packages import CATALOG, CSP_LIMIT, MOD_LIMIT, PackageError, PackageStore, python_libraries
 from .readiness import ONLINE_S, readiness
 
 log = logging.getLogger(__name__)
@@ -33,6 +33,22 @@ def installing(db, station_id):
                   "AND expires>? ORDER BY created LIMIT 1", (station_id, *INSTALLING, time.time()))
 
 
+def mod_state(state, mod):
+    """Czy tor albo auto z centrali jest w grze na stanowisku: "missing", "outdated" (inna wersja z RaceCoach), "ok" albo "unknown"."""
+    catalog = state.get("catalog")
+    if not catalog:
+        return "unknown"
+    present = {":".join(c.lower().split(":")[:2]) for c in catalog}
+    ours, worst = (state.get("packages") or {}).get("mods") or {}, "ok"
+    for i in mod["items"]:
+        key = f"{i['kind']}:{i['id']}"
+        if key.lower() not in present:
+            return "missing"
+        if ours.get(key) not in (None, mod["sha256"]):
+            worst = "outdated"
+    return worst
+
+
 class Installer:
     """Przygotowanie plików na centrali w tle; samą instalację robi stanowisko (polecenie install_packages)."""
 
@@ -41,7 +57,7 @@ class Installer:
         self.jobs = {}          # stanowisko → {"state": "preparing"|"failed", "text", "percent", "error", "at"}
         self.lock = threading.Lock()
 
-    def start(self, stations, wanted, csp, ddcontrol, actor_id):
+    def start(self, stations, wanted, csp, ddcontrol, actor_id, mods=None):
         ids = [s["id"] for s in stations]
         with self.lock:
             for s in stations:
@@ -49,14 +65,14 @@ class Installer:
                     raise HTTPException(409, f"{s['name']}: instalacja już trwa")
             for station_id in ids:
                 self.jobs[station_id] = {"state": "preparing", "text": "Centrala przygotowuje pliki", "percent": None, "error": "", "at": time.time()}
-        threading.Thread(target=self.work, args=(stations, wanted, csp, ddcontrol, actor_id), daemon=True, name="packages").start()
+        threading.Thread(target=self.work, args=(stations, wanted, csp, ddcontrol, actor_id, mods or {}), daemon=True, name="packages").start()
 
     def set(self, ids, **values):
         with self.lock:
             for station_id in ids:
                 self.jobs[station_id] = {"error": "", "percent": None, "at": time.time(), **values}
 
-    def work(self, stations, wanted, csp, ddcontrol, actor_id):
+    def work(self, stations, wanted, csp, ddcontrol, actor_id, mods):
         from .training import enqueue
         prepared, errors, recordings = {}, {}, {}
 
@@ -108,6 +124,7 @@ class Installer:
                     items.append({"id": name, "name": NAMES[name], "files": [entry(row)], **extra})
                 except PackageError as exc:
                     failed.append(f"{NAMES[name]}: {exc}")
+            items += [{"id": "mod", "name": m["name"], "files": [entry(m)], "items": m["items"]} for m in mods.get(s["id"], [])]
             with self.db.transaction() as c:
                 if "agent" in needs:
                     enqueue(c, s["id"], "update_agent", self.app.state.agent_order, ttl=600)
@@ -183,7 +200,8 @@ def register_packages(app, db):
         pack = store.voice_pack()
         row["readiness"] = readiness(row["state"], row["online"], row["version"], group.status(),
                                      check if check and check.get("host") == group.host() else None, pack["sha256"] if pack else None,
-                                     station_profile(db, row["id"]))
+                                     station_profile(db, row["id"]), store.csp_default())
+        row["mods"] = [] if row["simulated"] else [{"sha256": m["sha256"], "name": m["name"], "state": mod_state(row["state"], m)} for m in store.mods()]
         row["install"] = installer.status(row)
     app.state.describe_station = describe
 
@@ -202,7 +220,7 @@ def register_packages(app, db):
     def overview(actor=Depends(instructor)):
         pack = store.voice_pack()
         return {"csp": store.csp_list(), "csp_page": CATALOG["csp"]["page"], "voice_pack": {"ready": bool(pack), "count": pack["count"] if pack else 0},
-                "server": group.status()}
+                "mods": store.mods(), "server": group.status()}
 
     @app.get("/api/packages/ddcontrol")
     def ddcontrol(actor=Depends(instructor)):
@@ -212,7 +230,11 @@ def register_packages(app, db):
     @app.post("/api/packages/install", status_code=202)
     def install(body: PackagesInstall, actor=Depends(instructor)):
         """Bez listy pakietów instaluje wszystko, czego stanowisku brakuje („Przygotuj stanowisko”)."""
-        stations, wanted, skipped = [], {}, []
+        stations, wanted, skipped, mods = [], {}, [], {}
+        default = store.csp_default()
+        picked = [m for m in store.mods() if m["sha256"] in (body.mods or [])]
+        if body.mods and not picked:
+            raise HTTPException(409, "Tego pliku nie ma już w centrali – dodaj go ponownie")
         for station_id in dict.fromkeys(body.station_ids):
             source = require_row(db, "stations", station_id)
             try:
@@ -229,23 +251,29 @@ def register_packages(app, db):
                 continue
             version = version_state(state, app.state.agent_build)
             pack = store.voice_pack()
-            missing = set(readiness(state, True, version, group.status(), voice_pack=pack["sha256"] if pack else None)["missing"])
-            chosen = set(body.items) if body.items is not None else missing
+            missing = set(readiness(state, True, version, group.status(), voice_pack=pack["sha256"] if pack else None, csp=default)["missing"])
+            chosen = set(body.items) if body.items is not None else set() if body.mods else missing
+            if "rain" in chosen:        # deszcz jest częścią Custom Shaders Patch w wersji dodanej przez instruktora
+                chosen = chosen - {"rain"} | {"csp"}
+            wants = [m for m in picked if mod_state(state, m) in ("missing", "outdated")]
+            if wants and "packages.mods" not in state.get("capabilities", []):
+                skipped.append(f"{source['name']}: najpierw zaktualizuj program stanowiska, bo ta wersja nie przyjmuje torów i aut")
+                continue
             if "packages" not in state.get("capabilities", []):
                 # Starszy program: najpierw aktualizacja, po niej stanowisko zgłosi, czego mu brakuje.
                 chosen &= {"agent"}
                 chosen |= {"agent"}
             if "agent" in chosen and version != "different":
                 chosen.discard("agent")
-            if not chosen:
+            if not chosen and not wants:
                 skipped.append(f"{source['name']}: niczego nie brakuje")
                 continue
             stations.append(source)
-            wanted[source["id"]] = chosen
+            wanted[source["id"]], mods[source["id"]] = chosen, wants
         if not stations:
             raise HTTPException(409, "; ".join(skipped) or "Nie ma czego instalować")
-        installer.start(stations, wanted, body.csp, body.ddcontrol, actor["id"])
-        return {"stations": len(stations), "skipped": skipped, "items": {k: [NAMES[n] for n in ORDER if n in v] for k, v in wanted.items()}}
+        installer.start(stations, wanted, body.csp, body.ddcontrol, actor["id"], mods)
+        return {"stations": len(stations), "skipped": skipped, "items": {k: [NAMES[n] for n in ORDER if n in v] + [m["name"] for m in mods[k]] for k, v in wanted.items()}}
 
     @app.post("/api/stations/{station_id}/restart", status_code=202)
     def restart(station_id: str, actor=Depends(instructor)):
@@ -271,28 +299,49 @@ def register_packages(app, db):
         checks.pop(station_id, None)
         return {"ok": True}
 
-    # ------------------------------------------------------------------ własny plik CSP
-    @app.post("/api/packages/csp", status_code=201)
-    async def upload_csp(request: Request, name: str = "", actor=Depends(instructor)):
-        if int(request.headers.get("content-length") or 0) > CSP_LIMIT:
-            raise HTTPException(413, "Plik jest za duży jak na Custom Shaders Patch")
+    # ------------------------------------------------------------------ własne pliki: CSP z deszczem, tory i auta
+    async def receive(request, limit, add, too_big):
+        """Plik z przeglądarki na dysk (bywa większy niż pamięć), potem sprawdzenie i dodanie do magazynu."""
+        if int(request.headers.get("content-length") or 0) > limit:
+            raise HTTPException(413, too_big)
         store.folder.mkdir(parents=True, exist_ok=True)
         temporary, size = store.folder / f"upload-{uuid.uuid4().hex}.part", 0
         try:
             with temporary.open("wb") as f:
                 async for block in request.stream():
                     size += len(block)
-                    if size > CSP_LIMIT:
-                        raise HTTPException(413, "Plik jest za duży jak na Custom Shaders Patch")
+                    if size > limit:
+                        raise HTTPException(413, too_big)
                     f.write(block)
             from starlette.concurrency import run_in_threadpool
-            added = await run_in_threadpool(store.add_csp, temporary, name or "własny plik")
+            return await run_in_threadpool(add, temporary)
         except PackageError as exc:
             raise HTTPException(422, str(exc))
+        except OSError as exc:
+            raise HTTPException(507, f"Centrala nie zapisała pliku: {exc.strerror or exc}")
         finally:
             temporary.unlink(missing_ok=True)
+
+    @app.post("/api/packages/csp", status_code=201)
+    async def upload_csp(request: Request, name: str = "", actor=Depends(instructor)):
+        added = await receive(request, CSP_LIMIT, lambda path: store.add_csp(path, name or "własny plik"), "Plik jest za duży jak na Custom Shaders Patch")
         db.audit(actor["id"], "packages.csp_added", added["sha256"], {"name": name[:120], "version": added["version"], "rain": added["rain"]})
         return added
+
+    @app.post("/api/packages/mods", status_code=201)
+    async def upload_mod(request: Request, name: str = "", actor=Depends(instructor)):
+        added = await receive(request, MOD_LIMIT, lambda path: store.add_mod(path, name), "Plik jest za duży (ponad 3 GB)")
+        db.audit(actor["id"], "packages.mod_added", added["sha256"], {"name": added["name"], "items": added["items"]})
+        return added
+
+    @app.delete("/api/packages/mods/{sha}")
+    def delete_mod(sha: str, actor=Depends(instructor)):
+        try:
+            store.remove_mod(sha)
+        except PackageError as exc:
+            raise HTTPException(409, str(exc))
+        db.audit(actor["id"], "packages.mod_removed", sha)
+        return {"ok": True}
 
     @app.delete("/api/packages/csp/{sha}")
     def delete_csp(sha: str, actor=Depends(instructor)):

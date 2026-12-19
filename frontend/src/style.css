@@ -4612,3 +4612,19 @@ label.toggle-archived input {
   gap: 10px;
   margin-left: auto;
 }
+
+.package-mod {
+  gap: 12px;
+  align-items: flex-start;
+}
+.mod-where {
+  display: block;
+  margin-top: 2px;
+  color: var(--muted);
+}
+.mod-actions {
+  display: flex;
+  flex-shrink: 0;
+  align-items: center;
+  gap: 6px;
+}

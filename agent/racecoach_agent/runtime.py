@@ -119,6 +119,7 @@ class Agent:
         self.track_map = None
         self.backdrop = None     # zdjęcie toru z gry – tło zasłony przy przeładowaniu
         self.content = None
+        self.catalog = []
         self.overlay_port, self.overlay_window, self.kiosk = overlay_port, overlay_window, kiosk
         self.overlay_safe = False   # okno nakładek bez GPU (--overlay-safe)
         self.overlay_proc = None
@@ -524,6 +525,7 @@ class Agent:
         report["base"].update(driver=version, local=bool(getattr(self.hardware, "link", None)) and not version,
                               problem=getattr(self.hardware, "error", None) or "")
         report["apps"] = {"state": overlay_files.apps_state(game_dir)}
+        report["mods"] = packages.mods_state(self.data_dir) if self.data_dir else {}
         report["checked"] = time.time()
         self.packages = report
         return report
@@ -576,7 +578,7 @@ class Agent:
         self.require_idle("Pakiety można instalować tylko bez jazdy i włączonej gry")
         if not self.data_dir:
             raise RuntimeError("Stanowisko nie ma folderu danych")
-        results, restart = [], False
+        results, restart, content_changed = [], False, False
         folder = Path(self.data_dir) / "pobrane"
         try:
             for item in payload["items"]:
@@ -594,6 +596,10 @@ class Agent:
                         packages.install_csp(files[0], self.launcher.game_dir, game_running,
                                              lambda p: setattr(self, "install", {"name": name, "step": "Instalacja", "percent": p}))
                         self.store.set("csp_seen", None)
+                    elif item["id"] == "mod":
+                        packages.install_mod(files[0], self.launcher.game_dir, self.data_dir, item["items"], item["files"][0]["sha256"], game_running,
+                                             lambda p: setattr(self, "install", {"name": name, "step": "Instalacja", "percent": p}))
+                        content_changed = True
                     elif item["id"] == "ddcontrol":
                         packages.install_ddcontrol(files[0], item["commit"], item["version"])
                         restart = True
@@ -612,6 +618,10 @@ class Agent:
         finally:
             shutil.rmtree(folder, ignore_errors=True)
             self.install = None
+        if content_changed:
+            # Nowy tor albo auto od razu w panelu, bez restartu programu.
+            self.catalog = self.launcher.catalog()
+            self.content = game_content.scan(self.launcher.game_dir)
         self.check_packages()
         self.restart = restart
         failed = [r for r in results if not r["ok"]]
@@ -1194,7 +1204,7 @@ class Agent:
         if previous:
             self.store.queue(f"/api/agent/attempts/{previous['attempt_id']}/finish", {"status": "interrupted", "config": previous["config"], "note": "Agent uruchomiony ponownie; wymagane sprawdzenie gry i konfiguracji"})
             self.store.set("active", None)
-        catalog = self.launcher.catalog()
+        self.catalog = self.launcher.catalog()
         def scan_content():
             try:
                 self.content = game_content.scan(self.launcher.game_dir)
@@ -1249,7 +1259,7 @@ class Agent:
                 if self.data_dir and updater.can_update():
                     capabilities.append("agent.update")
                 if self.data_dir and hasattr(self.launcher, "game_dir"):
-                    capabilities.append("packages")
+                    capabilities += ["packages", "packages.mods"]
                 capabilities.append("car.live")   # ABS/TC i wezwanie do boksu w trakcie jazdy
                 coach = self.overlay_state() if self.coach else None
                 if coach:
@@ -1258,7 +1268,7 @@ class Agent:
                     coach.pop("rivals", None)
                     coach.pop("pit", None)
                 beat = {"version": AGENT_VERSION, "build": self.build, "game": self.game,
-                    "hardware": hardware, "capabilities": capabilities, "catalog": catalog,
+                    "hardware": hardware, "capabilities": capabilities, "catalog": self.catalog,
                     "active_attempt": self.active["attempt_id"] if self.active else None,
                     "telemetry": self.latest, "coach": coach, "error": self.error, "weather": self.weather_report(),
                     "voice": self.speaker.status(), "packages": self.packages, "install": self.install}

@@ -40,8 +40,9 @@ def controls_item(state, profile):
                 note="" if saved else "Sterowanie nie jest zapisane w panelu, więc gra użyje własnych ustawień")
 
 
-def station_items(state, version="", voice_pack=None, controls=None):
-    """Lista funkcji stanowiska. ``version``: "", "current" albo "different" (agent_update.version_state)."""
+def station_items(state, version="", voice_pack=None, controls=None, patch=None):
+    """Lista funkcji stanowiska. ``version``: "", "current" albo "different" (agent_update.version_state); ``patch``: wersja
+    Custom Shaders Patch, którą centrala wgrywa na stanowiska (PackageStore.csp_default)."""
     report = state.get("packages") or {}
     rows = [item("program", "Program stanowiska", {"current": "ok", "different": "outdated"}.get(version, "unknown"),
                  reason="Inna wersja niż w centrali" if version == "different" else "", affects="Nowe funkcje panelu mogą nie działać",
@@ -61,20 +62,25 @@ def station_items(state, version="", voice_pack=None, controls=None):
     csp = report.get("csp") or {}
     state_ = csp.get("state", "unknown")
     version_text = csp.get("version", "")
-    newer = state_ == "ok" and version_text and version_text != csp.get("wanted")
+    chosen = (patch or {}).get("version") or csp.get("wanted")
+    if state_ == "outdated" and version_text == chosen:
+        state_ = "ok"
+    newer = state_ == "ok" and version_text and version_text != chosen
     rows.append(item("csp", "Custom Shaders Patch", state_, version=version_text,
-                     reason={"missing": "Nie jest zainstalowany", "outdated": f"Wersja {version_text} jest starsza niż {csp.get('wanted')}"}.get(state_, csp.get("reason", "")),
+                     reason={"missing": "Nie jest zainstalowany", "outdated": f"Wersja {version_text} jest starsza niż {chosen}"}.get(state_, csp.get("reason", "")),
                      affects="Nie działają: zmiana ustawień auta w boksie, duch, strzałki do boksu, odtwarzanie w grze, pogoda i jazda bez kolizji",
                      trainee="Nie będzie ducha, strzałek do boksu ani odtwarzania przejazdu w grze.", install="csp",
-                     note=f"Inna wersja niż ustalona {csp.get('wanted')}. Działa, więc zostaje; możesz ją zamienić w ustawieniach pakietów" if newer else
+                     note=f"Inna wersja niż ustalona {chosen}. Działa, więc zostaje; możesz ją zamienić w ustawieniach pakietów" if newer else
                      "Sprawdzi się przy pierwszej jeździe" if state_ == "ok" and csp.get("loaded") is None else ""))
     weather = state_ in ("ok", "outdated") and csp.get("weather")
     rows.append(item("weather", "Zmiana pogody", "ok" if weather else "missing", reason="Wymaga Custom Shaders Patch", affects="Nie zmienisz chmur ani pory dnia w trakcie jazdy",
                      trainee="Pogoda nie zmieni się w trakcie jazdy.", install="csp"))
-    rows.append(item("rain", "Deszcz", "ok" if weather and csp.get("rain") else "missing", optional=True,
-                     reason="Publiczny Custom Shaders Patch nie ma modułu deszczu (RainFX)" if weather else "Wymaga Custom Shaders Patch z modułem RainFX",
+    ready = bool((patch or {}).get("rain"))     # instruktor dodał do centrali wersję z deszczem
+    rows.append(item("rain", "Deszcz", "ok" if weather and csp.get("rain") else "missing", optional=True, install="rain" if ready else "",
+                     reason="Zainstalowany Custom Shaders Patch nie ma modułu deszczu (RainFX)" if weather else "Wymaga Custom Shaders Patch z modułem RainFX",
                      affects="Sesji z deszczem nie da się uruchomić", trainee="Nie będzie deszczu.",
-                     note="" if csp.get("rain") else "Jeżeli masz wersję Custom Shaders Patch z deszczem, dodaj jej plik w ustawieniach pakietów"))
+                     note="" if csp.get("rain") else f"W centrali czeka wersja {patch['version']} z deszczem" if ready else
+                     "Publiczne wersje nie mają deszczu. Dodaj plik .zip wersji z Patreona autora, a centrala wgra ją na stanowiska"))
     apps = (report.get("apps") or {}).get("state", "unknown")
     rows.append(item("apps", "Aplikacje RaceCoach w grze", apps, reason={"missing": "Nie ma ich w folderze gry", "outdated": "W folderze gry jest starsza wersja"}.get(apps, ""),
                      affects="Nie działają: duch, strzałki do boksu i odtwarzanie w grze", trainee="Nie będzie ducha ani strzałek do boksu.", install="apps"))
@@ -143,8 +149,8 @@ def verdict(rows, online):
     return {"state": "ready", "text": "Gotowe" + (f" (bez: {', '.join(missing)})" if missing else "")}
 
 
-def readiness(state, online, version, server, check=None, voice_pack=None, controls=None):
-    own = station_items(state, version, voice_pack, controls)
+def readiness(state, online, version, server, check=None, voice_pack=None, controls=None, csp=None):
+    own = station_items(state, version, voice_pack, controls, csp)
     shared = group_items(server, check)
     return {"individual": verdict(own, online), "group": verdict(own + shared, online), "items": own + shared,
             "missing": sorted({r["install"] for r in own if r["install"] and r["state"] != "ok"} | follow_ups(state, voice_pack)),

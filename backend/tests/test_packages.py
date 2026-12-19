@@ -494,3 +494,129 @@ def test_connection_to_the_group_server_is_checked_before_a_session(logged, monk
     row = next(s for s in logged.get("/api/stations").json() if s["id"] == source["id"])["readiness"]
     assert row["group"]["state"] == "not_ready" and "UDP 1" in next(i for i in row["items"] if i["id"] == "connection")["reason"]
     assert json.dumps(row)       # całość trafia do panelu
+
+
+# ---------------------------------------------------------------- deszcz, tory i auta
+def test_rain_version_is_never_replaced_by_the_public_one(tmp_path, game):
+    archive = tmp_path / "csp.zip"
+    archive.write_bytes(csp_zip("0.2.4-preview1", "3100", rain=True))
+    agent_packages.install_csp(archive, game)
+    assert agent_packages.csp_report(game)["state"] == "ok"               # starszy numer, ale ma deszcz: START-Stanowisko.bat go nie rusza
+    archive.write_bytes(csp_zip())                                        # instruktor sam wybiera wersję publiczną
+    before = snapshot(game)
+    agent_packages.install_csp(archive, game)
+    assert not agent_packages.csp_report(game)["rain"]                    # bez śladu modułu, którego już nie ma
+    archive.write_bytes(csp_zip("0.2.4-preview1", "3100", rain=True))
+    agent_packages.install_csp(archive, game)
+    assert snapshot(game) == before
+
+
+def test_rain_is_installed_on_every_station_from_one_file(logged):
+    dry = {**GOOD, "csp": {**GOOD["csp"], "rain": False}}
+    places = stations(logged, 2)
+    for _, auth in places:
+        beat(logged, auth, packages=dry)
+    rain = lambda: [next(i for i in s["readiness"]["items"] if i["id"] == "rain") for s in logged.get("/api/stations").json() if not s["simulated"]]
+    assert all(i["state"] == "missing" and not i["install"] and "Patreona" in i["note"] for i in rain())
+    ids = [s["id"] for s, _ in places]
+    assert all("rain" not in s["readiness"]["missing"] for s in logged.get("/api/stations").json() if not s["simulated"])
+    added = logged.post("/api/packages/csp", params={"name": "p.zip"}, content=csp_zip("0.2.4-preview1", "3100", rain=True)).json()
+    assert all(i["install"] == "rain" for i in rain())
+    sent = logged.post("/api/packages/install", json={"station_ids": ids})
+    assert sent.status_code == 202, sent.text
+    for source, auth in places:
+        settle(logged, source["id"])
+        (order,) = [c for c in commands(logged, auth) if c["kind"] == "install_packages"]
+        assert [(i["id"], i["files"][0]["sha256"]) for i in order["payload"]["items"]] == [("csp", added["sha256"])]
+    logged.delete("/api/packages/csp/" + added["sha256"])
+    assert logged.app.state.package_store.csp_default()["rain"] is False
+
+
+TRACK = {"content/tracks/moj_tor/moj_tor.kn5": "m", "content/tracks/moj_tor/data/surfaces.ini": "d",
+         "content/tracks/moj_tor/ui/ui_track.json": '{"name": "Mój Tor",\n "zly": \x01}', "content/fonts/moja.txt": "f", "README.txt": "czytaj"}
+CAR = {"moje_auto/moje_auto.kn5": "m", "moje_auto/data.acd": "d", "moje_auto/ui/ui_car.json": '{"name": "Moje Auto"}'}
+
+
+def mod_zip(files):
+    buffer = io.BytesIO()
+    with zipfile.ZipFile(buffer, "w") as z:
+        for name, data in files.items():
+            z.writestr(name, data)
+    return buffer.getvalue()
+
+
+def test_tracks_and_cars_are_recognised_in_usual_archives(tmp_path):
+    store = central.PackageStore(tmp_path)
+    store.folder.mkdir()
+
+    def add(files):
+        path = store.folder / "upload.part"
+        path.write_bytes(files if isinstance(files, bytes) else mod_zip(files))
+        return store.add_mod(path, "x.zip")
+    track = add({"Paczka v2/" + k: v for k, v in TRACK.items()})
+    assert track["items"] == [{"kind": "track", "id": "moj_tor", "name": "Mój Tor"}]
+    with zipfile.ZipFile(store.path(track["sha256"])) as z:
+        assert sorted(z.namelist()) == sorted(n for n in TRACK if n.startswith("content/"))
+    car = add(CAR)
+    assert car["items"] == [{"kind": "car", "id": "moje_auto", "name": "Moje Auto"}] and len(store.mods()) == 2
+    newer = add({**CAR, "moje_auto/data.acd": "nowsze"})
+    assert [m["sha256"] for m in store.mods()] == [track["sha256"], newer["sha256"]] and store.path(car["sha256"]) is None
+    for wrong, message in ((b"Rar!", "rozpakuj"), ({"czytaj.txt": "x"}, "kompletnego"), ({k[10:]: v for k, v in CAR.items()}, "cały folder"),
+                           ({"content/cars/ks_bmw/skins/a/x.dds": "x"}, "kompletnego"), ({**CAR, "moje_auto/setup.exe": "x"}, "program"),
+                           ({**CAR, "../x.txt": "x"}, "niedozwolonej")):
+        with pytest.raises(central.PackageError, match=message):
+            add(wrong)
+    assert len(store.mods()) == 2 and not list(store.folder.glob("*.mod"))
+
+
+def test_mod_is_added_updated_and_never_overwrites_foreign_content(tmp_path, game, monkeypatch):
+    data = tmp_path / "dane"
+    data.mkdir()
+    items, archive = [{"kind": "track", "id": "moj_tor", "name": "Mój Tor"}], tmp_path / "m.zip"
+    files = {k: v for k, v in TRACK.items() if k.startswith("content/")}
+    (game / "content/fonts").mkdir(parents=True)
+    (game / "content/fonts/moja.txt").write_text("z gry")
+    archive.write_bytes(mod_zip({**files, "content/tracks/moj_tor/stary.ini": "x"}))
+    assert agent_packages.install_mod(archive, game, data, items, "a" * 64) == ["track:moj_tor"]
+    assert (game / "content/fonts/moja.txt").read_text() == "z gry" and agent_packages.mods_state(data) == {"track:moj_tor": "a" * 64}
+    archive.write_bytes(mod_zip(files))
+    agent_packages.install_mod(archive, game, data, items, "b" * 64)
+    assert not (game / "content/tracks/moj_tor/stary.ini").exists() and agent_packages.mods_state(data)["track:moj_tor"] == "b" * 64
+    before = snapshot(game)
+    archive.write_bytes(mod_zip({**files, "extension/config/general.ini": "x"}))
+    with pytest.raises(InstallError, match="niedozwolony"):
+        agent_packages.install_mod(archive, game, data, items, "c" * 64)
+    assert snapshot(game) == before and agent_packages.mods_state(data)["track:moj_tor"] == "b" * 64
+    foreign = game / "content/cars/moje_auto/data.acd"
+    foreign.parent.mkdir(parents=True)
+    foreign.write_text("wgrane ręcznie")
+    archive.write_bytes(mod_zip({"content/cars/" + k: v for k, v in CAR.items()}))
+    with pytest.raises(InstallError, match="nie pochodzi z RaceCoach"):
+        agent_packages.install_mod(archive, game, data, [{"kind": "car", "id": "moje_auto", "name": "x"}], "d" * 64)
+    assert foreign.read_text() == "wgrane ręcznie"
+
+
+def test_panel_installs_a_track_where_it_is_missing(logged):
+    (first, one), (second, two) = stations(logged, 2)
+    added = logged.post("/api/packages/mods", params={"name": "tor.zip"}, content=mod_zip(TRACK))
+    assert added.status_code == 201, added.text
+    sha, able = added.json()["sha256"], ["packages", "packages.mods", "agent.update"]
+    beat(logged, one, capabilities=able)
+    beat(logged, two, capabilities=able, catalog=[*CATALOG, "track:moj_tor:"])
+    states = {s["id"]: [m["state"] for m in s["mods"]] for s in logged.get("/api/stations").json()}
+    assert states[first["id"]] == ["missing"] and states[second["id"]] == ["ok"]
+    sent = logged.post("/api/packages/install", json={"station_ids": [first["id"], second["id"]], "mods": [sha]})
+    assert sent.status_code == 202 and sent.json()["items"] == {first["id"]: ["Mój Tor"]}
+    settle(logged, first["id"])
+    (order,) = commands(logged, one)
+    assert order["payload"]["items"][0]["id"] == "mod" and order["payload"]["items"][0]["files"][0]["sha256"] == sha and commands(logged, two) == []
+    assert logged.get("/api/agent/packages/" + sha, headers=one).status_code == 200
+    beat(logged, two, capabilities=able, catalog=[*CATALOG, "track:moj_tor:"], packages={**GOOD, "mods": {"track:moj_tor": "0" * 64}})
+    assert next(s for s in logged.get("/api/stations").json() if s["id"] == second["id"])["mods"][0]["state"] == "outdated"
+    beat(logged, two)
+    refused = logged.post("/api/packages/install", json={"station_ids": [second["id"]], "mods": [sha]})
+    assert refused.status_code == 409 and "zaktualizuj program" in refused.json()["detail"]
+    assert logged.post("/api/packages/mods", params={"name": "x.rar"}, content=b"Rar!").status_code == 422
+    assert logged.delete("/api/packages/mods/" + sha).status_code == 200 and logged.get("/api/packages").json()["mods"] == []
+    logged.post("/api/auth/logout")
+    assert logged.post("/api/packages/mods", content=mod_zip(TRACK)).status_code == 401

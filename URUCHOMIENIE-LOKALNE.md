@@ -99,8 +99,13 @@ listę funkcji z powodem braku i tym, co przez to nie zadziała. Kursant przy wy
 - **Baza DD:** sterownik `wheel-control` pochodzi z GitHuba; wersję wybierasz z listy w „Wybór wersji”.
 - **Głos:** centrala nagrywa typowe frazy raz i wysyła je na stanowiska, więc trener mówi także bez internetu.
   Pierwsze nagranie trwa kilka minut i nie wstrzymuje innych pakietów.
-- **Deszcz:** publiczny Custom Shaders Patch nie ma modułu RainFX. Własny plik `.zip` z tym modułem dodasz w „Pakiety
-  i serwer → Własny plik Custom Shaders Patch”, a potem wybierzesz go dla stanowisk.
+- **Deszcz:** moduł RainFX mają tylko wersje Custom Shaders Patch z Patreona autora. Publiczne go nie mają (sprawdzone: 0.2.11, 0.3.0
+  i 0.3.1), także pobierane przez Content Managera, bo to te same pliki. Plik `.zip` z Patreona dodajesz raz: „Dodaj plik z deszczem”
+  przy wierszu Deszcz albo w „Pakiety i serwer”. Od tej chwili „Przygotuj stanowisko” wgrywa tę wersję, a `START-Stanowisko.bat`
+  nie zamienia jej na publiczną.
+- **Tory i auta:** w „Pakiety i serwer → Tory i auta” dodajesz plik `.zip` z torem albo autem, a panel pokazuje, na których stanowiskach
+  go brakuje, i tam go instaluje. Mod w `.rar` albo `.7z` trzeba przepakować. Torów i aut wgranych na stanowisku ręcznie centrala nie
+  zmienia. Paczki z programami (`.exe`, `.dll`…) odrzuca.
 - **Uruchom ponownie** (w „Co działa, a co nie”) restartuje program stanowiska bez podchodzenia do komputera.
 
 ## Sterowanie (kierownica, pedały, przyciski)
@@ -334,8 +339,8 @@ Parametry dopisuje się po nazwie pliku w PowerShell/cmd, np. `.\START-Admin.bat
 **Pogoda i deszcz** (wymaga Custom Shaders Patch z włączonym WeatherFX)
 - W scenariuszu wybierasz **niebo** (pakiet pogody z gry, np. `3_clear` = Bezchmurnie,
   `7_heavy_clouds` = Duże zachmurzenie) i **deszcz na starcie** w %. Przy deszczu tor jest od startu mokry.
-- **Deszcz i mokra nawierzchnia wymagają CSP z modułem RainFX** (plik `extension\config\rain_fx.ini` w grze). Publiczna
-  wersja 0.2.11 go nie ma; panel oznacza wtedy zmianę jako „niepewną”.
+- **Deszcz i mokra nawierzchnia wymagają CSP z modułem RainFX** (plik `extension\config\rain_fx.ini` w grze). Publiczne
+  wersje go nie mają; panel oznacza wtedy zmianę jako „niepewną”.
 - Podczas jazdy: **Stanowiska → Zmień warunki** — formularz zaczyna od bieżącego celu sesji (są też gotowe
   ustawienia: Sucho, Mżawka, Deszcz, Ulewa, Mokro bez opadów). Zmiana narasta płynnie przez czas przejścia
   (domyślnie 30 s). Przy sesji widać stan osobno dla każdego stanowiska: „w trakcie przejścia”, „potwierdzono

@@ -347,9 +347,11 @@ class LapRules(Model):
 class PackagesInstall(Model):
     station_ids: list[str] = Field(min_length=1, max_length=100)
     # None = wszystko, czego brakuje („Przygotuj stanowisko”); lista = wskazane pakiety, także do naprawy lub zamiany wersji.
-    items: list[Literal["agent", "libraries", "csp", "apps", "ddcontrol", "voice-pack"]] | None = Field(default=None, min_length=1)
+    items: list[Literal["agent", "libraries", "csp", "rain", "apps", "ddcontrol", "voice-pack"]] | None = Field(default=None, min_length=1)
     csp: str | None = Field(default=None, pattern=r"^[0-9a-f]{64}$")
     ddcontrol: str | None = Field(default=None, pattern=r"^[0-9a-f]{40}$")
+    # Tory i auta z magazynu centrali (sumy plików); bez ``items`` instalują się tylko one.
+    mods: list[str] | None = Field(default=None, max_length=200)
 
 
 class GroupServerUpdate(Model):

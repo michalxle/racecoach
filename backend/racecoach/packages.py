@@ -6,7 +6,7 @@ Dwa rodzaje plików nie mają sumy w katalogu:
 
 * sterownik bazy DD (``wheel-control``): wersję wybiera instruktor, a każdy plik jest porównywany z sumami, które podaje GitHub
   dla tego commita,
-* własny plik Custom Shaders Patch instruktora (np. wersja z deszczem): sprawdzana jest budowa paczki, a jej pochodzenie
+* własny plik instruktora (Custom Shaders Patch z deszczem, tor, auto): sprawdzana jest budowa paczki, a jej pochodzenie
   potwierdza instruktor.
 """
 from __future__ import annotations
@@ -24,6 +24,7 @@ import sys
 import threading
 import time
 import zipfile
+import zlib
 from pathlib import Path, PurePosixPath
 
 import httpx
@@ -89,6 +90,76 @@ def inspect_csp(path):
         raise PackageError("Nie można odczytać wersji Custom Shaders Patch z tej paczki")
     return {"version": version[:40], "build": manifest.get("VERSION", "SHADERS_PATCH_BUILD", fallback="").strip()[:20],
             "rain": "extension/config/rain_fx.ini" in names}
+
+
+# Co z paczki z torem albo autem trafia do gry: sam tor lub auto i wspólne pliki, których używają (kierowca, czcionki, oświetlenie CSP).
+MOD_PLACES = {("content", "cars"): 3, ("content", "tracks"): 3, ("content", "driver"): 2, ("content", "fonts"): 2, ("content", "texture"): 2,
+              ("content", "objects3D"): 2, ("extension", "config", "cars"): 3, ("extension", "config", "tracks"): 3}
+PROGRAMS = {".exe", ".dll", ".bat", ".cmd", ".com", ".ps1", ".vbs", ".js", ".msi", ".scr", ".lnk", ".py"}
+MOD_LIMIT, MOD_UNPACKED = 3_000_000_000, 8_000_000_000
+
+
+def ui_name(data, fallback):
+    """Nazwa z ui_car.json albo ui_track.json; te pliki bywają niepoprawnym JSON-em."""
+    match = re.search(r'"name"\s*:\s*"([^"]{1,100})"', data.decode("utf-8-sig", "replace"))
+    return match.group(1).strip() if match and match.group(1).strip() else fallback
+
+
+def inspect_mod(archive, name=""):
+    """Co jest w paczce: ([{"kind", "id", "name"}], {plik w grze: pozycja archiwum}). PackageError, gdy to nie tor ani auto."""
+    entries = []
+    for item in archive.infolist():
+        if item.is_dir():
+            continue
+        parts = PurePosixPath(item.filename).parts
+        if "\\" in item.filename or ":" in item.filename or item.filename.startswith("/") or ".." in parts:
+            raise PackageError("Paczka zawiera plik o niedozwolonej nazwie: " + item.filename[:80])
+        if item.flag_bits & 1:
+            raise PackageError("Paczka jest zabezpieczona hasłem – rozpakuj ją i spakuj do .zip bez hasła")
+        entries.append((item, parts))
+    if sum(item.file_size for item, _ in entries) > MOD_UNPACKED:
+        raise PackageError("Paczka jest za duża po rozpakowaniu (ponad 8 GB)")
+    files = {}
+    for item, parts in entries:
+        low = [p.lower() for p in parts]
+        for i in range(len(parts) - 1):
+            place = next((k for k in MOD_PLACES if tuple(low[i:i + len(k)]) == tuple(p.lower() for p in k)), None)
+            if place:
+                if len(parts) - i > MOD_PLACES[place]:
+                    files["/".join((*place, *parts[i + len(place):]))] = item
+                break
+    if not any(f.startswith(("content/cars/", "content/tracks/")) for f in files):
+        # Sam folder toru albo auta, bez „content/…”: poznajemy go po pliku z opisem.
+        for item, parts in entries:
+            low = [p.lower() for p in parts]
+            kind = {"ui_car.json": "cars", "ui_track.json": "tracks"}.get(low[-1])
+            if not kind or "ui" not in low[:-1]:
+                continue
+            root = parts[:low.index("ui")]
+            if not root:
+                raise PackageError("Spakuj cały folder toru albo auta, a nie samą jego zawartość – nazwa folderu jest potrzebna grze")
+            for other, path in entries:
+                if path[:len(root)] == root and len(path) > len(root):
+                    files["/".join(("content", kind, root[-1], *path[len(root):]))] = other
+    items, kept = [], {}
+    for folder in sorted({tuple(f.split("/")[:3]) for f in files if f.startswith(("content/cars/", "content/tracks/"))}):
+        prefix, kind = "/".join(folder) + "/", folder[1][:-1]
+        own = {f[len(prefix):].lower(): f for f in files if f.startswith(prefix)}
+        data = any(f in ("data.acd",) or f.startswith("data/") or f.endswith("/data.acd") or (kind == "track" and "/data/" in f) for f in own)
+        if not data or not any(f.endswith(".kn5") for f in own):
+            continue        # same skiny albo dodatki do auta, którego w paczce nie ma
+        if not re.fullmatch(r"[\w.&()+\- ]{1,80}", folder[2]) or folder[2].endswith((".", " ")):
+            raise PackageError("Folder ma nazwę, której gra nie przyjmie: " + folder[2][:80])
+        ui = own.get(f"ui/ui_{kind}.json") or next((own[f] for f in sorted(own) if f.endswith(f"ui_{kind}.json")), None)
+        items.append({"kind": kind, "id": folder[2], "name": ui_name(archive.read(files[ui]), folder[2]) if ui else folder[2]})
+        kept.update({f: files[f] for f in own.values()})
+    if not items:
+        raise PackageError("W pliku nie ma kompletnego toru ani auta Assetto Corsy (modelu .kn5 i danych). Wskaż plik .zip z torem albo autem")
+    kept.update({f: i for f, i in files.items() if not f.startswith(("content/cars/", "content/tracks/"))})
+    program = next((f for f in kept if PurePosixPath(f).suffix.lower() in PROGRAMS), None)
+    if program:
+        raise PackageError("Paczka zawiera program (" + PurePosixPath(program).name[:60] + "), a tory i auta go nie potrzebują. Nie została dodana")
+    return items, kept
 
 
 class PackageStore:
@@ -186,9 +257,20 @@ class PackageStore:
                 rows.append({"sha256": sha, "version": info["version"], "rain": info["rain"], "custom": True, "ready": True, "name": info["name"]})
         return rows
 
+    def csp_default(self):
+        """Wersja, którą wgrywa „Przygotuj stanowisko”: najnowsza dodana z deszczem, a bez niej ustalona publiczna."""
+        with_rain = [(info["added"], sha, info) for sha, info in self.index().items()
+                     if info.get("kind") == "csp-custom" and info.get("rain") and self.path(sha)]
+        if not with_rain:
+            return {"sha256": CATALOG["csp"]["sha256"], "version": CATALOG["csp"]["version"], "rain": False}
+        _, sha, info = max(with_rain, key=lambda row: row[0])
+        return {"sha256": sha, "version": info["version"], "rain": True}
+
     def csp_entry(self, sha, progress=lambda percent: None):
         pinned = CATALOG["csp"]
-        if sha in (None, pinned["sha256"]):
+        if sha is None:
+            sha = self.csp_default()["sha256"]
+        if sha == pinned["sha256"]:
             return self.ensure(pinned, "csp", progress)
         info = self.index().get(sha)
         if not info or info.get("kind") != "csp-custom" or not self.path(sha):
@@ -209,6 +291,47 @@ class PackageStore:
     def remove_csp(self, sha):
         if (self.index().get(sha) or {}).get("kind") != "csp-custom":
             raise PackageError("Usunąć można tylko własny plik")
+        (self.folder / sha).unlink(missing_ok=True)
+        self.record(sha, None)
+
+    # ------------------------------------------------------------------ tory i auta
+    def mods(self):
+        return [{"sha256": sha, "name": info["name"], "size": info["size"], "items": info["items"], "file": info["file"]}
+                for sha, info in sorted(self.index().items(), key=lambda row: row[1].get("added", 0)) if info.get("kind") == "mod" and self.path(sha)]
+
+    def add_mod(self, temporary, name):
+        """Przepakowuje do układu folderu gry, więc stanowiska dostają tylko tor lub auto, bez instrukcji i zrzutów."""
+        packed = self.folder / (Path(temporary).name + ".mod")
+        try:
+            with zipfile.ZipFile(temporary) as archive:
+                items, files = inspect_mod(archive, name)
+                size = sum(item.file_size for item in files.values())
+                if shutil.disk_usage(self.folder).free < size + 300_000_000:
+                    raise PackageError("Za mało miejsca na dysku centrali na ten plik")
+                with zipfile.ZipFile(packed, "w", zipfile.ZIP_DEFLATED, compresslevel=1) as target:
+                    for path, item in sorted(files.items()):
+                        entry = zipfile.ZipInfo(path, (2020, 1, 1, 0, 0, 0))
+                        entry.compress_type = zipfile.ZIP_DEFLATED
+                        with archive.open(item) as source, target.open(entry, "w", force_zip64=True) as out:
+                            shutil.copyfileobj(source, out, 1 << 20)
+            sha = file_sha256(packed)
+            packed.replace(self.folder / sha)
+        except (zipfile.BadZipFile, NotImplementedError, EOFError, zlib.error):
+            raise PackageError("To nie jest plik .zip albo jest uszkodzony. Mod w .rar albo .7z rozpakuj i spakuj do .zip") from None
+        finally:
+            packed.unlink(missing_ok=True)
+        keys = {(i["kind"], i["id"].lower()) for i in items}
+        for old in self.mods():     # nowa wersja tego samego toru albo auta zastępuje poprzednią
+            if old["sha256"] != sha and {(i["kind"], i["id"].lower()) for i in old["items"]} <= keys:
+                self.remove_mod(old["sha256"])
+        title = ", ".join(i["name"] for i in items[:3]) + (f" i {len(items) - 3} więcej" if len(items) > 3 else "")
+        info = {"kind": "mod", "file": f"mod-{sha[:12]}.zip", "size": (self.folder / sha).stat().st_size, "name": title, "items": items}
+        self.record(sha, info)
+        return {**info, "sha256": sha}
+
+    def remove_mod(self, sha):
+        if (self.index().get(sha) or {}).get("kind") != "mod":
+            raise PackageError("Nie ma takiego pliku")
         (self.folder / sha).unlink(missing_ok=True)
         self.record(sha, None)
 

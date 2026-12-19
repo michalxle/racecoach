@@ -1,9 +1,11 @@
-/** Gotowość stanowisk i pakiety: co działa, czego brakuje, instalacja jednym przyciskiem, serwer grupowy i własny plik CSP. */
+/** Gotowość stanowisk i pakiety: co działa, czego brakuje, instalacja jednym przyciskiem, serwer grupowy, deszcz, tory i auta. */
 import { useCallback, useEffect, useRef, useState } from "react";
 import {
   AlertTriangle,
   Check,
+  CloudRain,
   Download,
+  MapPin,
   Minus,
   Package,
   RefreshCw,
@@ -27,6 +29,12 @@ type CspFile = {
   ready: boolean;
   name?: string;
 };
+type ModFile = {
+  sha256: string;
+  name: string;
+  size: number;
+  items: { kind: "car" | "track"; id: string; name: string }[];
+};
 type ServerInfo = {
   installed: boolean;
   enabled: boolean;
@@ -45,6 +53,7 @@ type ServerInfo = {
 type Overview = {
   csp: CspFile[];
   csp_page: string;
+  mods: ModFile[];
   voice_pack: { ready: boolean; count: number };
   server: ServerInfo;
 };
@@ -105,7 +114,12 @@ function Progress({
 async function install(
   stations: Station[],
   notify: Notify,
-  options: { items?: string[]; csp?: string; ddcontrol?: string } = {},
+  options: {
+    items?: string[];
+    csp?: string;
+    ddcontrol?: string;
+    mods?: string[];
+  } = {},
 ) {
   try {
     const result = await post<{
@@ -117,6 +131,7 @@ async function install(
       items: options.items ?? null,
       csp: options.csp ?? null,
       ddcontrol: options.ddcontrol ?? null,
+      mods: options.mods ?? null,
     });
     const what = [...new Set(Object.values(result.items).flat())].join(", ");
     notify(
@@ -125,6 +140,218 @@ async function install(
   } catch (e) {
     notify((e as Error).message, true);
   }
+}
+
+/** Wysyła plik do centrali. XMLHttpRequest, bo fetch nie podaje postępu, a pliki mają od 100 MB do kilku GB. */
+function useUpload(
+  path: string,
+  onAdded: (body: Record<string, unknown>) => void,
+  onError: (text: string) => void,
+) {
+  const [percent, setPercent] = useState<number | null>(null);
+  const input = useRef<HTMLInputElement>(null);
+  function upload(file: File) {
+    const request = new XMLHttpRequest();
+    request.open("POST", `${path}?name=${encodeURIComponent(file.name)}`);
+    request.setRequestHeader("Content-Type", "application/octet-stream");
+    request.setRequestHeader("X-RaceCoach", "1");
+    request.upload.onprogress = (e) =>
+      e.lengthComputable && setPercent(Math.round((e.loaded * 100) / e.total));
+    request.onloadend = () => {
+      setPercent(null);
+      let body: Record<string, unknown> = {};
+      try {
+        body = JSON.parse(request.responseText) as Record<string, unknown>;
+      } catch {
+        /* brak odpowiedzi – komunikat niżej */
+      }
+      if (request.status === 201) onAdded(body);
+      else
+        onError(
+          typeof body.detail === "string"
+            ? body.detail
+            : "Nie udało się wysłać pliku. Sprawdź połączenie z centralą.",
+        );
+    };
+    setPercent(0);
+    request.send(file);
+  }
+  const field = (
+    <input
+      ref={input}
+      type="file"
+      accept=".zip"
+      hidden
+      onChange={(e) => {
+        const file = e.target.files?.[0];
+        e.target.value = "";
+        if (file) upload(file);
+      }}
+    />
+  );
+  const progress = percent !== null && (
+    <Progress
+      text={percent < 100 ? "Wysyłanie pliku" : "Sprawdzanie pliku"}
+      percent={percent < 100 ? percent : null}
+    />
+  );
+  return {
+    field,
+    progress,
+    busy: percent !== null,
+    pick: () => input.current?.click(),
+  };
+}
+
+/** Dodanie wersji Custom Shaders Patch z dysku instruktora, np. z deszczem. */
+function AddCsp({
+  label,
+  notify,
+  onAdded,
+}: {
+  label: string;
+  notify: Notify;
+  onAdded?: () => void;
+}) {
+  const file = useUpload(
+    "/api/packages/csp",
+    (body) => {
+      notify(
+        body.rain
+          ? `Dodano Custom Shaders Patch ${String(body.version)} z deszczem. Od teraz centrala wgrywa tę wersję – kliknij „Zainstaluj” przy deszczu albo „Przygotuj stanowisko”.`
+          : `Dodano Custom Shaders Patch ${String(body.version)}, ale ta wersja nie ma deszczu. Potrzebny jest plik z Patreona autora.`,
+        !body.rain,
+      );
+      onAdded?.();
+    },
+    (text) => notify(text, true),
+  );
+  return (
+    <>
+      {file.progress || (
+        <button
+          className="button secondary small"
+          onClick={async () => {
+            if (
+              await confirmDialog({
+                title: "Dodać plik Custom Shaders Patch?",
+                text: "Deszcz mają tylko wersje z Patreona autora (Ilja Jusupov); publiczne go nie mają, także te pobierane przez Content Managera. Wskaż plik .zip pobrany z Twojego konta. Centrala sprawdzi budowę paczki, ale nie potwierdzi jej pochodzenia. Używaj jej zgodnie z warunkami autora.",
+                confirm: "Wybierz plik",
+              })
+            )
+              file.pick();
+          }}
+        >
+          <Upload size={14} />
+          {label}
+        </button>
+      )}
+      {file.field}
+    </>
+  );
+}
+
+/** Tory i auta: plik raz w centrali, instalacja tam, gdzie ich brakuje. */
+function Mods({
+  files,
+  stations,
+  reload,
+  notify,
+}: {
+  files: ModFile[];
+  stations: Station[];
+  reload: () => Promise<void>;
+  notify: Notify;
+}) {
+  const file = useUpload(
+    "/api/packages/mods",
+    (body) => {
+      notify(`Dodano: ${String(body.name)}. Teraz zainstaluj na stanowiskach.`);
+      void reload();
+    },
+    (text) => {
+      notify(text, true);
+      void reload();
+    },
+  );
+  const state = (s: Station, sha: string) =>
+    s.mods?.find((m) => m.sha256 === sha)?.state;
+  return (
+    <section className="package-block">
+      <h3>
+        <MapPin size={16} /> Tory i auta{" "}
+        <Tip>
+          Dodaj plik .zip z torem albo autem raz, a centrala wgra go tam, gdzie
+          go brakuje. Torów i aut dodanych na stanowisku ręcznie nie zmienia.
+          Nowy tor pojawi się w scenariuszach po instalacji.
+        </Tip>
+      </h3>
+      {files.map((f) => {
+        const lacking = stations.filter((s) =>
+          ["missing", "outdated"].includes(state(s, f.sha256) ?? ""),
+        );
+        const ready = lacking.filter(idle);
+        return (
+          <div className="package-file package-mod" key={f.sha256}>
+            <span>
+              <strong>{f.name}</strong>
+              <small className="muted">
+                {" · "}
+                {f.items.some((i) => i.kind === "track")
+                  ? "tor"
+                  : "auto"} · {Math.max(1, Math.round(f.size / 1e6))} MB
+              </small>
+              <small className="mod-where">
+                {!stations.length
+                  ? "Brak stanowisk"
+                  : lacking.length
+                    ? `Brakuje na: ${lacking.map((s) => s.name + (s.online ? "" : " (offline)")).join(", ")}`
+                    : "Jest na wszystkich stanowiskach"}
+              </small>
+            </span>
+            <span className="mod-actions">
+              {lacking.length > 0 && (
+                <button
+                  className="button secondary small"
+                  disabled={!ready.length}
+                  title={
+                    ready.length
+                      ? undefined
+                      : "Stanowiska są offline albo zajęte"
+                  }
+                  onClick={() =>
+                    void install(ready, notify, { mods: [f.sha256] })
+                  }
+                >
+                  <Download size={14} />
+                  Zainstaluj{ready.length > 1 ? ` (${ready.length})` : ""}
+                </button>
+              )}
+              <button
+                className="icon-button"
+                aria-label={`Usuń ${f.name} z centrali`}
+                title="Usuń z centrali (na stanowiskach zostaje)"
+                onClick={() =>
+                  void api(`/packages/mods/${f.sha256}`, { method: "DELETE" })
+                    .then(reload)
+                    .catch((e: Error) => notify(e.message, true))
+                }
+              >
+                <Trash2 size={15} />
+              </button>
+            </span>
+          </div>
+        );
+      })}
+      {file.progress || (
+        <button className="button secondary small" onClick={file.pick}>
+          <Upload size={14} />
+          Dodaj tor albo auto (.zip)
+        </button>
+      )}
+      {file.field}
+    </section>
+  );
 }
 
 /** Krótki stan na karcie stanowiska: dwie gotowości, postęp i jeden przycisk. */
@@ -359,6 +586,25 @@ function ItemList({ station, notify }: { station: Station; notify: Notify }) {
         {i.affects && <p className="muted">{i.affects}.</p>}
         {i.note && <p className="muted">{i.note}.</p>}
       </div>
+      {i.id === "rain" && i.state !== "ok" && !i.install && (
+        <AddCsp label="Dodaj plik z deszczem" notify={notify} />
+      )}
+      {i.id === "server" && i.state !== "ok" && (
+        <button
+          className="button secondary small"
+          onClick={() =>
+            void post("/server/install")
+              .then(() =>
+                notify(
+                  "Centrala instaluje AssettoServer. Postęp widać w „Pakiety i serwer”.",
+                ),
+              )
+              .catch((e: Error) => notify(e.message, true))
+          }
+        >
+          Zainstaluj AssettoServer
+        </button>
+      )}
       {i.install && i.install !== "server" && i.state !== "unknown" && (
         <button
           className="button secondary small"
@@ -375,6 +621,37 @@ function ItemList({ station, notify }: { station: Station; notify: Notify }) {
   return (
     <>
       <ul className="package-list">{group("both").map(row)}</ul>
+      {(station.mods ?? []).some((m) => m.state !== "unknown") && (
+        <>
+          <h4>Tory i auta z centrali</h4>
+          <ul className="package-list">
+            {station.mods!.map((m) => (
+              <li key={m.sha256} className={`s-${m.state}`}>
+                <span className="state-mark">
+                  <StateIcon state={m.state} />
+                </span>
+                <div>
+                  <strong>{m.name}</strong>{" "}
+                  <span className="state-name">
+                    {m.state === "ok" ? "jest w grze" : stateNames[m.state]}
+                  </span>
+                </div>
+                {(m.state === "missing" || m.state === "outdated") && (
+                  <button
+                    className="button secondary small"
+                    disabled={!idle(station)}
+                    onClick={() =>
+                      void install([station], notify, { mods: [m.sha256] })
+                    }
+                  >
+                    {m.state === "missing" ? "Zainstaluj" : "Zaktualizuj"}
+                  </button>
+                )}
+              </li>
+            ))}
+          </ul>
+        </>
+      )}
       <h4>Dodatkowo do sesji grupowej</h4>
       <ul className="package-list">{group("group").map(row)}</ul>
     </>
@@ -621,54 +898,23 @@ function CustomCsp({
   reload: () => Promise<void>;
   notify: Notify;
 }) {
-  const input = useRef<HTMLInputElement>(null);
-  const [percent, setPercent] = useState<number | null>(null);
   const own = overview.csp.filter((f) => f.custom);
-  function upload(file: File) {
-    // XMLHttpRequest, bo fetch nie podaje postępu wysyłania, a plik ma ponad 100 MB.
-    const request = new XMLHttpRequest();
-    request.open(
-      "POST",
-      `/api/packages/csp?name=${encodeURIComponent(file.name)}`,
-    );
-    request.setRequestHeader("Content-Type", "application/octet-stream");
-    request.setRequestHeader("X-RaceCoach", "1");
-    request.upload.onprogress = (e) =>
-      e.lengthComputable && setPercent(Math.round((e.loaded * 100) / e.total));
-    request.onloadend = () => {
-      setPercent(null);
-      let body: { detail?: unknown; version?: string; rain?: boolean } = {};
-      try {
-        body = JSON.parse(request.responseText);
-      } catch {
-        /* brak odpowiedzi – komunikat niżej */
-      }
-      if (request.status === 201)
-        notify(
-          `Dodano Custom Shaders Patch ${body.version}${body.rain ? " z deszczem" : " – ta wersja nie ma deszczu"}. Wybierz ją teraz przy stanowiskach.`,
-        );
-      else
-        notify(
-          typeof body.detail === "string"
-            ? body.detail
-            : "Nie udało się wysłać pliku. Sprawdź połączenie z centralą.",
-          true,
-        );
-      void reload();
-    };
-    setPercent(0);
-    request.send(file);
-  }
+  const rain = own.some((f) => f.rain);
   return (
     <section className="package-block">
       <h3>
-        <Upload size={16} /> Własny plik Custom Shaders Patch{" "}
+        <CloudRain size={16} /> Deszcz{" "}
         <Tip>
-          Publiczna wersja nie ma deszczu. Jeżeli masz wersję z deszczem, dodaj
-          tu jej plik .zip pobrany od autora, a centrala zainstaluje go na
-          wybranych stanowiskach.
+          Moduł deszczu (RainFX) mają tylko wersje Custom Shaders Patch z
+          Patreona autora. Publiczne go nie mają, niezależnie od tego, czy
+          pobiera je RaceCoach, czy Content Manager.
         </Tip>
       </h3>
+      <p>
+        {rain
+          ? "Wersja z deszczem jest w centrali. „Przygotuj zaznaczone” wgra ją wszędzie, gdzie deszczu brakuje."
+          : "Pobierz plik .zip z Patreona autora i dodaj go tu raz. Centrala wgra go na każde stanowisko i nie zamieni na wersję bez deszczu."}
+      </p>
       {own.map((f) => (
         <div className="package-file" key={f.sha256}>
           <span>
@@ -690,39 +936,10 @@ function CustomCsp({
           </button>
         </div>
       ))}
-      {percent !== null ? (
-        <Progress
-          text={percent < 100 ? "Wysyłanie pliku" : "Sprawdzanie pliku"}
-          percent={percent < 100 ? percent : null}
-        />
-      ) : (
-        <button
-          className="button secondary small"
-          onClick={async () => {
-            if (
-              await confirmDialog({
-                title: "Dodać własny plik?",
-                text: "Centrala sprawdzi budowę paczki, ale nie zna jej sumy kontrolnej, więc nie potwierdzi pochodzenia. Dodawaj tylko plik pobrany prosto od autora Custom Shaders Patch i zgodnie z jego licencją.",
-                confirm: "Wybierz plik",
-              })
-            )
-              input.current?.click();
-          }}
-        >
-          <Upload size={14} />
-          Dodaj plik .zip
-        </button>
-      )}
-      <input
-        ref={input}
-        type="file"
-        accept=".zip"
-        hidden
-        onChange={(e) => {
-          const file = e.target.files?.[0];
-          e.target.value = "";
-          if (file) upload(file);
-        }}
+      <AddCsp
+        label="Dodaj plik Custom Shaders Patch"
+        notify={notify}
+        onAdded={() => void reload()}
       />
     </section>
   );
@@ -814,12 +1031,18 @@ export function PackagesDialog({
       </section>
       {overview && (
         <>
+          <CustomCsp overview={overview} reload={reload} notify={notify} />
+          <Mods
+            files={overview.mods}
+            stations={real}
+            reload={reload}
+            notify={notify}
+          />
           <GroupServerCard
             server={overview.server}
             reload={reload}
             notify={notify}
           />
-          <CustomCsp overview={overview} reload={reload} notify={notify} />
         </>
       )}
     </Dialog>

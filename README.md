@@ -88,7 +88,7 @@ potrzebny jest własny reverse proxy HTTPS i `RACECOACH_SECURE_COOKIES=1`.
 - W grze: duch najlepszego przejazdu jako auto na torze, strzałki do boksu na asfalcie i odtwarzanie przejazdów (CSP) i komunikaty głosowe
   (naturalny głos neuronowy Zofia/Marek, bez internetu syntezator Windows).
 - **Pakiety stanowisk z panelu:** instalacja, naprawa i aktualizacja Custom Shaders Patch, nakładek, głosu i sterownika bazy DD
-  na wybranym stanowisku albo na wszystkich, instalacja AssettoServer na centrali oraz gotowość każdego stanowiska do sesji
+  na wybranym stanowisku albo na wszystkich, rozsyłanie wersji z deszczem, torów i aut z jednego pliku, instalacja AssettoServer na centrali oraz gotowość każdego stanowiska do sesji
   indywidualnej i grupowej. Opis: [URUCHOMIENIE-LOKALNE.md](URUCHOMIENIE-LOKALNE.md#pakiety-stanowisk-i-gotowość).
 - **Ekran stanowiska** (`http://127.0.0.1:31399/stanowisko` na komputerze stanowiska): przejazdy osoby
   przy stanowisku, analiza, układ nakładek pod siebie oraz **wspólna analiza z instruktorem** – instruktor

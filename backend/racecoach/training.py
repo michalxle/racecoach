@@ -63,7 +63,7 @@ WEATHER_CAPABILITIES = {"weather.csp", "weather.demo"}
 
 
 NO_RAIN = ("to stanowisko nie obsługuje deszczu (Custom Shaders Patch bez modułu RainFX). Ustaw deszcz na 0% "
-           "albo wybierz inne stanowisko")
+           "albo wybierz inne stanowisko. Wersję z deszczem instruktor wgrywa w „Pakiety i serwer”")
 
 
 def can_rain(state):
