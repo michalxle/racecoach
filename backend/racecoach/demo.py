@@ -7,6 +7,7 @@ import math
 import time
 
 from .db import dump, uid
+from .race import check_stop, propose, propose_contact, stage_of, update_scenario
 from .routes import apply_command_result
 from .security import digest, password_hash
 from .telemetry import load_samples, split_laps, store_chunk
@@ -39,6 +40,41 @@ def record_demo_laps(db, attempt_id):
                       "VALUES (?,?,?,?,?,?,?,?,?,?,?)",
                       (attempt_id, number, lap["lap"], time_ms, int(lap["usable"]), 0, "" if lap["usable"] else "dane",
                        dump({"summary": tip + " (dane syntetyczne)", "lines": []}), None, time.time(), 0))
+
+
+def demo_race_step(db, job):
+    """Wyścig w demo: okrążenia jedno po drugim w bieżącym etapie sesji i przykładowe propozycje kar. True = meta."""
+    with db.transaction() as c:
+        record = c.execute("SELECT * FROM attempts WHERE id=?", (job["attempt_id"],)).fetchone()
+        scenario = json.loads(c.execute("SELECT scenario FROM runs WHERE id=?", (record["run_id"],)).fetchone()[0])
+        if stage_of(scenario) == "qualify" and time.time() > scenario["qualify_started_at"] + scenario["qualify_min"] * 60:
+            scenario = update_scenario(c, record["run_id"], race_started_at=time.time())
+        stage = stage_of(scenario)
+        samples = job["samples"]
+        if stage == job.get("stage") and job["index"] < len(samples):
+            return False
+        if stage == job.get("stage"):
+            racing = stage == "race"
+            c.execute("INSERT OR IGNORE INTO laps(attempt_id,lap_no,lap,time_ms,valid,offtracks,reason,tips,trace,created,outlap,race_lap,stage,facts) "
+                      "VALUES (?,?,?,?,1,0,'',?,NULL,?,0,?,?,?)",
+                      (record["id"], job["lap"], job["lap"] - 1, int(round((samples[-1]["t"] - samples[0]["t"]) * 1000)),
+                       dump({"summary": "Dane syntetyczne", "lines": []}), time.time(), int(racing), stage, dump({"stop": True} if job.pop("stop", None) else {})))
+            job["count"] += racing
+            if racing and job["count"] == 1:
+                if record["station_id"] == "demo-01":
+                    propose(c, record["id"], "cut", time.time(), 1, .43, "zysk ok. 0,4 s, dane syntetyczne")
+                else:
+                    other = c.execute("SELECT id FROM attempts WHERE run_id=? AND id!=? LIMIT 1", (record["run_id"], record["id"])).fetchone()
+                    if other:
+                        propose_contact(c, record, time.time(), 1, .5, other["id"])
+            check_stop(c, record["id"], scenario)
+            if job["count"] >= scenario["race_laps"]:
+                return True
+        job["stage"] = stage
+        last = samples[-1] if samples else {"seq": -1, "t": 0}
+        job["samples"] = demo_lap(job["factor"] * (1 - .004 * (job["lap"] % 3)), .4, lap=job["lap"], seq_start=last["seq"] + 1, start_time=last["t"] + .01)
+        job["index"], job["lap"] = 0, job["lap"] + 1
+    return False
 
 
 def coordinate(p):
@@ -245,6 +281,8 @@ async def demo_loop(db, app=None):
                     first = demo_lap(1.02 if source["id"] == "demo-01" else 1.045, .5)
                     second = demo_lap(1.015, .3, lap=1, seq_start=len(first), start_time=first[-1]["t"] + .01)
                     jobs[source["id"]] = {"samples": first + second, "index": 0, "attempt_id": payload["attempt_id"], "config": actual}
+                    if scenario.get("race_laps"):
+                        jobs[source["id"]].update(samples=[], race=True, lap=0, count=0, factor=1.02 if source["id"] == "demo-01" else 1.025)
                     state.update({"game": "live", "active_attempt": payload["attempt_id"], "car_live": demo_car_state()})
                 elif cmd["kind"] == "stop_session":
                     jobs.pop(source["id"], None)
@@ -266,17 +304,21 @@ async def demo_loop(db, app=None):
                     apply_command_result(db, source["id"], cmd["id"], "succeeded", {"actual": payload, "simulated": True})
             job = jobs.get(source["id"])
             if job:
+                called = "pit_at" in job
                 demo_pit_progress(db, state, job)
+                job["stop"] = job.get("stop") or (called and "pit_at" not in job)
+                finished = demo_race_step(db, job) if job.get("race") else job["index"] >= len(job["samples"])
                 chunk = job["samples"][job["index"]:job["index"] + 35]
-                if chunk:
-                    store_chunk(db, job["attempt_id"], "demo-" + str(job["index"]), chunk)
+                if not finished:
+                    store_chunk(db, job["attempt_id"], "demo-" + str(chunk[0]["seq"]), chunk)
                     job["index"] += len(chunk)
                     state["telemetry"] = chunk[-1]
                     if app is not None:
                         from .extras import record_race_progress
                         record_race_progress(app, db, source["id"], chunk[-1])
                 else:
-                    record_demo_laps(db, job["attempt_id"])
+                    if not job.get("race"):
+                        record_demo_laps(db, job["attempt_id"])
                     finish_attempt(db, job["attempt_id"], "completed", job["config"], "Przyspieszona sesja demonstracyjna · dane syntetyczne")
                     jobs.pop(source["id"], None)
                     state.update({"game": "idle", "active_attempt": None, "car_live": None})

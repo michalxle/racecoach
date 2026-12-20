@@ -17,7 +17,7 @@ def dump(value) -> str:
     return json.dumps(value, ensure_ascii=False, separators=(",", ":"), allow_nan=False)
 
 
-SCHEMA_VERSION = 13
+SCHEMA_VERSION = 14
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS metadata (key TEXT PRIMARY KEY,value TEXT NOT NULL);
 CREATE TABLE IF NOT EXISTS users (
@@ -106,6 +106,12 @@ CREATE TABLE IF NOT EXISTS incidents (
  created REAL NOT NULL
 );
 CREATE INDEX IF NOT EXISTS incidents_attempt ON incidents(attempt_id,t);
+CREATE TABLE IF NOT EXISTS penalties (
+ id TEXT PRIMARY KEY, attempt_id TEXT NOT NULL REFERENCES attempts(id), other_id TEXT REFERENCES attempts(id), kind TEXT NOT NULL,
+ seconds INTEGER NOT NULL, status TEXT NOT NULL, lap INTEGER, reason TEXT NOT NULL DEFAULT '', at REAL NOT NULL,
+ progress REAL, auto INTEGER NOT NULL, created REAL NOT NULL, decided REAL, decided_by TEXT
+);
+CREATE INDEX IF NOT EXISTS penalties_attempt ON penalties(attempt_id,status);
 CREATE TABLE IF NOT EXISTS car_events (
  id TEXT PRIMARY KEY, attempt_id TEXT NOT NULL REFERENCES attempts(id), kind TEXT NOT NULL, assist TEXT,
  stage TEXT NOT NULL DEFAULT '', lap_no INTEGER NOT NULL, stint INTEGER NOT NULL, t REAL NOT NULL,
@@ -225,6 +231,9 @@ class Database:
             # facts: fakty z okrążenia do oceny według zasad instruktora (NULL = starszy agent).
             if "facts" not in lap_columns:
                 self.connection.execute("ALTER TABLE laps ADD COLUMN facts TEXT")
+            # stage: etap sesji, w którym przejechano okrążenie – practice, qualify albo race (NULL = starszy agent).
+            if "stage" not in lap_columns:
+                self.connection.execute("ALTER TABLE laps ADD COLUMN stage TEXT")
             # note: uwaga instruktora przy ostatniej zmianie statusu pozycji planu (widoczna dla kursanta).
             item_columns = {row[1] for row in self.connection.execute("PRAGMA table_info(plan_items)")}
             if "note" not in item_columns:

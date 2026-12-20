@@ -303,10 +303,10 @@ def pack_phrases():
     extra = [PIT_SHORT_PHRASE, "Wezwanie do boksu odwołane. Jedź dalej.", *VOID_LAP.values()]
     extra += [t.format(d=seconds(tenth * 100)) for texts in BETTER.values() for t in texts for tenth in range(0, 11)]
     extra += [message_phrase(t) for t in ("Zjedź do boksu", "Ostatnie okrążenie", "Świetnie, utrzymaj tempo", "Płynniej na wyjściu z zakrętów")]
-    return list(dict.fromkeys(session_phrases(range(1, 21)) + extra))
+    return list(dict.fromkeys(session_phrases(range(1, 21), race=True) + extra))
 
 
-def session_phrases(corners=range(1, 9)):
+def session_phrases(corners=range(1, 9), race=False):
     """Typowe frazy sesji – nagrywane z wyprzedzeniem, żeby w trakcie jazdy nie czekać na sieć."""
     phrases = [FIRST_LAP, *INVALID_LAP, START_PHRASE, FINISH_PHRASE, TARGETS_PHRASE, GO_PHRASE, LAST_MINUTE_PHRASE, TIME_OVER_PHRASE, END_PHRASE, PIT_REMIND_PHRASE,
                PIT_DRIVE_THROUGH_PHRASE, PIT_STOPPED_PHRASE, PIT_DONE_PHRASE, PIT_MISMATCH_PHRASE,
@@ -317,6 +317,10 @@ def session_phrases(corners=range(1, 9)):
             phrases += [_fill(t, n) for t in templates]
     for count in (3, 5, 10):
         phrases.append(countdown_phrase(count))
+    if race:
+        phrases += RACE_PHRASES + [position_phrase(n, better) for n in range(1, 13) for better in (True, False)]
+        phrases += [penalty_phrase({"title": title, "seconds": s}) for title, s in (("Falstart", 10), ("Ścięcie toru", 3), ("Kontakt z autem", 5),
+                                                                                   ("Brak obowiązkowego postoju", 30))]
     return list(dict.fromkeys(phrases))
 
 
@@ -327,6 +331,28 @@ LAST_MINUTE_PHRASE = "Została ostatnia minuta jazdy."
 TIME_OVER_PHRASE = "Czas minął. Dokończ to okrążenie, potem zakończymy sesję."
 END_PHRASE = "Koniec jazdy. Dobra robota!"
 GO_PHRASE = "Start!"
+QUALIFY_PHRASE = "Kwalifikacje rozpoczęte. Liczy się najlepsze czyste okrążenie."
+QUALIFY_MINUTE_PHRASE = "Została ostatnia minuta kwalifikacji."
+RACE_PHRASE = "Czas na wyścig. Kliknij ikonę kierownicy i czekaj na światła."
+LAST_LAP_PHRASE = "Ostatnie okrążenie."
+RACE_PHRASES = [QUALIFY_PHRASE, QUALIFY_MINUTE_PHRASE, RACE_PHRASE, LAST_LAP_PHRASE]
+
+
+def position_phrase(position, better):
+    if position == 1:
+        return "Prowadzisz w wyścigu."
+    if position > len(ORDINALS):
+        place = f"miejsce numer {position}"
+    else:
+        word = ORDINALS[position - 1]
+        place = (word[:-1] + "e" if word.endswith("y") else word + "e") + " miejsce"
+    return f"Awans na {place}." if better else f"Spadek na {place}."
+
+
+def penalty_phrase(penalty):
+    n = int(penalty["seconds"])
+    reason = penalty.get("reason") if penalty.get("title") == "Kara instruktora" else penalty.get("title")
+    return f"Kara: {n} {plural(n, 'sekunda', 'sekundy', 'sekund')}. {reason}".rstrip(" .") + "."
 
 
 def cache_name(voice, text):

@@ -11,6 +11,7 @@ from fastapi import Depends
 
 from .app import user
 from .lap_rules import DRILL, PIT
+from .race import attempt_result
 from .targets import check
 
 
@@ -51,6 +52,7 @@ def register_summary(app, db):
         targets = criteria(db, attempt)
         return {"laps": summary.get("laps", 0), "vs": summary.get("vs", ""), "corners": summary.get("corners") or [], "drill": summary.get("drill"),
                 "goal": attempt["goal"] or summary.get("goal") or "", "goal_edited": bool(attempt["goal"]), "targets": targets,
+                "race": attempt_result(db, attempt),
                 "met": all(t["done"] for t in targets) if targets else None,
                 # Przed oceną w notatce bywa powód zakończenia jazdy, a nie uwaga instruktora.
                 "note": attempt["note"] if json.loads(attempt["result"]).get("decision") else ""}

@@ -54,6 +54,11 @@ class LapTracker:
         """Kontakt z barierą/autem albo najazd na tarkę na bieżącym okrążeniu."""
         self._facts[kind] = self._facts.get(kind, 0) + 1
 
+    @property
+    def outlap(self) -> bool:
+        """Bieżące okrążenie to wyjazd z boksu na początku sesji."""
+        return self._lap_outlap
+
     def reset(self) -> None:
         self._completed: int | None = None
         self._segment: int | None = None

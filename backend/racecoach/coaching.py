@@ -17,6 +17,7 @@ from .app import instructor, require_row, station, user
 from .db import dump
 from .lap_rules import get_rules, judge
 from .models import LapEvent, MessageIn, OverlayLayout
+from .race import check_stop, update_scenario
 from .telemetry import load_samples, split_laps
 
 TRACE_POINTS = 500
@@ -105,8 +106,9 @@ def classification(db, run_id, race_laps):
         counted = laps[:race_laps] if race_laps else laps
         valid = [l["time_ms"] for l in counted if l["valid"]]
         stops = db.one("SELECT COUNT(*) AS n FROM car_events WHERE attempt_id=? AND kind='pit' AND stage='serviced'", (row["id"],))["n"]
+        penalty = db.one("SELECT COALESCE(SUM(seconds),0) AS s FROM penalties WHERE attempt_id=? AND status='approved'", (row["id"],))["s"] if race_laps else 0
         result.append({"attempt_id": row["id"], "trainee_id": row["trainee_id"], "trainee_name": row["trainee_name"], "station_name": row["station_name"],
-                       "laps": len(counted), "total_ms": sum(l["time_ms"] for l in counted),
+                       "laps": len(counted), "total_ms": sum(l["time_ms"] for l in counted) + (penalty * 1000 if counted else 0), "penalty_s": penalty,
                        "best_ms": min(valid) if valid else None, "pit_stops": stops, "finished": bool(race_laps) and len(counted) >= race_laps})
     result.sort(key=lambda r: (not r["finished"], -r["laps"], r["total_ms"]))
     leader = result[0] if result else None
@@ -220,28 +222,27 @@ def register_coaching_routes(app, db):
         rules = get_rules(db)
         with db.transaction() as c:
             c.execute("INSERT OR IGNORE INTO laps(attempt_id,lap_no,lap,time_ms,valid,offtracks,reason,tips,trace,created,outlap,race_lap,"
-                      "stint,mixed,car,facts) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
+                      "stint,mixed,car,facts,stage) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
                       (attempt_id, body.lap_no, body.lap, body.time_ms, int(body.valid), body.offtracks, body.reason,
                        dump(body.tips), dump(body.trace) if body.trace else None, time.time(), int(body.outlap),
                        None if body.race_lap is None else int(body.race_lap), body.stint, int(body.mixed),
-                       dump(body.car) if body.car else None, None if body.facts is None else dump(body.facts)))
+                       dump(body.car) if body.car else None, None if body.facts is None else dump(body.facts), body.stage))
             # Ostatnie słowo ma centrala: zasady mogły się zmienić w trakcie jazdy albo okrążenie czekało w kolejce offline.
             judge(c, rules, "attempt_id=? AND lap_no=?", (attempt_id, body.lap_no))
             if body.race_lap:
                 # Wyścig ruszył bez sygnału z panelu (serwer sam przeszedł do wyścigu): zapisujemy start,
                 # żeby panel pokazał pozycje i nie proponował już sygnału.
-                run = c.execute("SELECT id,scenario FROM runs WHERE id=?", (record["run_id"],)).fetchone()
-                scenario = json.loads(run["scenario"])
-                if scenario.get("grid_start") and not scenario.get("race_started_at"):
-                    scenario["race_started_at"] = time.time()
-                    c.execute("UPDATE runs SET scenario=? WHERE id=?", (dump(scenario), run["id"]))
+                scenario = json.loads(c.execute("SELECT scenario FROM runs WHERE id=?", (record["run_id"],)).fetchone()[0])
+                if scenario.get("grid_start"):
+                    update_scenario(c, record["run_id"], race_started_at=time.time())
+            check_stop(c, attempt_id, json.loads(c.execute("SELECT scenario FROM runs WHERE id=?", (record["run_id"],)).fetchone()[0]))
         return {"ok": True}
 
     @app.get("/api/attempts/{attempt_id}/coach")
     def attempt_coach(attempt_id: str, current=Depends(user)):
         from .training import can_read_attempt
         can_read_attempt(db, attempt_id, current, whole=True)
-        rows = db.all("SELECT lap_no,lap,time_ms,valid,outlap,offtracks,reason,tips,stint,mixed,car FROM laps WHERE attempt_id=? ORDER BY lap_no", (attempt_id,))
+        rows = db.all("SELECT lap_no,lap,time_ms,valid,outlap,offtracks,reason,tips,stint,mixed,car,stage FROM laps WHERE attempt_id=? ORDER BY lap_no", (attempt_id,))
         for row in rows:
             row["tips"] = json.loads(row["tips"])
             row["valid"], row["outlap"] = bool(row["valid"]), bool(row["outlap"])

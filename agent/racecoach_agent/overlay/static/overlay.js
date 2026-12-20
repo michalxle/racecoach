@@ -17,6 +17,7 @@ const EDIT = (CENTRAL && !GAME) || LOCAL_EDIT;      // przeciąganie zapisuje uk
 const DEFAULTS = {
   'w-delta': { x: 0.5, y: 0.12, center: true },
   'w-times': { x: 0.02, y: 0.03 },
+  'w-race': { x: 0.02, y: 0.24 },
   'w-map': { x: 0.80, y: 0.62 },
   'w-tips': { x: 0.02, y: 0.66 },
   'w-msg': { x: 0.73, y: 0.03 },
@@ -66,7 +67,7 @@ function applyLayout(layout) {
   layoutId = layout.id;
   settings.pos = layout.pos || {};
   settings.off = layout.off || {};
-  for (const w of document.querySelectorAll('.widget')) w.hidden = !!settings.off[w.id];
+  for (const w of document.querySelectorAll('.widget')) w.hidden = !!settings.off[w.id] || (w.id === 'w-race' && !raceVisible());
   for (const cb of document.querySelectorAll('#toggles input')) cb.checked = !settings.off[cb.dataset.w];
   placeAll();
 }
@@ -218,6 +219,7 @@ let startShownUntil = 0;
 function renderCountdown(race) {
   const box = $('#countdown');
   if (!race || race.waiting === undefined) { box.textContent = ''; box.className = 'countdown'; return; }
+  if (race.stage === 'qualify') { box.textContent = ''; box.className = 'countdown'; return; }
   if (race.waiting) { box.textContent = 'Czekaj na sygnał startu'; box.className = 'countdown wait'; return; }
   if (race.go_in != null && race.go_in > 0) {
     box.textContent = String(Math.ceil(race.go_in)); box.className = 'countdown count';
@@ -227,6 +229,33 @@ function renderCountdown(race) {
   if (performance.now() < startShownUntil) { box.textContent = 'START!'; box.className = 'countdown go'; return; }
   box.textContent = ''; box.className = 'countdown';
 }
+// Okienko wyścigu poza wyścigiem znika; w edytorze układu zostaje, żeby dało się je ustawić.
+function raceVisible() { return EDIT || !!(st && st.race); }
+const STAGE = { practice: 'ROZGRZEWKA', qualify: 'KWALIFIKACJE', race: 'WYŚCIG' };
+function raceCar(label, car) {
+  if (!car) return '';
+  const gap = car.gap_s == null ? '—' : `${car.gap_s.toFixed(1).replace('.', ',')} s`;
+  return `<i>${label}</i><span>${esc(car.name)}</span><b class="mono">${gap}</b>`;
+}
+function renderRace(race) {
+  const box = $('#w-race'), hidden = !!settings.off['w-race'] || !raceVisible();
+  if (box.hidden !== hidden) { box.hidden = hidden; if (!hidden) place(box); }
+  if (hidden) return;
+  const r = race || {}, table = r.table || {};
+  const left = Math.max(0, (r.laps || 0) - (r.count || 0));
+  setText($('#r-stage'), STAGE[r.stage] || 'WYŚCIG');
+  setText($('#r-left'), r.stage === 'race' ? (r.done ? 'META' : left === 1 ? 'OSTATNIE OKR.' : `JESZCZE ${left} OKR.`)
+    : r.stage === 'qualify' && r.left_s != null ? `${Math.floor(r.left_s / 60)}:${String(r.left_s % 60).padStart(2, '0')}` : '');
+  setText($('#r-pos'), table.position ? String(table.position) : '—');
+  setText($('#r-of'), table.position ? `z ${table.drivers}` : '');
+  setHtml($('#r-ahead'), raceCar('Przed', table.ahead));
+  setHtml($('#r-behind'), raceCar('Za', table.behind));
+  const notes = [];
+  if (table.penalty_s) notes.push(`Kary +${table.penalty_s} s`);
+  if (r.stop === false && r.stage === 'race') notes.push('Wymagany postój w boksie');
+  if (r.stop === true) notes.push('Postój zaliczony');
+  setText($('#r-note'), notes.join(' · '));
+}
 function renderStatic() {
   if (!st) return;
   const lv = st.live || {};
@@ -235,10 +264,11 @@ function renderStatic() {
   const lapNo = (lv.lap_no || 0) + 1;
   // W wyścigu liczą się tylko okrążenia wyścigu (bez wyjazdu z boksu i bez rozgrzewki przed sygnałem).
   const raceLap = race && race.laps ? Math.min((race.count || 0) + 1, race.laps) : null;
-  setText($('#t-lap'), !st.active ? 'BRAK SESJI' : race && race.waiting ? 'ROZGRZEWKA'
+  setText($('#t-lap'), !st.active ? 'BRAK SESJI' : race && race.waiting ? (STAGE[race.stage] || 'ROZGRZEWKA')
     : raceLap ? `OKRĄŻENIE ${raceLap}/${race.laps}` : `OKRĄŻENIE ${lapNo}`);
-  setText($('#t-pos'), race && race.done ? 'META' : race ? 'WYŚCIG' : '');
+  setText($('#t-pos'), race && race.done ? 'META' : race && !race.waiting ? 'WYŚCIG' : '');
   renderCountdown(race);
+  renderRace(race);
   setText($('#t-last'), fmtMs(lv.last_ms));
   setStyle($('#t-last'), 'color', lv.last_ms && lv.last_valid === false ? 'var(--red)' : '');
   setText($('#t-best'), fmtMs(lv.best_ms));

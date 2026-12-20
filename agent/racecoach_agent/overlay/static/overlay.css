@@ -63,6 +63,15 @@ body.game .widget { cursor: default; pointer-events: none; }
 .t-grid .mono { font-size: 15px; }
 .t-grid .best { color: #c9a2ff; }
 
+#w-race { width: 250px; }
+.r-place { display: flex; align-items: baseline; gap: 8px; color: var(--muted); }
+.r-place b { color: #fff; font-size: 40px; line-height: 1; }
+.r-car { display: flex; gap: 8px; align-items: baseline; margin-top: 5px; font-size: 14px; }
+.r-car i { width: 38px; color: var(--muted); font-size: 12px; font-style: normal; }
+.r-car span { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.r-note { margin-top: 7px; color: var(--warn); font-size: 13px; }
+.r-car:empty, .r-note:empty { display: none; }
+
 #w-map { padding: 8px; }
 #w-map canvas { display: block; width: 240px; height: 240px; }
 

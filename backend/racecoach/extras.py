@@ -8,6 +8,7 @@ import bisect
 import json
 import threading
 import time
+import unicodedata
 import zlib
 from collections import deque
 
@@ -18,8 +19,10 @@ from .app import instructor, require_row, station, user
 from .db import dump, uid
 from .lap_rules import get_rules, judge
 from .models import IncidentBatch, KeepQuick, QueueEntry, RunCreate, SessionTemplate
+from .race import propose_contact, stage_of, update_scenario
 
 COUNTDOWN_S = 5
+CONTACT_FRESH_S = 5
 HISTORY_S = 900  # ile sekund historii dystansu trzymać do liczenia różnic
 
 
@@ -116,6 +119,15 @@ class RaceTracker:
             row["distance"] = round(row["distance"], 3)
         return rows
 
+    def interval(self, ahead_id, attempt_id):
+        """Ile sekund wcześniej auto z przodu było w miejscu, w którym jest teraz ten kierowca; None = nie wiadomo."""
+        with self.lock:
+            own, ahead = ((self.riders.get(i) or {}).get("history") for i in (attempt_id, ahead_id))
+            if not own or not ahead:
+                return None
+            passed = self._time_at(list(ahead), own[-1][1])
+            return None if passed is None else round(max(0.0, own[-1][0] - passed), 1)
+
 
 def race_started(scenario):
     return bool(scenario.get("race_laps")) and (not scenario.get("grid_start") or bool(scenario.get("race_started_at")))
@@ -139,7 +151,7 @@ def live_standings(app, db, run_id):
     laps = {r["attempt_id"]: r for r in classification(db, run_id, scenario.get("race_laps"))}
     entries = [{"attempt_id": a["id"], "name": a["name"], "station": a["station"],
                 "laps": laps.get(a["id"], {}).get("laps", 0), "best_ms": laps.get(a["id"], {}).get("best_ms"),
-                "finished": laps.get(a["id"], {}).get("finished", False)}
+                "finished": laps.get(a["id"], {}).get("finished", False), "penalty_s": laps.get(a["id"], {}).get("penalty_s", 0)}
                for a in db.all(f"SELECT a.id,{PUBLIC_NAME} AS name,s.name AS station FROM attempts a JOIN users u ON u.id=a.trainee_id "
                                "JOIN stations s ON s.id=a.station_id WHERE a.run_id=?", (run_id,))]
     rows = app.state.race_tracker.standings(entries)
@@ -151,6 +163,13 @@ def live_standings(app, db, run_id):
         if row["finished"]:
             gap = laps[row["attempt_id"]]["gap_ms"]
             row["gap_s"] = round(gap / 1000, 1) if gap and position > 1 else None
+        ahead = rows[position - 2] if position > 1 else None
+        if not ahead:
+            row["interval_s"] = None
+        elif row["finished"] and ahead["finished"]:
+            row["interval_s"] = round((laps[row["attempt_id"]]["total_ms"] - laps[ahead["attempt_id"]]["total_ms"]) / 1000, 1)
+        else:
+            row["interval_s"] = app.state.race_tracker.interval(ahead["attempt_id"], row["attempt_id"])
     return rows
 
 
@@ -212,10 +231,18 @@ def current_version(db, exercise_id):
     return exercise
 
 
+def rival_by_name(db, attempt, name):
+    """Uczestnik o nazwie podanej przez grę. Gra gubi czasem polskie znaki, więc porównujemy same litery łacińskie i cyfry."""
+    plain = lambda text: "".join(c for c in unicodedata.normalize("NFKD", text.casefold().replace("ł", "l")) if c.isascii() and c.isalnum())  # noqa: E731
+    found = [r for r in db.all(f"SELECT a.id,{PUBLIC_NAME} AS name FROM attempts a JOIN users u ON u.id=a.trainee_id WHERE a.run_id=? AND a.id!=?",
+                               (attempt["run_id"], attempt["id"])) if plain(r["name"]) == plain(name)]
+    return (found[0]["id"], found[0]["name"]) if len(found) == 1 else None
+
+
 def nearest_rival(db, attempt, x, z, radius=25.0):
-    """Kto był najbliżej w chwili kontaktu (ostatnia pozycja z sygnału życia innych stanowisk tej sesji)."""
-    best, name = radius, ""
-    for row in db.all(f"SELECT {PUBLIC_NAME} AS name,s.state,s.last_seen FROM attempts a JOIN users u ON u.id=a.trainee_id "
+    """(próba, nazwa) najbliższego kierowcy w chwili kontaktu: ostatnia pozycja z sygnału życia innych stanowisk tej sesji."""
+    best, found = radius, (None, "")
+    for row in db.all(f"SELECT a.id,{PUBLIC_NAME} AS name,s.state,s.last_seen FROM attempts a JOIN users u ON u.id=a.trainee_id "
                       "JOIN stations s ON s.id=a.station_id WHERE a.run_id=? AND a.id!=? AND a.status='running'",
                       (attempt["run_id"], attempt["id"])):
         live = json.loads(row["state"] or "{}").get("telemetry") or {}
@@ -223,8 +250,8 @@ def nearest_rival(db, attempt, x, z, radius=25.0):
             continue
         distance = ((live["x"] - x) ** 2 + (live["z"] - z) ** 2) ** .5
         if distance < best:
-            best, name = distance, row["name"]
-    return name
+            best, found = distance, (row["id"], row["name"])
+    return found
 
 
 def register_extras(app, db):
@@ -318,15 +345,24 @@ def register_extras(app, db):
         if record["station_id"] != source["id"]:
             raise HTTPException(403, "Próba należy do innego stanowiska")
         rules = get_rules(db)
+        scenario = json.loads(require_row(db, "runs", record["run_id"])["scenario"])
         with db.transaction() as c:
             for inc in body.incidents:
-                if inc.kind == "contact_car" and not inc.other:
-                    inc.other = nearest_rival(db, record, inc.x, inc.z)
+                rival = None
+                if inc.kind == "contact_car":
+                    rival = rival_by_name(db, record, inc.other) if inc.other else None
+                    # Pozycje są aktualne tylko teraz: kontakt z kolejki offline wskazałby przypadkową osobę.
+                    if not rival and not inc.other and (inc.at is None or abs(time.time() - inc.at) < CONTACT_FRESH_S):
+                        rival = nearest_rival(db, record, inc.x, inc.z)
+                    if rival:
+                        inc.other = rival[1]
                 # Ponowna wysyłka tej samej porcji z kolejki offline nie duplikuje incydentu.
                 if c.execute("SELECT 1 FROM incidents WHERE attempt_id=? AND kind=? AND t=?", (attempt_id, inc.kind, inc.t)).fetchone():
                     continue
                 c.execute("INSERT INTO incidents VALUES (?,?,?,?,?,?,?,?,?,?,?)",
                           (uid(), attempt_id, inc.kind, inc.lap_no, inc.progress, inc.x, inc.z, inc.speed, inc.other, inc.t, time.time()))
+                if inc.kind == "contact_car" and inc.race_lap and scenario.get("race_laps") and not scenario.get("virtual_race"):
+                    propose_contact(c, record, inc.at or time.time(), inc.race_lap, inc.progress, rival[0] if rival else None)
             # Kontakt potwierdzony tuż po mecie dotyczy okrążenia, które centrala mogła już ocenić.
             for lap_no in {inc.lap_no for inc in body.incidents if inc.kind != "offtrack"}:
                 judge(c, rules, "attempt_id=? AND lap_no=?", (attempt_id, lap_no))
@@ -372,19 +408,20 @@ def register_extras(app, db):
             raise HTTPException(409, "Ta sesja nie jest wyścigiem ze startem na sygnał")
         if scenario.get("race_started_at"):
             raise HTTPException(409, "Wyścig już wystartował")
+        if scenario.get("qualify_min") and stage_of(scenario) == "practice":
+            raise HTTPException(409, "Najpierw rozpocznij kwalifikacje")
         countdown = COUNTDOWN_S
         if scenario.get("connection"):
             # Wspólny serwer: przejście z rozgrzewki do sesji wyścigu – AC ustawia auta na polach i zapala światła.
             try:
-                app.state.server_manager.race_start(run_id)
+                app.state.server_manager.race_start(run_id, 2 if scenario.get("qualify_min") else 1)
             except Exception as exc:
                 raise HTTPException(409, "Serwer AC nie rozpoczął wyścigu: " + str(exc))
             countdown = 0
         go_at = time.time() + countdown
         from .training import enqueue
         with db.transaction() as c:
-            scenario["race_started_at"] = go_at
-            c.execute("UPDATE runs SET scenario=? WHERE id=?", (dump(scenario), run_id))
+            go_at = update_scenario(c, run_id, race_started_at=go_at)["race_started_at"]
             for p in db.all("SELECT id,station_id FROM attempts WHERE run_id=? AND status='running'", (run_id,)):
                 enqueue(c, p["station_id"], "race_start", {"run_id": run_id, "attempt_id": p["id"], "go_at": go_at,
                                                            "server_time": time.time(), "countdown": countdown}, ttl=30)

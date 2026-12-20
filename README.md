@@ -92,6 +92,9 @@ potrzebny jest własny reverse proxy HTTPS i `RACECOACH_SECURE_COOKIES=1`.
 - Wyścig startujący na sygnał instruktora (odliczanie, a na serwerze AC start z pól) z pozycjami
   i stratami na żywo; incydenty (wyjazdy, kontakty) na mapie; powtórka sesji z suwakiem czasu;
   porównanie dwóch kursantów; raport PDF kursanta.
+- Weekend wyścigowy: rozgrzewka, kwalifikacje i wyścig w jednej sesji serwera AC; propozycje kar (falstart,
+  ścięcie toru, kontakt, brak obowiązkowego postoju) do zatwierdzenia jednym kliknięciem, kary własne i wynik
+  z karami; w grze okienko z miejscem i różnicami oraz krótki komentarz głosowy.
 - W grze: duch najlepszego przejazdu jako auto na torze, strzałki do boksu na asfalcie i odtwarzanie przejazdów (CSP) i komunikaty głosowe
   (naturalny głos neuronowy Zofia/Marek, bez internetu syntezator Windows).
 - **Pakiety stanowisk z panelu:** instalacja, naprawa i aktualizacja Custom Shaders Patch, nakładek, głosu i sterownika bazy DD

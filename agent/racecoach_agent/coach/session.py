@@ -17,6 +17,7 @@ from dataclasses import replace
 from .coach import SOURCE_LABEL, Coach
 from .drill import DrillTracker
 from .laps import LapEvent, LapTracker
+from .race import QUALIFY, RACE, STAGES, CutWatch, StopWatch
 from .snapshot import AC_LIVE, AC_PAUSE, AcSnapshot
 from .targets import check
 from .trace import LapRecorder, Trace, build_trace
@@ -26,13 +27,21 @@ log = logging.getLogger("racecoach.coach")
 
 class LiveSession:
     def __init__(self, attempt_id, *, reference=None, info=None, race_laps=None, pb_ms=None, grid_start=False, lap_rules=None,
-                 pit_time_s=0, targets=None, drill=None, track_length=0):
+                 pit_time_s=0, targets=None, drill=None, track_length=0, required_stop=False, server=False):
         self.attempt_id = attempt_id
         self.info = dict(info or {})
         self.race_laps = race_laps
         # Wyścig na sygnał: liczą się tylko okrążenia rozpoczęte po sygnale (czas ścienny race_go).
         self.grid_start = bool(grid_start and race_laps)
         self.race_go = None
+        # Etapy w sesji serwera gry (rozgrzewka, kwalifikacje, wyścig); w jeździe bez serwera gra ma tylko trening.
+        self.server = bool(server)
+        self.required_stop = bool(required_stop and race_laps)
+        self.cuts, self.stops = CutWatch(), StopWatch()
+        self.race_events, self.notices = [], []
+        self.session_type, self.time_left_ms = None, None
+        self._race_seen = None
+        self._minute_said = self._last_lap_said = False
         self.lap_started_at = time.time()
         self._last_completed = None
         self._segment = None
@@ -90,10 +99,11 @@ class LiveSession:
             # Nowa sesja w grze (np. start wyścigu na serwerze), także bez ukończonego okrążenia rozgrzewki:
             # okrążenie zaczyna się teraz.
             self.lap_started_at = now
-            if self.grid_start and self.race_go is None and snap.session_type == 2:
-                # Serwer sam przeszedł do wyścigu (np. skończył się czas rozgrzewki): to jest start.
+            if self.grid_start and self.race_go is None and snap.session_type == RACE:
+                # Serwer sam przeszedł do wyścigu (np. skończył się czas kwalifikacji): to jest start.
                 with self.lock:
                     self.race_go = now
+        self._watch_stage(snap, now)
         self._last_completed = snap.completed_laps
         self._segment = snap.segment
         if self.drill:
@@ -111,6 +121,7 @@ class LiveSession:
             self.lap_started_at = now
         fast = not (snap.in_pit or snap.in_pit_lane or self.tracker.lap_from_pit)
         delta = self.coach.delta(snap.spline, snap.current_ms) if fast else None
+        self._watch_race(snap, delta)
         with self.lock:
             self.state = "in_pit" if snap.in_pit or snap.in_pit_lane else "on_track"
             self.live = {"laps": snap.completed_laps, "lap_no": self.tracker.lap_no, "current_ms": snap.current_ms,
@@ -120,6 +131,66 @@ class LiveSession:
                          "vx": None if snap.vx is None else round(snap.vx, 2),
                          "vz": None if snap.vz is None else round(snap.vz, 2),
                          "tyres_out": snap.tyres_out, "t": int(time.monotonic() * 1000)}
+
+    # ------------------------------------------------------------------ etapy i przewinienia
+    def _watch_stage(self, snap, now):
+        before, self.session_type, self.time_left_ms = self.session_type, snap.session_type, snap.time_left_ms
+        if not (self.server and self.grid_start):
+            return
+        if snap.session_type == RACE and self.race_go is None:
+            # Gra wczytała się dopiero w trakcie wyścigu. Chwila zwłoki odsiewa pamięć po poprzedniej grze.
+            self._race_seen = self._race_seen or now
+            if now - self._race_seen >= 2:
+                with self.lock:
+                    self.race_go = self.lap_started_at = self._race_seen
+        elif snap.session_type != RACE:
+            self._race_seen = None
+        if before not in (None, snap.session_type) and snap.session_type in (QUALIFY, RACE):
+            self.notices.append(STAGES[snap.session_type])
+        if snap.session_type == QUALIFY and not self._minute_said and snap.time_left_ms and 0 < snap.time_left_ms <= 60000 and snap.current_ms > 0:
+            self._minute_said = True
+            self.notices.append("qualify_minute")
+
+    @property
+    def racing(self):
+        """Czy bieżące okrążenie jest okrążeniem wyścigu."""
+        if not self.race_laps or self.finished:
+            return False
+        if self.grid_start:
+            return self._race_lap(self.lap_started_at)
+        return not self.tracker.outlap or self._carry is not None or bool(self._crossing_ms)
+
+    @property
+    def stage(self):
+        """practice, qualify, race albo None, gdy jazda nie jest wyścigiem."""
+        if not self.race_laps:
+            return None
+        if not self.grid_start or (self.race_go is not None and self.race_go <= time.time()):
+            return "race"
+        return "qualify" if self.server and self.session_type == QUALIFY else "practice"
+
+    def _watch_race(self, snap, delta):
+        racing = self.racing
+        self.stops.update(snap, racing)
+        cut = self.cuts.update(snap, delta, self.tracker.lap_no, racing)
+        if cut:
+            self.add_race_event("cut", **cut)
+        if racing and self.race_laps > 1 and self.race_count == self.race_laps - 1 and not self._last_lap_said:
+            self._last_lap_said = True
+            self.notices.append("last_lap")
+
+    def add_race_event(self, kind, **data):
+        with self.lock:
+            self.race_events.append({"kind": kind, "lap": self.race_count + 1, **data})
+
+    def take_race_events(self):
+        with self.lock:
+            out, self.race_events = self.race_events, []
+        return out
+
+    def take_notices(self):
+        out, self.notices = self.notices, []
+        return out
 
     def _drill(self, snap):
         """Ćwiczenie zakrętu: próba od wjazdu do wyjazdu z odcinka, ocena od razu we wskazówkach."""
@@ -165,6 +236,8 @@ class LiveSession:
         """Tuż przed przeładowaniem gry w boksie: czas przejechany na tym okrążeniu nie może przepaść."""
         if not self.race_laps:
             return
+        if self.racing:
+            self.stops.mark()
         with self.lock:
             self._carry = {"ms": (self._carry or {}).get("ms", 0) + int(self.live.get("current_ms") or 0), "ready": False,
                            "stops": (self._carry or {}).get("stops", 0) + 1, "spline": None}
@@ -204,6 +277,8 @@ class LiveSession:
     def arm_race(self, go_at):
         """Sygnał startu (czas ścienny agenta): okrążenia rozpoczęte od tej chwili są okrążeniami wyścigu."""
         with self.lock:
+            if self.race_go is not None and self.session_type == RACE:
+                return      # gra już przeszła do wyścigu; późniejsza chwila z centrali unieważniłaby pierwsze okrążenie
             self.race_go = go_at
 
     def update_car(self, car):
@@ -263,9 +338,14 @@ class LiveSession:
             if analysis is not None and previous and previous != self.coach.label:
                 note = f"Nowy cel delty: {self.coach.label} (wcześniej: {previous})."
                 analysis = {**analysis, "ref_change": note, "summary": f"{analysis.get('summary', '')} {note}".strip()}
+        race_lap = self._race_lap(started) if self.grid_start else None
+        counts = race_lap if self.grid_start else not lap.outlap
+        if self.race_laps and counts and self.stops.take_lap():
+            lap = replace(lap, facts={**lap.facts, "stop": True})
+        stage = None if not self.race_laps else "race" if counts else "qualify" if self.server and self.session_type == QUALIFY else "practice"
         event = {"lap_no": lap.lap_no, "lap": max(0, (self.tracker._completed or 1) - 1 + (snap.lap_offset if snap is not None else 0)), "time_ms": lap.time_ms,
                  "valid": lap.valid, "offtracks": lap.offtracks, "reason": lap.reason, "outlap": lap.outlap,
-                 "race_lap": self._race_lap(started) if self.grid_start else None,
+                 "race_lap": race_lap, "stage": stage,
                  "tips": analysis or {}, "facts": lap.facts,
                  # Przebieg także niezaliczonego okrążenia: po zmianie zasad może się okazać rekordem.
                  "trace": trace.to_dict() if trace is not None and lap.reason != "boks" else None}
@@ -278,7 +358,7 @@ class LiveSession:
                 self.tips = {"lap_no": lap.lap_no, **analysis, "valid": lap.valid, "outlap": lap.outlap,
                              "reason": lap.reason, "time_ms": lap.time_ms}
             self.events.append(event)
-            if event["race_lap"] if self.grid_start else not lap.outlap:
+            if counts:
                 self.race_count += 1
             if self.race_laps and self.race_count >= self.race_laps:
                 self.finished = True
@@ -324,7 +404,11 @@ class LiveSession:
                     "race": self._race_state() if self.race_laps else None}
 
     def _race_state(self):
-        state = {"laps": self.race_laps, "done": self.finished, "count": self.race_count}
+        state = {"laps": self.race_laps, "done": self.finished, "count": self.race_count, "stage": self.stage}
+        if self.required_stop:
+            state["stop"] = self.stops.done
+        if state["stage"] == "qualify" and self.time_left_ms is not None:
+            state["left_s"] = max(0, round(self.time_left_ms / 1000))
         if self.grid_start:
             go_in = None if self.race_go is None else self.race_go - time.time()
             state.update(waiting=self.race_go is None, go_in=round(go_in, 1) if go_in is not None and go_in > 0 else None)

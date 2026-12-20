@@ -9,6 +9,7 @@
 #   RaceCoachCzasy     – bieżące, ostatnie, najlepsze okrążenie i rekord
 #   RaceCoachMapa      – minimapa z najbliższym fragmentem toru
 #   RaceCoachWskazowki – wskazówki po okrążeniu
+#   RaceCoachWyscig    – miejsce, różnice, okrążenia do mety i kary
 
 import os
 import sys

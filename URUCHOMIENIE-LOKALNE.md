@@ -257,6 +257,7 @@ w jeździe grupowej duża mapa z klasyfikacją, na dole kolejka. Widać nicki, a
 | Czasy | bieżące okrążenie (w wyścigu „3/10”), ostatnie (czerwone, gdy nieważne), najlepsze w sesji, rekord kursanta |
 | Minimapa | mapa toru z gry (`map.png`) obrócona w kierunku jazdy, z numerami zakrętów |
 | Wskazówki | po każdym okrążeniu 1–2 zakręty z największą stratą i przyczyna, np. „Zakręt 3, strata 0,26 s – hamujesz ok. 25 m za wcześnie” |
+| Wyścig | tylko w wyścigu: miejsce, różnica do auta z przodu i z tyłu, okrążenia do mety, kary i obowiązkowy postój |
 | Instruktor | cel jazdy, kryteria zaliczenia z postępem i wiadomości z panelu |
 
 **Wzorzec do delty i wskazówek:** wzorzec ćwiczenia ustawiony w Analizie → rekord kursanta w tym
@@ -319,6 +320,28 @@ lokalnie na każdym stanowisku), z serwerem — na wspólnym torze. Na serwerze 
 wszyscy są w grze, kliknij **Start wyścigu**; kursanci klikają wtedy ikonę kierownicy w menu gry i stają na polach
 startowych. Deszcz na wspólnym torze wymaga AssettoServer
 (Stanowiska → Pakiety i serwer, [szczegóły](docs/windows-station.md#deszcz-w-sesji-grupowej-assettoserver)).
+
+**Kwalifikacje:** w opcjach grupowego wyścigu zaznacz „Kwalifikacje przed wyścigiem” i podaj czas. Wymagają
+wspólnego serwera AC. Po rozgrzewce kliknij **Start kwalifikacji**. Po czasie serwer sam przechodzi do wyścigu,
+a miejsca na polach ustala gra. **Zakończ kwalifikacje** zaczyna wyścig wcześniej. Po każdej zmianie etapu
+kursanci klikają ikonę kierownicy w menu gry. Okrążenia z rozgrzewki i kwalifikacji nie wchodzą do wyniku wyścigu.
+
+**Kary:** kara to sekundy doliczane do czasu wyścigu. System tylko ją proponuje, a decydujesz Ty: **Daj karę**
+albo **Bez kary**. Liczbę sekund możesz zmienić, a własną karę dodać przyciskiem **Dodaj karę**.
+
+| Propozycja | Kiedy | Domyślnie |
+| --- | --- | --- |
+| Falstart | auto ruszyło z pola przed startem (wspólny serwer i Custom Shaders Patch) | 10 s |
+| Ścięcie toru | wyjazd więcej niż dwoma kołami z zyskiem co najmniej 0,15 s; bez wzorca – gdy kierowca prawie nie zwolnił | 3 s |
+| Kontakt z autem | jedna propozycja na zdarzenie; wybierasz, kto dostaje karę (wspólny serwer) | 5 s |
+| Brak obowiązkowego postoju | przy włączonej opcji „Obowiązkowy postój w boksie”, po ostatnim okrążeniu | 30 s |
+
+Dopóki jakaś propozycja czeka, wynik jest **wstępny**. Po wyścigu kary i wynik są w **Ostatnich sesjach**; karę można
+tam także cofnąć. Kursant widzi tylko zatwierdzone kary. Więcej okrążeń zawsze wygrywa z lepszym czasem.
+Za falstart gra może sama nałożyć karę przejazdu przez aleję, więc sprawdź to przed doliczeniem sekund.
+
+**Komentarz w wyścigu:** stanowisko mówi tylko o ważnych zdarzeniach: start kwalifikacji, ich ostatnia minuta, wyścig,
+zmiana miejsca (gdy utrzyma się kilka sekund), ostatnie okrążenie i przyznana kara.
 
 Kolejne uruchomienia: `START-Admin.bat` na centrali i `START-Stanowisko.bat` na stanowiskach — instalacja,
 ścieżki, adres centrali i token są zapamiętane.

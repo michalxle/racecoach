@@ -476,6 +476,8 @@ def register_training_routes(app, db):
             if row["scenario"].get("race_laps"):
                 from .coaching import classification
                 row["classification"] = classification(db, row["id"], row["scenario"]["race_laps"])
+                from .race import race_info
+                row["race"] = race_info(db, row["id"], row["scenario"])
                 if row["status"] in ("running", "stopping"):
                     from .extras import live_standings, race_started
                     row["race_started"] = race_started(row["scenario"])
@@ -503,7 +505,7 @@ def register_training_routes(app, db):
         participants = [{"trainee_id": a["trainee_id"], "station_id": a["station_id"],
                          **({"car_settings": own_settings[a["station_id"]]} if own_settings.get(a["station_id"]) else {})}
                         for a in db.all("SELECT trainee_id,station_id FROM attempts WHERE run_id=? ORDER BY created", (run_id,))]
-        options = {k: old[k] for k in ("race_laps", "collisions", "show_rivals", "ghost", "voice", "grid_start", "pit_time_s") if k in old}
+        options = {k: old[k] for k in ("race_laps", "collisions", "show_rivals", "ghost", "voice", "grid_start", "pit_time_s", "qualify_min", "required_stop") if k in old}
         request = RunCreate(exercise_id=exercise["id"], mode=run["mode"], participants=participants, auto_start=body.auto_start, **options)
         return prepare_run(request, exercise, actor, auto_start=body.auto_start)
 
@@ -545,8 +547,9 @@ def register_training_routes(app, db):
                     "hardware_profile": json.loads(exercise["hardware_profile"]) if exercise["hardware_profile"] else None,
                     "car_settings": json.loads(exercise["car_settings"]) if exercise["car_settings"] else None,
                     "race_laps": body.race_laps, "collisions": body.collisions, "show_rivals": body.show_rivals,
-                    "title": exercise["title"], "ghost": body.ghost, "voice": body.voice, "grid_start": body.grid_start,
+                    "title": exercise["title"], "ghost": body.ghost, "voice": body.voice, "grid_start": body.grid_start or bool(body.qualify_min),
                     "auto_start": auto_start, "pit_time_s": body.pit_time_s if body.race_laps else 0,
+                    "qualify_min": body.qualify_min, "required_stop": bool(body.race_laps and body.required_stop),
                     "quick": exercise["kind"] == "quick", "drill": json.loads(exercise["drill"]) if exercise["drill"] else None}
         if any(p.car_settings for p in body.participants):
             # Tylko własne ustawienia kierowców; pozostali jadą z ustawieniami scenariusza.
@@ -595,6 +598,9 @@ def register_training_routes(app, db):
                         raise HTTPException(409, "Stanowisko lub kursant ma już aktywną próbę")
                 if body.mode == "multiplayer" and body.race_laps and not sources[0]["simulated"] and not app.state.server_manager.configured:
                     # Wyścig wirtualny (jak w SimTrainer): każdy jedzie u siebie, klasyfikację liczy centrala z okrążeń.
+                    if body.qualify_min:
+                        raise HTTPException(409, "Kwalifikacje wymagają wspólnego serwera. Włącz go w Stanowiska → Pakiety i serwer "
+                                                 "albo wyłącz kwalifikacje w opcjach sesji")
                     scenario["mode"], scenario["virtual_race"] = "individual", True
                 elif body.mode == "multiplayer" and not sources[0]["simulated"]:
                     other = c.execute("SELECT r.id FROM runs r JOIN attempts a ON a.run_id=r.id JOIN stations s ON s.id=a.station_id WHERE r.mode='multiplayer' AND s.simulated=0 AND r.status NOT IN ('completed','interrupted') LIMIT 1").fetchone()

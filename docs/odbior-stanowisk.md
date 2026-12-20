@@ -54,7 +54,11 @@ Centrala: `START-Admin.bat -AcServer "C:\RaceCoachServer"`. Stanowisko 2: `START
 | 3.6 | Zmień warunki w trakcie | Serwer „potwierdzono”, każde stanowisko osobno: „potwierdzono w grze” albo „niepewne” z przyczyną | | |
 | 3.7 | Zamknij AC na stanowisku 2 w trakcie zmiany | Stanowisko 2 „brak odpowiedzi”/„niepewne”; stanowisko 1 nadal poprawne; analiza ostrzega | | |
 | 3.8 | Wyścig na 1 okrążenie (start z boksu) | Wyjazd z boksu nie kończy wyścigu; koniec po pierwszym pełnym okrążeniu | | |
-| 3.9 | Po zakończeniu | `cfg\server_cfg.ini`, `extra_cfg.yml`, `csp_extra_options.ini` serwera przywrócone | | |
+| 3.9 | Kwalifikacje 2 min i wyścig na 2 okr. | Po czasie wyścig rusza sam; pola według kwalifikacji; okrążenia kwalifikacji poza wynikiem | | |
+| 3.10 | Ruszenie z pola przed startem | Propozycja „Falstart” w panelu; zapisz, czy gra nałożyła własną karę | | |
+| 3.11 | Kontakt dwóch aut w wyścigu | Jedna propozycja z nazwiskami obu kierowców | | |
+| 3.12 | Zatwierdzenie kary w trakcie jazdy | Kara w okienku „Wyścig” i komunikat głosowy tylko na tym stanowisku | | |
+| 3.13 | Po zakończeniu | `cfg\server_cfg.ini`, `extra_cfg.yml`, `csp_extra_options.ini` serwera przywrócone | | |
 
 ## 4. Wyścig wirtualny (bez serwera)
 

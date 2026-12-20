@@ -27,6 +27,7 @@ Obsługiwane operacje: `prepare_session`, `start_session`, `stop_session`, `hard
 `uncertain`, `failed`) i odczyt z gry `sim`; `confirmed:true` tylko przy `applied`. Dalszy przebieg
 zmiany agent raportuje w heartbeat (`weather`), a centrala zapisuje go w `weather_changes`.
 Zdarzenie okrążenia ma `outlap` dla wyjazdu z boksu na początku sesji (nie liczy się do wyścigu).
+`stage` okrążenia to `practice`, `qualify` albo `race`, a fakt `stop` oznacza postój w boksie na okrążeniu wyścigu.
 Przygotowanie ma zwrócić `verified:true`. Gdy wymagany jest profil sprzętu, potrzebny jest
 potwierdzony odczyt. Start ma zwrócić `actual` z oczekiwanym `track_id`, `layout`, `car`
 i jawnym `simulated`. Niezgodność powoduje odmowę przyjęcia sukcesu.
@@ -49,7 +50,24 @@ ostatnie nieudane polecenie każdego stanowiska z powodem.
 ## Incydenty i ekran stanowiska
 
 `POST /api/agent/attempts/{id}/incidents` – `{incidents: [{kind: offtrack|contact_car|contact_wall, lap_no,
-progress, x, z, speed, other, t}]}`; `t` na zegarze próbek telemetrii, ponowna wysyłka nie duplikuje wpisu.
+progress, x, z, speed, other, t, race_lap, at}]}`; `t` na zegarze próbek telemetrii, ponowna wysyłka nie duplikuje wpisu.
+`at` to chwila zdarzenia w czasie centrali, `race_lap` numer okrążenia wyścigu (brak = poza wyścigiem), a `other` nazwa
+drugiego kierowcy z gry (gdy jest CSP).
+
+## Wyścig i kary
+
+Scenariusz ma `qualify_min` i `required_stop`; chwile startu etapów to `qualify_started_at` i `race_started_at`.
+Etap stanowisko podaje w heartbeat (`coach.race.stage`), bo serwer gry sam przechodzi z kwalifikacji do wyścigu.
+Odpowiedź heartbeat ma `race`: etap, miejsce, liczbę kierowców, sąsiadów z różnicą w sekundach i zatwierdzone kary.
+
+- `POST /api/runs/{id}/qualify/start` – kwalifikacje; `POST /api/runs/{id}/race/start` – wyścig, także przed końcem kwalifikacji.
+- `POST /api/agent/attempts/{id}/race-events` – `{events: [{kind: jump_start|cut, lap, at, progress, gain_ms}]}`;
+  ponowna wysyłka nie tworzy drugiej propozycji. Kontakt i brak postoju centrala rozpoznaje sama.
+- `POST /api/runs/{id}/penalties` – kara instruktora `{attempt_id, seconds, reason, lap}`.
+- `POST /api/penalties/{id}` – decyzja `{status: approved|rejected, seconds, attempt_id}`, także po wyścigu.
+
+Kanał zdarzeń aplikacji Lua w wersji 2 ma na końcu nazwy drugiego kierowcy (`char name[8][48]`) i rodzaj 4: ruszenie
+przed startem. Agent czyta też wersję 1.
 
 Ekran stanowiska korzysta z tokenu stanowiska przez agenta (`/api/agent/station/data`,
 `/api/agent/station/attempts/{id}/{laps|analysis|incidents|coach|export}`, `/api/agent/station/overlay`).

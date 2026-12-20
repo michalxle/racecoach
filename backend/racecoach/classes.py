@@ -53,6 +53,8 @@ class RoomIn(Model):
 class ClassStart(Model):
     exercise_id: str
     race_laps: int | None = Field(default=None, ge=1, le=200)
+    qualify_min: int | None = Field(default=None, ge=2, le=60)
+    required_stop: bool = False
 
 
 def seat(db, station_id):
@@ -243,7 +245,9 @@ def register_classes(app, db):
         if not people:
             raise HTTPException(409, "Najpierw przypisz osoby do stanowisk")
         if row["mode"] == "multiplayer":
-            options = RunCreate(exercise_id=exercise["id"], mode="multiplayer", race_laps=body.race_laps, voice=True, participants=[p for _, p in people])
+            options = RunCreate(exercise_id=exercise["id"], mode="multiplayer", race_laps=body.race_laps, voice=True,
+                                qualify_min=body.qualify_min if body.race_laps else None, required_stop=body.required_stop,
+                                participants=[p for _, p in people])
             app.state.prepare_run(options, exercise, actor, auto_start=True)
             return {"started": len(people), "problems": []}
         problems = []

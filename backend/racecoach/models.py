@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 from typing import Annotated, Literal
-from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
+from pydantic import BaseModel, ConfigDict, Field, StringConstraints, field_validator, model_validator
 
 
 class Model(BaseModel):
@@ -259,6 +259,10 @@ class SessionOptions(Model):
     auto_start: bool = False
     # Wyścig: stały czas każdej obsługi w boksie doliczany do wyniku. Samo przeładowanie gry zależy od komputera.
     pit_time_s: int = Field(default=15, ge=0, le=120)
+    # Kwalifikacje przed wyścigiem na wspólnym serwerze (minuty); brak = od razu po rozgrzewce rusza wyścig.
+    qualify_min: int | None = Field(default=None, ge=2, le=60)
+    # Wyścig: postój w boksie jest obowiązkowy, a jego brak system zgłasza jako propozycję kary.
+    required_stop: bool = False
 
     @model_validator(mode="after")
     def unique_participants(self):
@@ -268,6 +272,8 @@ class SessionOptions(Model):
             values = [getattr(p, key) for p in self.participants]
             if len(set(values)) != len(values):
                 raise ValueError("Kursant i stanowisko mogą wystąpić tylko raz")
+        if self.qualify_min and not (self.race_laps and self.mode == "multiplayer"):
+            raise ValueError("Kwalifikacje są częścią grupowego wyścigu. Wybierz wyścig w sesji grupowej albo wyłącz kwalifikacje")
         return self
 
 
@@ -382,6 +388,8 @@ class LapEvent(AgentModel):
     outlap: bool = False
     # Okrążenie wyścigu: rozpoczęte po sygnale startu (None = wyścig bez sygnału).
     race_lap: bool | None = None
+    # Etap sesji: rozgrzewka, kwalifikacje albo wyścig.
+    stage: Literal["practice", "qualify", "race"] | None = None
     tips: dict = Field(default_factory=dict)
     trace: dict | None = None
     # Co się wydarzyło na okrążeniu (koła poza torem, tarki, kontakty, boks) – do oceny według zasad instruktora.
@@ -552,6 +560,36 @@ class Incident(AgentModel):
     speed: float = Field(default=0, ge=0, le=1500)
     other: str = Field(default="", max_length=100)
     t: float = Field(default=0, ge=0)
+    # Numer okrążenia wyścigu (brak = poza wyścigiem) i chwila zdarzenia według zegara centrali.
+    race_lap: int | None = Field(default=None, ge=1, le=100000)
+    at: float | None = None
+
+
+class RaceEvent(AgentModel):
+    """Zdarzenie wyścigu wykryte na stanowisku: start przed sygnałem albo ścięcie toru z zyskiem czasu."""
+    kind: Literal["jump_start", "cut"]
+    lap: int = Field(default=1, ge=1, le=100000)
+    at: float
+    progress: float = Field(default=0, ge=0, le=1)
+    gain_ms: int | None = Field(default=None, ge=0, le=600000)
+
+
+class RaceEvents(AgentModel):
+    events: list[RaceEvent] = Field(min_length=1, max_length=100)
+
+
+class PenaltyCreate(Model):
+    attempt_id: str
+    seconds: int = Field(ge=1, le=600)
+    reason: Annotated[str, StringConstraints(strip_whitespace=True, min_length=3, max_length=200)]
+    lap: int | None = Field(default=None, ge=1, le=200)
+
+
+class PenaltyDecision(Model):
+    status: Literal["approved", "rejected"]
+    seconds: int | None = Field(default=None, ge=1, le=600)
+    # Kontakt: kto dostaje karę – jeden z dwóch uczestników zdarzenia.
+    attempt_id: str | None = None
 
 
 class IncidentBatch(AgentModel):

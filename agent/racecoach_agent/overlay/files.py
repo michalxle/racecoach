@@ -192,6 +192,7 @@ class AppFiles:
                 # Trwająca jazda dla przycisków sesji (session.lua); None = bez jazdy.
                 "ride": state.get("ride"),
                 "targets": state.get("targets") or [],
+                "race": {k: state["race"].get(k) for k in ("stage", "laps", "count", "done", "left_s", "stop", "table")} if state.get("race") else None,
                 # Ćwiczony odcinek toru: aplikacja Lua wraca autem przed zakręt (drill.lua).
                 "drill": state.get("drill"),
                 # Wezwanie do boksu: aplikacja Lua rysuje wtedy drogę do alei zamiast znacznika wzorca.

@@ -177,7 +177,7 @@ def test_server_race_waits_in_warm_up_until_signal(tmp_path, monkeypatch):
     assert "EnableLegacyPluginInterface: true" in (folder / "cfg/extra_cfg.yml").read_text(encoding="utf-8")
     assert cfg["SERVER"]["UDP_PLUGIN_ADDRESS"] == f"127.0.0.1:{manager.plugin.port}"
     sent = []
-    monkeypatch.setattr(manager.plugin, "next_session", lambda: sent.append("next") or "OK")
+    monkeypatch.setattr(manager.plugin, "next_session", lambda target=1: sent.append("next") or "OK")
     manager.race_start("run")
     assert sent == ["next"]
     manager.stop("run")

@@ -251,14 +251,16 @@ class KunosPlugin:
                 server_port = probe.getsockname()[1]
         self.server_port = server_port
 
-    def next_session(self, timeout=3.0):
+    def _drain(self):
         self.socket.setblocking(False)
         try:
             while True:   # zdarzenia z rozgrzewki (wejścia kierowców, okrążenia) czekają w buforze
                 self.socket.recv(2048)
         except OSError:
             pass
-        self.socket.sendto(bytes([self.NEXT_SESSION]), ("127.0.0.1", self.server_port))
+
+    def _wait_index(self, reached, timeout):
+        """Numer bieżącej sesji serwera (0 = rozgrzewka), gdy spełni warunek ``reached``; inaczej None."""
         deadline = time.monotonic() + timeout
         while (left := deadline - time.monotonic()) > 0:
             self.socket.settimeout(min(left, .3))
@@ -268,10 +270,26 @@ class KunosPlugin:
                 # AssettoServer 0.0.54 po zmianie sesji nie wysyła zdarzenia (błąd numeracji), więc pytamy o bieżącą (-1).
                 self.socket.sendto(struct.pack("<Bh", self.GET_SESSION_INFO, -1), ("127.0.0.1", self.server_port))
                 continue
-            # Bajt 3: numer bieżącej sesji (0 = rozgrzewka).
-            if len(data) > 3 and data[0] in (self.NEW_SESSION, self.SESSION_INFO) and data[3] > 0:
-                return "OK"
-        raise RuntimeError("Serwer AC nie potwierdził przejścia do wyścigu")
+            if len(data) > 3 and data[0] in (self.NEW_SESSION, self.SESSION_INFO) and reached(data[3]):
+                return data[3]
+        return None
+
+    def next_session(self, timeout=3.0, target=1):
+        """Przechodzi do sesji o numerze ``target``. Po kwalifikacjach serwer zmienia sesję także sam, więc najpierw pytamy,
+        gdzie jest: drugie polecenie zakończyłoby trwający wyścig."""
+        self._drain()
+        current = 0
+        if target > 1:
+            self.socket.sendto(struct.pack("<Bh", self.GET_SESSION_INFO, -1), ("127.0.0.1", self.server_port))
+            current = self._wait_index(lambda n: True, timeout)
+            if current is None:
+                raise RuntimeError("Serwer AC nie odpowiada. Spróbuj ponownie za chwilę")
+        while current < target:
+            self.socket.sendto(bytes([self.NEXT_SESSION]), ("127.0.0.1", self.server_port))
+            current = self._wait_index(lambda n, before=current: n > before, timeout)
+            if current is None:
+                raise RuntimeError("Serwer AC nie potwierdził zmiany sesji")
+        return "OK"
 
     def close(self):
         self.socket.close()
@@ -374,6 +392,12 @@ class ServerManager:
                 # ustawia auta na polach i zapala światła. Długi limit, żeby serwer nie przeszedł sam do wyścigu (agent
                 # i tak rozpozna start po zmianie sesji). IS_OPEN=1: powrót do wyścigu po przeładowaniu gry w boksie.
                 config["PRACTICE"] = {"NAME": "Rozgrzewka", "TIME": "600", "IS_OPEN": "1"}
+                if scenario.get("qualify_min"):
+                    # Po tym czasie serwer sam przechodzi do wyścigu; kolejność na polach ustala gra z kwalifikacji.
+                    config["QUALIFY"] = {"NAME": "Kwalifikacje", "TIME": str(scenario["qualify_min"]), "IS_OPEN": "1"}
+                # 2 = auta nie są blokowane na polach, więc start przed sygnałem jest możliwy (gra sama karze go przejazdem przez
+                # aleję, a system proponuje karę czasową instruktorowi).
+                server["START_RULE"] = "2"
                 config["RACE"] = {"NAME": "Wyścig", "LAPS": str(scenario["race_laps"]), "WAIT_TIME": "10", "IS_OPEN": "1"}
             else:
                 config["PRACTICE"] = {"NAME": "Szkolenie", "TIME": str(scenario["duration"]), "IS_OPEN": "1"}
@@ -599,13 +623,14 @@ class ServerManager:
         self.rain_thread = threading.Thread(target=run, name="racecoach-server-rain", daemon=True)
         self.rain_thread.start()
 
-    def race_start(self, run_id):
-        """Sygnał startu wyścigu: przejście z rozgrzewki do sesji wyścigu (port wtyczek, w obu serwerach ten sam)."""
+    def race_start(self, run_id, target=1):
+        """Sygnał instruktora: przejście do sesji ``target`` serwera – wyścigu albo kwalifikacji (port wtyczek, w obu serwerach
+        ten sam). Rozgrzewka ma numer 0, potem kwalifikacje, jeżeli są, i wyścig."""
         if self.run_id != run_id or not self.process or self.process.poll() is not None:
             raise RuntimeError("Serwer tej sesji nie działa")
         if self.plugin is None:
             raise RuntimeError("Brak połączenia z serwerem tej sesji; zakończ ją i powtórz")
-        return self.plugin.next_session()
+        return self.plugin.next_session(target=target)
 
     def status(self, run_id):
         """Stan zarządzanego serweru dla panelu i bariery startu: czy działa i jak z deszczem."""

@@ -57,13 +57,15 @@ def register_routes(app, db):
             c.execute("UPDATE stations SET last_seen=?,state=? WHERE id=?", (time.time(), dump(body.model_dump()), source["id"]))
         from .weather import record_heartbeat
         record_heartbeat(db, source["id"], body.weather)
+        from .race import note_stage, station_race
+        note_stage(db, source["id"], body.coach)
         from .extras import record_race_progress
         record_race_progress(app, db, source["id"], body.telemetry)
         row = db.one("SELECT content,overlay,max_strength FROM stations WHERE id=?", (source["id"],))
         # Agent porównuje skrót katalogu i wysyła go ponownie, gdy centrala go nie ma (np. nowa baza).
         return {"server_time": time.time(), "content_hash": json.loads(row["content"] or "{}").get("hash"),
                 "overlay": json.loads(row["overlay"] or "{}"), "rivals": rivals(db, source["id"]),
-                "max_strength": row["max_strength"]}
+                "max_strength": row["max_strength"], "race": station_race(app, db, source["id"])}
 
     @app.get("/api/agent/commands")
     def poll_commands(source=Depends(station)):
@@ -93,6 +95,8 @@ def register_routes(app, db):
     register_packages(app, db)
     from .extras import register_extras
     register_extras(app, db)
+    from .race import register_race
+    register_race(app, db)
     from .station_screen import register_station_screen
     register_station_screen(app, db)
     from .live_car import register_live_car

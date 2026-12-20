@@ -166,7 +166,9 @@ nie powstaje, a panel podaje numer portu. Klienci nadal potwierdzają rzeczywiś
 Sesja grupowa jest wspólnym treningiem Practice albo wyścigiem. Wyścig na serwerze zawsze zaczyna się rozgrzewką
 i rusza po kliknięciu **Start wyścigu** – także na `acServer.exe` (przez jego port wtyczek UDP, tylko lokalnie).
 Po sygnale gra wraca do menu: kursant klika ikonę kierownicy i staje na polu startowym, a światła gasną po ok. 20 s.
-Kwalifikacje, kontrola Steam GUID i import oficjalnych wyników serwera są kolejnym rozszerzeniem.
+Z włączonymi kwalifikacjami serwer dostaje także sekcję `QUALIFY` i po jej czasie sam przechodzi do wyścigu.
+Wyścig ma `START_RULE=2`: auta nie są blokowane na polach, więc falstart jest możliwy.
+Kontrola Steam GUID i import oficjalnych wyników serwera są kolejnym rozszerzeniem.
 
 ### Serwer z panelu
 

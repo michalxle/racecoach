@@ -17,6 +17,7 @@ from .accounts import SCREEN_NAME
 from .app import ROOT, instructor
 from .classes import seat
 from .db import dump
+from .race import qualifying, stage_of
 
 KEY = "hall_code"
 LETTERS = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789"      # bez znaków, które łatwo pomylić przy przepisywaniu
@@ -70,7 +71,7 @@ def register_hall(app, db):
                 "delta_ms": live.get("delta_ms"), "waiting_for": waiting["nickname"] if waiting else None, "queue": queue}
 
     def group(row, known):
-        from .extras import live_standings, race_started
+        from .extras import live_standings
         scenario = json.loads(row["scenario"])
         people = db.all(f"SELECT a.id,a.status,{SCREEN_NAME} AS name,s.state,s.last_seen FROM attempts a JOIN users u ON u.id=a.trainee_id "
                         "JOIN stations s ON s.id=a.station_id WHERE a.run_id=? ORDER BY a.created", (row["id"],))
@@ -79,10 +80,12 @@ def register_hall(app, db):
             live = json.loads(p["state"] or "{}").get("telemetry") or {}
             if p["status"] == "running" and p["last_seen"] and time.time() - p["last_seen"] < FRESH_S and live.get("x") is not None and live.get("z") is not None:
                 cars.append({"id": p["id"], "name": p["name"], "x": live["x"], "z": live["z"], "color": n})
-        laps = scenario.get("race_laps")
-        if laps:
-            names = {p["id"]: p["name"] for p in people}
-            table = [{**{k: r.get(k) for k in ("attempt_id", "position", "laps", "gap_s", "best_ms", "finished")}, "name": names[r["attempt_id"]]}
+        laps, names, stage = scenario.get("race_laps"), {p["id"]: p["name"] for p in people}, stage_of(scenario)
+        if stage == "qualify":
+            table = [{"attempt_id": r["attempt_id"], "position": r["position"], "name": names[r["attempt_id"]], "laps": r["laps"], "best_ms": r["best_ms"],
+                      "gap_s": r["gap_ms"] / 1000 if r["gap_ms"] is not None else None, "finished": False} for r in qualifying(db, row["id"])]
+        elif laps:
+            table = [{**{k: r.get(k) for k in ("attempt_id", "position", "laps", "gap_s", "best_ms", "finished", "penalty_s")}, "name": names[r["attempt_id"]]}
                      for r in live_standings(app, db, row["id"])]
         else:
             # Bez wyścigu kolejność ustala najlepsze zaliczone okrążenie.
@@ -96,7 +99,7 @@ def register_hall(app, db):
                 if position > 1 and r["best_ms"] and table[0]["best_ms"]:
                     r["gap_s"] = round((r["best_ms"] - table[0]["best_ms"]) / 1000, 3)
         track = scenario["track"]
-        return {"id": row["id"], "title": scenario.get("title") or "", "race_laps": laps, "waiting": bool(laps) and not race_started(scenario),
+        return {"id": row["id"], "title": scenario.get("title") or "", "race_laps": laps, "stage": stage, "waiting": stage == "practice",
                 "cars": cars, "table": table, "track_key": scenario["track_key"],
                 # Obrys toru ma ok. 70 KB, więc ekran dostaje go raz.
                 "track": None if scenario["track_key"] == known else {

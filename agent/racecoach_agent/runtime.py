@@ -19,6 +19,7 @@ import httpx
 
 from . import content as game_content
 from .connection import check_connection, normalize_server
+from .coach.race import RaceFeed
 from .coach.session import LiveSession
 from .coach.snapshot import from_memory
 from .borderless import bring_to_front
@@ -47,6 +48,7 @@ except Exception:   # uruchomienie z kodu źródłowego bez instalacji pakietu
     AGENT_VERSION = "0.1.0"
 SAMPLE_HZ = 100   # docelowa częstotliwość odczytu telemetrii (WN-R1)
 CURTAIN_LEAD_S = .4   # tyle zasłona potrzebuje, żeby pojawić się przed zamknięciem gry w boksie
+RACE_MESSAGE = "START wyścigu – kliknij ikonę kierownicy w menu gry, żeby stanąć na polu startowym"
 PERMANENT = {400, 403, 404, 409, 410, 413, 422}
 
 
@@ -116,6 +118,7 @@ class Agent:
         self.idle_message = None
         self.overlay_layout = {}
         self.rivals = []
+        self.feed = RaceFeed()      # miejsce w wyścigu i kary z centrali
         self.probe = None
         self.track_map = None
         self.backdrop = None     # zdjęcie toru z gry – tło zasłony przy przeładowaniu
@@ -186,8 +189,11 @@ class Agent:
         state["pit"] = self.live_car.pit_overlay() if self.live_car and self.active else None
         scenario = (self.active or {}).get("scenario") or {}
         race = state.get("race") or {}
+        if race:
+            # Miejsce i różnice; None po kilku sekundach bez połączenia z centralą.
+            race["table"] = self.feed.state()
         state["ride"] = {"group": scenario.get("mode") == "multiplayer", "race": bool(scenario.get("race_laps")),
-                         "waiting": bool(race.get("waiting"))} if coach and scenario else None
+                         "waiting": bool(race.get("waiting")) and race.get("stage") != "qualify"} if coach and scenario else None
         state["drill"] = self.drill_order(scenario) if coach else None
         state["ghost"] = bool(coach) and scenario.get("ghost", True) is not False
         # Pozostali kierowcy sesji (z centrali, ok. 1 raz/s) - kropki na minimapie.
@@ -309,6 +315,32 @@ class Agent:
             incident.setdefault("t", t)
         self.store.queue(f"/api/agent/attempts/{coach.attempt_id}/incidents", {"incidents": incidents})
 
+    def follow_race(self, coach):
+        """Przewinienia do centrali i krótki komentarz: etapy, ostatnie okrążenie."""
+        events = coach.take_race_events()
+        if events:
+            at = round(time.time() + self.clock_offset, 2)
+            self.store.queue(f"/api/agent/attempts/{coach.attempt_id}/race-events", {"events": [{"at": at, **e} for e in events]})
+        for notice in coach.take_notices():
+            message, phrase = {"qualify": ("KWALIFIKACJE – kliknij ikonę kierownicy w menu gry i jedź na czas", voice.QUALIFY_PHRASE),
+                               "qualify_minute": ("Została ostatnia minuta kwalifikacji", voice.QUALIFY_MINUTE_PHRASE),
+                               "race": (RACE_MESSAGE, voice.RACE_PHRASE), "last_lap": ("Ostatnie okrążenie", voice.LAST_LAP_PHRASE)}[notice]
+            coach.set_message(message)
+            self.speaker.say(phrase, ttl=15, key="race", always=True)
+
+    def receive_race(self, data):
+        """Kolejność i kary z centrali (odpowiedź na sygnał życia)."""
+        coach = self.coach
+        if not coach or not coach.race_laps:
+            return
+        for kind, *event in self.feed.receive(data, coach.attempt_id):
+            if kind == "penalty":
+                penalty = event[0]
+                coach.set_message(f"Kara {penalty['seconds']} s: {penalty.get('reason') if penalty['title'] == 'Kara instruktora' else penalty['title']}")
+                self.speaker.say(voice.penalty_phrase(penalty), ttl=20, always=True)
+            elif not coach.finished:
+                self.speaker.say(voice.position_phrase(*event), ttl=6, key="position")
+
     def speak_tips(self, coach):
         tips = coach.tips
         if not self.speaker.enabled or not tips or tips.get("lap_no") == self.spoken_lap:
@@ -380,13 +412,16 @@ class Agent:
                                          pb_ms=coach.get("pb_ms"), grid_start=bool(payload["scenario"].get("grid_start")),
                                          lap_rules=coach.get("lap_rules"), pit_time_s=payload["scenario"].get("pit_time_s") or 0,
                                          targets=coach.get("targets"), drill=payload["scenario"].get("drill"),
+                                         required_stop=bool(payload["scenario"].get("required_stop")),
+                                         server=bool(payload["scenario"].get("connection")),
                                          track_length=(payload["scenario"].get("track") or {}).get("length") or 0)
                 self.speaker.enabled = bool(payload["scenario"].get("voice"))
                 self.spoken_lap = None
+                self.feed = RaceFeed()
                 if self.speaker.enabled:
                     # Gra ładuje się do 90 s – w tym czasie nagrywamy typowe frazy dla zakrętów tego toru.
                     corners = [c.n for c in self.coach.coach.corners] or range(1, 9)
-                    self.speaker.prepare(voice.session_phrases(corners))
+                    self.speaker.prepare(voice.session_phrases(corners, race=bool(self.coach.race_laps)))
                 self.driver_name = info.get("trainee") or "Kursant RaceCoach"
                 controls = payload.get("controls") or {}
                 self.launcher.controls_profile = controls
@@ -465,8 +500,7 @@ class Agent:
                 self.coach.arm_race(go_local)
                 countdown = int(payload.get("countdown") or 0)
                 # Komunikat widać też w aplikacji RaceCoach w grze (pełny ekran bez nakładek).
-                self.coach.set_message(f"START za {countdown} s – okrążenia wyścigu liczą się od sygnału" if countdown
-                                       else "START wyścigu – kliknij ikonę kierownicy w menu gry, żeby stanąć na polu startowym")
+                self.coach.set_message(f"START za {countdown} s – okrążenia wyścigu liczą się od sygnału" if countdown else RACE_MESSAGE)
                 self.sync_app_files()
                 if payload.get("countdown"):
                     self.speaker.say(voice.countdown_phrase(payload["countdown"]), ttl=2, always=True)
@@ -1090,7 +1124,14 @@ class Agent:
                         try:
                             # Kontakty z Lua czekają chwilę na ocenę uderzenia (tarki, trawa i żwir odpadają).
                             found = events.read()
-                            contacts.add([e for e in found if e["kind"] != "kerb"])
+                            hit = [e for e in found if e["kind"] in ("contact_car", "contact_wall")]
+                            for event in hit:
+                                # Gra liczy okrążenia od nowa w każdej sesji i po postoju, a centrala zna kolejne numery ze stanowiska.
+                                event.update(lap_no=coach.tracker.lap_no + 1, race_lap=coach.race_count + 1 if coach.racing else None,
+                                             at=round(time.time() + self.clock_offset, 2))
+                            contacts.add(hit)
+                            if coach.race_laps and any(e["kind"] == "jump_start" for e in found):
+                                coach.add_race_event("jump_start")
                             coach.note_contacts([e for e in found if e["kind"] == "kerb"])
                         except (OSError, ValueError, struct.error):
                             events = None
@@ -1098,6 +1139,7 @@ class Agent:
                     coach.note_contacts(hits)
                     incidents += hits
                     self.queue_incidents(coach, incidents)
+                    self.follow_race(coach)
                     self.speak_tips(coach)
                     self.speak_targets(coach)
                     if coach.finished:
@@ -1344,6 +1386,7 @@ class Agent:
                     self.clock_offset = sample if not self.clock_offset else self.clock_offset * .8 + sample * .2
                 self.overlay_layout = reply.get("overlay") or {}
                 self.rivals = reply.get("rivals") or []
+                self.receive_race(reply.get("race"))
                 if "max_strength" in reply:
                     self.hardware.set_panel_limit(reply["max_strength"], idle=not self.active and self.game == "idle")
                 if self.content and reply.get("content_hash") != self.content["hash"]:
@@ -1370,6 +1413,7 @@ class Agent:
                         break
             except (httpx.HTTPError, OSError) as exc:
                 self.online, self.connection_error = False, "offline"
+                self.sync_app_files()       # nieaktualne miejsce w wyścigu znika także z aplikacji w grze
                 log.warning("Centrala niedostępna: %s", exc)
             if self.restart and (self.future is None or self.future.done()) and not self.store.pending():
                 return      # wynik aktualizacji jest już w centrali

@@ -142,26 +142,53 @@ end)
 -- prędkości bez hamowania) i łączy powtórzenia z jednego uderzenia.
 local okEvents, events = pcall(ac.writeMemoryMappedFile, 'AcTools.CSP.Limited.RaceCoachEvents', [[
   int version; int counter; int kind[8]; float x[8]; float z[8]; float speed[8]; float progress[8]; int lap[8]; int other[8];
+  char name[8][48];
 ]])
 if not okEvents then
   ac.log('RaceCoach: brak kanału zdarzeń: ' .. tostring(events))
   events = nil
 end
 
+local function putString(target, size, text)
+  text = tostring(text or '')
+  local n = math.min(#text, size - 1)
+  for j = 1, n do target[j - 1] = text:byte(j) end
+  target[n] = 0
+end
+
+-- Zdarzenie dla agenta: 1 = kontakt z autem, 2 = tor/bariera, 3 = tarka, 4 = ruszenie przed startem wyścigu.
+local function addEvent(car, kind, other, name)
+  local slot = events.counter % 8
+  events.kind[slot] = kind
+  events.x[slot], events.z[slot] = car.position.x, car.position.z
+  events.speed[slot], events.progress[slot] = car.speedKmh, car.splinePosition
+  events.lap[slot], events.other[slot] = car.lapCount, other or 0
+  putString(events.name[slot], 48, name)
+  events.counter = events.counter + 1
+end
+
+-- Kierowca najbliższego auta: CSP podaje tylko, że kontakt był z jakimś autem, a nie z którym.
+local function nearestDriver(car)
+  local best, name = 12, ''
+  for i = 1, ac.getSim().carsCount - 1 do
+    local other = ac.getCar(i)
+    if other and other.isConnected then
+      local distance = other.position:distance(car.position)
+      if distance < best then best, name = distance, ac.getDriverName(i) or '' end
+    end
+  end
+  return name
+end
+
 if events then
-  events.version = 1
+  events.version = 2
   ac.onCarCollision(0, function ()
     local car = ac.getCar(0)
     if not car then return end
-    local slot = events.counter % 8
-    events.kind[slot] = car.collidedWith ~= 0 and 1 or 2  -- 1 = inne auto, 2 = tor/bariera
-    events.x[slot] = car.position.x
-    events.z[slot] = car.position.z
-    events.speed[slot] = car.speedKmh
-    events.progress[slot] = car.splinePosition
-    events.lap[slot] = car.lapCount
-    events.other[slot] = car.collidedWith
-    events.counter = events.counter + 1
+    local hit = car.collidedWith ~= 0
+    local ok, name = false, ''
+    if hit then ok, name = pcall(nearestDriver, car) end
+    addEvent(car, hit and 1 or 2, car.collidedWith, ok and name or '')
   end)
 end
 
@@ -174,13 +201,6 @@ local okCar, carInfo = pcall(ac.writeMemoryMappedFile, 'AcTools.CSP.Limited.Race
 if not okCar then
   ac.log('RaceCoach: brak kanału mieszanek: ' .. tostring(carInfo))
   carInfo = nil
-end
-
-local function putString(target, size, text)
-  text = tostring(text or '')
-  local n = math.min(#text, size - 1)
-  for j = 1, n do target[j - 1] = text:byte(j) end
-  target[n] = 0
 end
 
 local function exportCompounds()
@@ -229,15 +249,22 @@ local function watchKerbs()
     local wheel = car.wheels[i]
     if wheel.surfaceValidTrack and wheel.surfaceVibrationGain > 0 then now = true end
   end
-  if now and not onKerb and car.speedKmh > 20 then
-    local slot = events.counter % 8
-    events.kind[slot] = 3
-    events.x[slot], events.z[slot] = car.position.x, car.position.z
-    events.speed[slot], events.progress[slot] = car.speedKmh, car.splinePosition
-    events.lap[slot], events.other[slot] = car.lapCount, 0
-    events.counter = events.counter + 1
-  end
+  if now and not onKerb and car.speedKmh > 20 then addEvent(car, 3) end
   onKerb = now
+end
+
+-- Falstart: auto ruszyło na polach, zanim gra dała start wyścigu. Jeden zapis na wyścig.
+local jumped = false
+
+local function watchStart()
+  local sim, car = ac.getSim(), ac.getCar(0)
+  if not events or not car then return end
+  if sim.raceSessionType ~= ac.SessionType.Race or sim.isSessionStarted then jumped = false return end
+  if jumped or sim.isInMainMenu or sim.timeToSessionStart <= 0 or car.isInPitlane then return end
+  if car.speedKmh > 3 then
+    jumped = true
+    addEvent(car, 4)
+  end
 end
 
 local compoundsTimer = 0
@@ -248,6 +275,7 @@ function script.update(dt)
   session.update()
   drill.update()
   watchKerbs()
+  watchStart()
   if enterUntil > 0 then
     if os.clock() > enterUntil or not ac.getSim().isInMainMenu then enterUntil = 0 else ac.tryToStart() end
   end
