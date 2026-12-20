@@ -55,6 +55,8 @@ potrzebny jest własny reverse proxy HTTPS i `RACECOACH_SECURE_COOKIES=1`.
 ## Co działa
 
 - Logowanie, sesje z ciasteczkiem HttpOnly, konta kursantów i kontrola dostępu.
+- Kalendarz zajęć z zapisami, listą rezerwową i poczekalnią na stanowiskach; widok sali na telewizor (`/sala`).
+- Rozmowa głosowa instruktora ze stanowiskiem lub grupą w obie strony, bez nagrywania.
 - Indywidualne plany z kolejnością sesji, terminem, celem, kryteriami i statusem.
 - Wersjonowane scenariusze: tor/layout, samochód, warunki, długość i opcjonalny profil DD. Edycja użytego
   scenariusza tworzy nową rewizję; historia przejazdów, rekordy i zaliczenia zostają przy starej wersji,

@@ -21,11 +21,14 @@ import {
   Save,
   Trash2,
   Settings,
+  Tv,
 } from "lucide-react";
 import { api, date, lapTime, post } from "./api";
 import { CarSettingsSection, ExerciseForm } from "./content";
 import { CoachLive } from "./coaching";
+import { HallLinkDialog } from "./halllink";
 import { CarLiveControls } from "./livecar";
+import { TalkButton } from "./talk";
 import { PackagesDialog, StationReadiness } from "./packages";
 import { StationManage } from "./stationadmin";
 import { RecentRuns, RunCard } from "./runs";
@@ -69,6 +72,7 @@ export function Stations({
   );
   const [managed, setManaged] = useState<string | null>(null);
   const [packages, setPackages] = useState(false);
+  const [hall, setHall] = useState(false);
   const managedStation = data.stations.find((s) => s.id === managed);
   return (
     <>
@@ -76,6 +80,10 @@ export function Stations({
         <Button secondary onClick={() => onModal({ kind: "pair" })}>
           <Plus size={16} />
           Dodaj stanowisko
+        </Button>
+        <Button secondary onClick={() => setHall(true)}>
+          <Tv size={16} />
+          Widok sali
         </Button>
         <Button secondary onClick={() => setPackages(true)}>
           <Package size={16} />
@@ -90,6 +98,9 @@ export function Stations({
           Nowa sesja
         </Button>
       </PageIntro>
+      {hall && (
+        <HallLinkDialog onClose={() => setHall(false)} notify={notify} />
+      )}
       {!!activeRuns.length && (
         <section className="run-list" aria-label="Trwające sesje">
           {activeRuns.map((r) => (
@@ -101,6 +112,7 @@ export function Stations({
               pending={pending}
               onModal={onModal}
               weatherAvailable={weatherAvailable}
+              notify={notify}
             />
           ))}
         </section>
@@ -209,6 +221,16 @@ export function Stations({
                   </strong>
                 </div>
               </div>
+              {s.online && !s.simulated && (
+                <div className="talk-row">
+                  <TalkButton stations={[s.id]} notify={notify} />
+                  {s.state.voice?.microphone === false && (
+                    <span className="muted">
+                      Bez mikrofonu: kursant słyszy, ale nie odpowie
+                    </span>
+                  )}
+                </div>
+              )}
               {s.online && s.state.coach && <CoachLive coach={s.state.coach} />}
               {s.online && (
                 <CarLiveControls

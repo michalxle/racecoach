@@ -64,6 +64,7 @@ export function TrackMap({
   reference = [],
   progress,
   compact = false,
+  height = 0,
   cars = [],
   markers = [],
   caption,
@@ -77,13 +78,15 @@ export function TrackMap({
   reference?: Sample[];
   progress?: number;
   compact?: boolean;
+  /** Stała wysokość mapy w pikselach (widok sali). */
+  height?: number;
   cars?: MapCar[];
   markers?: MapMarker[];
   caption?: string;
   className?: string;
 }) {
   const { ref, width } = useWidth();
-  const height = compact ? 250 : width < 400 ? 270 : 360;
+  height ||= compact ? 250 : width < 400 ? 270 : 360;
   const xs = track.geometry.map((p) => p[0]),
     zs = track.geometry.map((p) => p[1]);
   const minX = Math.min(...xs),

@@ -3,8 +3,10 @@ import react from "@vitejs/plugin-react";
 export default defineConfig({
   plugins: [react()],
   build: {
-    // Panel centrali i ekran stanowiska (podawany przez agenta pod /stanowisko).
-    rollupOptions: { input: { main: "index.html", station: "station.html" } },
+    // Panel centrali, ekran stanowiska (podawany przez agenta pod /stanowisko) i widok sali (/sala).
+    rollupOptions: {
+      input: { main: "index.html", station: "station.html", hall: "sala.html" },
+    },
   },
   server: {
     port: 5173,

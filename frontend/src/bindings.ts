@@ -48,6 +48,7 @@ export const SESSION_BUTTONS: [string, string][] = [
   ["RACECOACH_PITS", "Powrót do boksu"],
   ["RACECOACH_RESTART", "Sesja od nowa"],
   ["RACECOACH_FINISH", "Zakończenie jazdy"],
+  ["RACECOACH_TALK", "Rozmowa z instruktorem (przytrzymaj)"],
 ];
 export const GEARS = [
   "GEAR_1",

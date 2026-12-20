@@ -10,6 +10,7 @@ import {
   X,
 } from "lucide-react";
 import { date } from "./api";
+import { TalkButton } from "./talk";
 import { Classification } from "./coaching";
 import type { Data, Run } from "./types";
 import { modeName } from "./ui";
@@ -91,6 +92,7 @@ export function RunCard({
   pending,
   onModal,
   weatherAvailable,
+  notify,
 }: {
   run: Run;
   data: Data;
@@ -98,6 +100,7 @@ export function RunCard({
   pending: boolean;
   onModal: (m: Modal) => void;
   weatherAvailable: boolean;
+  notify: (text: string, error?: boolean) => void;
 }) {
   const step = STEP[run.status] ?? -1;
   const problem = run.status === "attention";
@@ -136,6 +139,13 @@ export function RunCard({
           <RunTags run={run} />
         </div>
         <div className="run-card-actions">
+          {run.participants.length > 1 && (
+            <TalkButton
+              stations={run.participants.map((p) => p.station_id)}
+              label="Mów do grupy"
+              notify={notify}
+            />
+          )}
           {run.status === "ready" && (
             <button
               className="button"

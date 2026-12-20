@@ -8,6 +8,8 @@ import { ApiError, api, post } from "./api";
 import { Rankings } from "./coaching";
 import { ControlsPage } from "./controlspage";
 import { confirmDialog, DialogHost } from "./dialogs";
+import { OpenClasses } from "./classes";
+import { TalkListener } from "./talk";
 import type { Content } from "./content";
 import type {
   Attempt,
@@ -353,6 +355,7 @@ export default function App() {
                 notify={notify}
               />
               <WheelRequests notify={notify} onNew={chime} />
+              <TalkListener />
               {current !== "settings" && (
                 <BackupWarning onOpen={() => void setPage("settings")} />
               )}
@@ -379,6 +382,7 @@ export default function App() {
                   onModal={setModal}
                   onPage={(p) => void setPage(p)}
                   onAnalysis={openAnalysis}
+                  notify={notify}
                   onPass={(a) =>
                     action(
                       `/attempts/${a.id}/review`,
@@ -402,6 +406,7 @@ export default function App() {
                     notify={notify}
                     onPage={(p) => void setPage(p)}
                   />
+                  <OpenClasses notify={notify} />
                 </TraineeHome>
               )}
               {current === "stations" && privileged && (

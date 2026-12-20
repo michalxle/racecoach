@@ -5499,3 +5499,455 @@ textarea {
     grid-template-columns: minmax(0, 1fr);
   }
 }
+
+/* ---------------------------------------------------------------- zajęcia */
+.pick-list {
+  border: 1px solid #d6dce5;
+  border-radius: 6px;
+  margin: 0 0 17px;
+  max-height: 190px;
+  overflow-y: auto;
+  padding: 8px 14px;
+}
+.pick-list legend {
+  color: var(--soft);
+  font-size: 13px;
+  padding: 0 6px;
+}
+.pick-list label,
+.check-line {
+  align-items: center;
+  color: var(--text);
+  flex-direction: row;
+  font-size: 14px;
+  gap: 10px;
+  margin-bottom: 0;
+  padding: 6px 0;
+}
+.check-line {
+  margin-bottom: 12px;
+}
+.pick-list input,
+.check-line input {
+  accent-color: var(--blue);
+  flex: none;
+  height: 17px;
+  width: 17px;
+}
+.nl-classes {
+  grid-column: 1 / -1;
+  padding: 24px 28px;
+}
+.class-card {
+  border-top: 1px solid var(--line);
+  padding: 18px 0;
+}
+.nl-head + .class-card {
+  border-top: 0;
+  padding-top: 0;
+}
+.class-card.open {
+  box-shadow: inset 3px 0 var(--blue);
+  margin-left: -28px;
+  padding-left: 28px;
+}
+.class-card header {
+  align-items: center;
+  display: flex;
+  gap: 18px;
+}
+.class-card header > div {
+  flex: 1;
+  min-width: 0;
+}
+.class-card header strong {
+  display: block;
+  font-size: 17px;
+}
+.class-card header span:not(.badge) {
+  color: var(--soft);
+  font-size: 14px;
+}
+.class-card time {
+  font-family: var(--digits);
+  font-size: 20px;
+  font-weight: 600;
+  white-space: nowrap;
+}
+.class-card ul {
+  display: grid;
+  gap: 0 32px;
+  grid-template-columns: repeat(auto-fill, minmax(320px, 1fr));
+  list-style: none;
+  margin: 12px 0 0;
+  padding: 0;
+}
+.class-card li {
+  align-items: center;
+  display: flex;
+  gap: 10px;
+  min-height: 46px;
+}
+.class-card li strong {
+  flex: 1;
+  font-weight: 600;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.class-card li.reserve strong {
+  color: var(--soft);
+  font-weight: 400;
+}
+.class-card li select {
+  padding: 7px 10px;
+  width: 160px;
+}
+.main-shell .class-card footer {
+  align-items: center;
+  border: 0;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+  justify-content: flex-start;
+  margin: 12px 0 0;
+  max-width: none;
+  padding: 0;
+}
+.class-card footer select {
+  padding: 7px 10px;
+  width: 190px;
+}
+.class-start {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+  margin-left: auto;
+}
+.class-start input {
+  padding: 7px 10px;
+  width: 170px;
+}
+.open-classes {
+  margin-bottom: 22px;
+}
+.open-classes ul {
+  list-style: none;
+  margin: 0;
+  padding: 0 28px 10px;
+}
+.open-classes li {
+  align-items: center;
+  border-top: 1px solid var(--line);
+  display: flex;
+  flex-wrap: wrap;
+  gap: 14px 24px;
+  justify-content: space-between;
+  padding: 16px 0;
+}
+.open-classes li > div:first-child > * {
+  display: block;
+}
+.class-place {
+  align-items: center;
+  display: flex;
+  gap: 16px;
+}
+.waiting-room {
+  align-items: flex-start;
+  min-height: min(68vh, 620px);
+  padding: clamp(28px, 6vw, 80px);
+}
+.waiting-room h2 {
+  font-size: clamp(48px, 9vw, 120px);
+}
+.waiting-room .button {
+  font-size: 18px;
+  padding: 14px 30px;
+}
+.waiting-room form {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 12px;
+  width: min(100%, 520px);
+}
+.waiting-room form input {
+  flex: 1;
+  font-size: 18px;
+}
+.waiting-room form .button {
+  margin: 0;
+}
+.waiting-error {
+  color: #ff9aa5;
+  width: 100%;
+}
+
+/* ---------------------------------------------------------------- rozmowa */
+.talk {
+  touch-action: none;
+  user-select: none;
+}
+.talk.opening {
+  opacity: 0.7;
+}
+.button.talk.on {
+  background: var(--red);
+  border-color: var(--red);
+  color: #fff;
+}
+.talk-row {
+  align-items: center;
+  display: flex;
+  flex-wrap: wrap;
+  font-size: 13px;
+  gap: 8px 14px;
+  padding: 0 20px 14px;
+}
+.talk-heard {
+  align-items: center;
+  background: var(--night);
+  border-radius: 8px;
+  bottom: 24px;
+  color: #fff;
+  display: flex;
+  font-weight: 600;
+  gap: 10px;
+  left: 24px;
+  padding: 12px 18px;
+  position: fixed;
+  z-index: 40;
+}
+
+/* ---------------------------------------------------------------- widok sali (telewizor) */
+.hall-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+}
+.hall {
+  background: var(--night);
+  color: #fff;
+  display: flex;
+  flex-direction: column;
+  min-height: 100vh;
+  padding: 1.6vw 2vw;
+}
+.hall > header {
+  align-items: center;
+  display: flex;
+  justify-content: space-between;
+  margin-bottom: 1.4vw;
+}
+.hall > header time {
+  font-family: var(--digits);
+  font-size: max(26px, 2.2vw);
+  font-weight: 600;
+}
+.hall main {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  gap: 1.4vw;
+}
+.hall h2 {
+  font-family: var(--display);
+  font-stretch: condensed;
+  font-synthesis: style;
+  font-style: italic;
+  font-weight: 800;
+  line-height: 1.1;
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+.hall-error {
+  background: #3a0f17;
+  border-radius: 8px;
+  font-size: max(17px, 1.2vw);
+  padding: 14px 20px;
+}
+.hall-tiles {
+  align-items: stretch;
+  display: grid;
+  flex: 1;
+  gap: 1.2vw;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 420px), 1fr));
+}
+.hall-tiles.small {
+  flex: none;
+}
+.hall-tiles:empty {
+  display: none;
+}
+.hall-tile {
+  background: #121924;
+  border-radius: 12px;
+  border-top: 4px solid #2a3443;
+  display: flex;
+  flex-direction: column;
+  gap: 0.5vw;
+  padding: 1.4vw 1.6vw;
+}
+.hall-tile.driving {
+  border-color: var(--blue);
+}
+.hall-tile.offline {
+  opacity: 0.55;
+}
+.hall-tile header {
+  color: #a9b2bf;
+  display: flex;
+  font-size: max(15px, 1.1vw);
+  justify-content: space-between;
+}
+.hall-tile header em {
+  font-style: normal;
+}
+.hall-tile.driving header em {
+  color: #7fa4ff;
+  font-weight: 600;
+}
+.hall-tile h2 {
+  font-size: max(34px, 3.2vw);
+}
+.hall-tile h2.empty-tile {
+  color: #5d6878;
+  margin: auto 0;
+}
+.hall-tile p {
+  color: #a9b2bf;
+  font-size: max(15px, 1.1vw);
+  margin: 0;
+}
+.hall-tile dl {
+  display: grid;
+  gap: 1vw 1.4vw;
+  grid-template-columns: 1fr 1fr;
+  margin: auto 0 0;
+  padding-top: 1vw;
+}
+.hall-tile dt {
+  color: #a9b2bf;
+  font-size: max(13px, 0.95vw);
+}
+.hall-tile dd {
+  font-family: var(--digits);
+  font-size: max(26px, 2.1vw);
+  font-variant-numeric: tabular-nums;
+  font-weight: 600;
+  margin: 0;
+}
+.hall-tile .faster dd {
+  color: #3ddc97;
+}
+.hall-tile .slower dd {
+  color: #ff8290;
+}
+.hall-group {
+  display: grid;
+  flex: 1;
+  gap: 1.4vw;
+  grid-template-columns: minmax(0, 3fr) minmax(0, 2fr);
+}
+.hall-map .track-map {
+  height: 100%;
+}
+.hall-map .track-map svg {
+  height: auto;
+  width: 100%;
+}
+.hall-table {
+  background: #121924;
+  border-radius: 12px;
+  padding: 1.4vw 1.6vw;
+}
+.hall-table h2 {
+  font-size: max(26px, 2vw);
+}
+.hall-table h2 small {
+  color: #a9b2bf;
+  display: block;
+  font-family: "Segoe UI", sans-serif;
+  font-size: max(15px, 1vw);
+  font-style: normal;
+  font-weight: 400;
+}
+.hall-table ol,
+.hall-queue ol {
+  list-style: none;
+  margin: 1vw 0 0;
+  padding: 0;
+}
+.hall-table li {
+  align-items: center;
+  border-top: 1px solid #232d3b;
+  display: grid;
+  font-size: max(19px, 1.5vw);
+  gap: 0.9vw;
+  grid-template-columns: 1.6em 0.6em minmax(0, 1fr) auto 5.4em;
+  padding: 0.7vw 0;
+}
+.hall-table li b {
+  font-family: var(--digits);
+}
+.hall-table li i {
+  border-radius: 50%;
+  height: 0.6em;
+  width: 0.6em;
+}
+.hall-table li strong {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.hall-table li span {
+  color: #a9b2bf;
+}
+.hall-table li .time {
+  color: #fff;
+  font-family: var(--digits);
+  font-variant-numeric: tabular-nums;
+  text-align: right;
+}
+.hall-queue {
+  align-items: center;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px 2vw;
+}
+.hall-queue h2 {
+  font-size: max(22px, 1.6vw);
+}
+.hall-queue p {
+  color: #a9b2bf;
+  font-size: max(17px, 1.2vw);
+  margin: 0;
+}
+.hall-queue ol {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px 2vw;
+  margin: 0;
+}
+.hall-queue li {
+  display: flex;
+  font-size: max(18px, 1.3vw);
+  gap: 0.6em;
+}
+.hall-queue li b {
+  color: #7fa4ff;
+  font-family: var(--digits);
+}
+.hall-queue li span {
+  color: #a9b2bf;
+}
+@media (max-width: 900px) {
+  .hall-group {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .class-start {
+    margin-left: 0;
+  }
+  .class-card header {
+    flex-wrap: wrap;
+    gap: 8px 14px;
+  }
+}

@@ -19,6 +19,7 @@ import {
 } from "lucide-react";
 import { api, date, post } from "./api";
 import { MapReplayDialog, Report } from "./attempts";
+import { OpenClasses, WaitingRoom } from "./classes";
 import { ControlsPage } from "./controlspage";
 import { confirmDialog, DialogHost } from "./dialogs";
 import { GameReplayDialog, ReplayBar } from "./gamereplay";
@@ -33,6 +34,8 @@ import { empty, Badge, Empty, modeName } from "./ui";
 
 type StationData = {
   station: { id: string; name: string };
+  /** Poczekalnia zajęć: na kogo czeka stanowisko. */
+  seat: { nickname: string; title: string; starts: number } | null;
   /** Kursant albo instruktor zalogowany na tym stanowisku. */
   user: User | null;
   /** Podłączona kierownica, której zalogowana osoba jeszcze nie ustawiała. */
@@ -245,6 +248,11 @@ export default function StationApp() {
       window.removeEventListener("keydown", used);
     };
   }, [user?.id]);
+  // Otwarta poczekalnia: stanowisko od razu pokazuje, kto ma przy nim usiąść.
+  const awaited = !user && !!info?.seat;
+  useEffect(() => {
+    if (awaited && !dirty.current && !shared) setTab("drive");
+  }, [awaited]);
   async function logout() {
     if (
       dirty.current &&
@@ -285,7 +293,9 @@ export default function StationApp() {
     ["overlay", "Nakładki", Layers],
     ["live", "Na żywo", MonitorPlay],
   ];
-  const login = (
+  const login = info?.seat ? (
+    <WaitingRoom key={info.seat.nickname} seat={info.seat} onDone={load} />
+  ) : (
     <Login
       text={
         tab === "controls"
@@ -431,6 +441,7 @@ export default function StationApp() {
                       : void open(p as Tab)
                   }
                 />
+                <OpenClasses notify={notify} />
                 <Plans
                   data={data}
                   privileged={false}

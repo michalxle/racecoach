@@ -272,7 +272,7 @@ export type Station = {
     catalog?: string[];
     coach?: import("./coaching").CoachState | null;
     car_live?: CarLive | null;
-    voice?: { engine: string; problem: string } | null;
+    voice?: { engine: string; problem: string; microphone?: boolean } | null;
   };
   /** Kursant zalogowany na ekranie stanowiska. */
   session?: {

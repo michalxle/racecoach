@@ -15,6 +15,7 @@ import {
   Timer,
 } from "lucide-react";
 import { date, lapTime } from "./api";
+import { DayClasses, useClasses } from "./classes";
 import { FirstSteps } from "./firststeps";
 import type { Data, User } from "./types";
 import { Badge, Initials } from "./ui";
@@ -59,8 +60,10 @@ export function DayPlan({
   onPage,
   onAnalysis,
   onPass,
+  notify,
 }: {
   data: Data;
+  notify: (text: string, error?: boolean) => void;
   /** „Zalicz” jednym kliknięciem, gdy wszystkie kryteria z liczb są spełnione. */
   onPass: (a: Data["attempts"][number]) => Promise<void>;
   onModal: (m: Modal) => void;
@@ -70,6 +73,9 @@ export function DayPlan({
   const today = new Date();
   const [day, setDay] = useState(today);
   const key = dayKey(day);
+  const [classes, reloadClasses] = useClasses();
+  const classesOn = (k: string) =>
+    classes.filter((c) => dayKey(new Date(c.starts * 1000)) === k);
   const planned = data.plans.flatMap((p) =>
     p.items
       .filter((i) => i.scheduled)
@@ -135,7 +141,8 @@ export function DayPlan({
           <div className="nl-days">
             {week.map((d) => {
               const k = dayKey(d),
-                n = ridesOn(k).length + plannedOn(k).length;
+                n =
+                  ridesOn(k).length + plannedOn(k).length + classesOn(k).length;
               return (
                 <button
                   key={k}
@@ -193,6 +200,13 @@ export function DayPlan({
             </>
           )}
         </section>
+        <DayClasses
+          classes={classesOn(key)}
+          data={data}
+          selected={day}
+          reload={reloadClasses}
+          notify={notify}
+        />
         <section className="panel nl-list">
           <div className="nl-head line">
             <h2>

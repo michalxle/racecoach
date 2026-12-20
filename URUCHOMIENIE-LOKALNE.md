@@ -201,6 +201,33 @@ te same ustawienia, co w Content Managerze.
   gdy gra nie pozwoli cofnąć auta, jedzie się całe okrążenia, a oceniany jest tylko ten odcinek.
 - **Postęp** jest pod rankingiem: wybierz auto, tor i kursanta. Kliknięcie punktu otwiera przejazd.
 
+## Kalendarz zajęć i poczekalnia
+
+- **Pulpit → Nowe zajęcia:** godzina, solo albo grupa, scenariusze, limit miejsc i kursanci. Po włączeniu zapisów kursanci
+  zapisują się sami w panelu albo na ekranie stanowiska po zalogowaniu. Nadmiar osób czeka na liście rezerwowej i awansuje
+  sam, gdy zwolni się miejsce. Instruktor może usunąć każdego. Zajęcia z zapisanymi osobami najpierw się odwołuje.
+- **Poczekalnia:** przypisz osoby do stanowisk i kliknij **Otwórz poczekalnię**. Stanowisko pokazuje nick i przyjmuje tylko
+  hasło tej osoby; kto był zalogowany wcześniej, zostaje wylogowany. Poczekalnię kończy **Zamknij poczekalnię**,
+  **Zakończ zajęcia** albo 2 godziny po planowanym końcu.
+- **Uruchom jazdę** startuje wybrany scenariusz na przypisanych stanowiskach: solo każdy osobno, w grupie wspólna sesja
+  (z liczbą okrążeń – wyścig).
+
+## Widok sali
+
+**Stanowiska → Widok sali** włącza link na telewizor lub projektor. Działa bez logowania, tylko do podglądu: kafle stanowisk,
+w jeździe grupowej duża mapa z klasyfikacją, na dole kolejka. Widać nicki, a bez nicku imię i pierwszą literę nazwiska.
+**Nowy kod** unieważnia poprzedni link. Telewizor musi być w tej samej sieci.
+
+## Rozmowa z kursantem
+
+- Przy stanowisku **Przytrzymaj i mów**, przy sesji grupowej **Mów do grupy**. Mówisz, gdy przycisk jest czerwony. Gra
+  na stanowisku cichnie, a trener czeka z komunikatami. Mikrofon działa tylko na komputerze centralnym
+  (`http://localhost:8000`), bo przeglądarka blokuje go na zwykłym adresie w sieci.
+- Kursant odpowiada w trakcie jazdy przyciskiem kierownicy **Rozmowa z instruktorem (przytrzymaj)** z zakładki Sterowanie
+  (wymaga CSP). Używa domyślnego mikrofonu Windows. Odpowiedź słychać w otwartym panelu instruktora na każdej stronie;
+  po otwarciu panelu trzeba raz w nim kliknąć, żeby przeglądarka odblokowała dźwięk.
+- Niczego nie nagrywamy. W słuchawkach nie ma echa; z głośników mikrofon zbierze też grę.
+
 ## Kopie danych
 
 **Więcej → Integracje i dziennik → Kopie danych** (instruktor).
