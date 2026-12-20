@@ -213,8 +213,8 @@ argumentami poniżej, zachowując `--server`, `--game-dir` oraz `--documents` z 
   --max-strength 25
 ```
 
-Dla FFBeast użyj `--hardware ffbeast`. Zamknij GUI DD Control / Configurator, aby agent miał
-wyłączny dostęp do COM/HID. W panelu sprawdź połączenie bazy, rzeczywisty zakres i siłę oraz
+Dla FFBeast użyj `--hardware ffbeast`. DD Control może działać obok agenta (OpenFFBoard); zamknij tylko
+OpenFFBoard Configurator, który wymaga wyłącznego dostępu do portu COM. W panelu sprawdź połączenie bazy, rzeczywisty zakres i siłę oraz
 odczyty kontrolerów. Na bezczynnym stanowisku sprawdź zmianę profilu i jego odczyt zwrotny.
 Przykładowe `25` jest limitem suwaka w procentach, nie limitem momentu w Nm; dobierz go do
 lokalnie zatwierdzonej konfiguracji. Przed jazdą sprawdź lokalne ograniczenia prądu i zatrzymanie
@@ -290,7 +290,7 @@ Stan `unknown` wymaga sprawdzenia lokalnego procesu i konfiguracji, zanim zwolni
 | Stanowisko offline | Proces agenta, adres centrali, port/zapora, token właściwego stanowiska; najpierw `/api/health`. |
 | Odmowa przygotowania | Dziennik poleceń: zamknij AC, sprawdź identyfikatory auta/toru/layoutu, pogodę oraz profil DD. |
 | Brak telemetrii po starcie | Potwierdzenie załadowania gry, AC 64-bit, ten sam użytkownik Steam/agenta i poprawny folder dokumentów. |
-| Nieaktywna zmiana profilu / brak bazy | Agent z `--hardware`, osobny `wheel-control`, zależności `[hardware]`, połączenie USB i brak drugiego właściciela COM/HID. |
+| Nieaktywna zmiana profilu / brak bazy | Agent z `--hardware`, osobny `wheel-control`, zależności `[hardware]`, połączenie USB. Port COM mogą dzielić tylko agent i DD Control w wersji ze wspólnym połączeniem. |
 | Brak porównania lub błędna mapa | Pełne okrążenia bez luk, zgodny tor/layout i wersja geometrii, poprawne granice sekcji względem postępu gry. |
 | Zwykła pogoda i pora dnia | Adapter generuje konfigurację początkową; zakres 08:00–18:00. Bez CSP warunki mają status `configuration_only` (gra ich nie potwierdza odczytem). |
 | Deszcz / zmiana pogody podczas jazdy | Trening indywidualny: CSP z włączonym WeatherFX na stanowisku — agent instaluje kontroler `racecoach` i zmienia deszcz, mokrość i wodę z potwierdzeniem z gry ([szczegóły](URUCHOMIENIE-LOKALNE.md#co-system-potrafi)). Sesja grupowa: AssettoServer z CSP WeatherFX — start w deszczu i zmiana warunków przez RCON ([instrukcja](docs/windows-station.md#deszcz-w-sesji-grupowej-assettoserver)); wyścig wirtualny: kontroler na każdym stanowisku. Bez CSP agent odmawia startu scenariusza z deszczem. |

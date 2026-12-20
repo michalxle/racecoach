@@ -120,7 +120,7 @@ if ($config.PSObject.Properties["hardware"] -and $config.hardware -and $config.h
     if (-not ($config.PSObject.Properties["ddcontrol"] -and $config.ddcontrol)) { Stop-WithError "Baza DD wymaga -DDControl ze ścieżką do wheel-control." }
     $strength = 25
     if ($config.PSObject.Properties["maxStrength"]) { $strength = [int]$config.maxStrength }
-    Write-Ok "Baza DD:   $($config.hardware), limit mocy $strength% (zmiana: -MaxStrength). Zamknij program DD Control."
+    Write-Ok "Baza DD:   $($config.hardware), limit mocy $strength% (zmiana: -MaxStrength). DD Control może działać obok."
     $agentArgs += @("--hardware", $config.hardware, "--ddcontrol", $config.ddcontrol, "--max-strength", "$strength")
 }
 

@@ -859,6 +859,12 @@ class Agent:
 
     def begin_wheel(self, controls, scenario_profile):
         """Ustawienia bazy DD na czas jazdy; brak bazy nie blokuje sesji."""
+        if hasattr(self.hardware, "begin_ride"):
+            try:
+                self.hardware.begin_ride()
+            except Exception as exc:
+                log.warning("Baza kierownicy nie przyjęła limitu na czas jazdy: %s", exc)
+                return {"error": str(exc)}
         if not (controls.get("wheel") or controls.get("wheel_trainee")):
             return None
         try:

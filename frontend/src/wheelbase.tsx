@@ -204,8 +204,8 @@ export function WheelBase({
       {problem && (
         <div className="notice error" role="alert">
           {problem}. Na stanowisku potrzebny jest folder wheel-control
-          (START-Stanowisko.bat wykryje go obok folderu racecoach) i zamknięty
-          program DD Control.
+          (START-Stanowisko.bat wykryje go obok folderu racecoach). Jeśli działa
+          tam DD Control w starszej wersji, zamknij go.
         </div>
       )}
       {schema && (

@@ -88,8 +88,10 @@ Przy obecnym układzie katalogów wskaż sąsiedni projekt `wheel-control`:
 Alternatywny sterownik: `--hardware ffbeast`. Bez parametru sprzętowego agent działa z
 `--hardware off` i nie udostępnia zdalnych zmian bazy.
 
-Agent jest jedynym właścicielem COM/HID. Oryginalne GUI DD Control ani Configurator nie mogą
-jednocześnie otwierać tej samej bazy. Lokalnym interfejsem przy działającym agencie jest panel RaceCoach.
+Port COM bazy otwiera jeden program, ale agent i DD Control dzielą się nim: ten, który otworzył go pierwszy, udostępnia bazę
+drugiemu przez `127.0.0.1:31397` (moduł `ddcontrol/openffboard/share.py` w `wheel-control`). W czasie jazdy gospodarz połączenia
+przepuszcza od drugiego programu tylko odczyty i ustawienia Force Feedback, z mocą do limitu stanowiska. OpenFFBoard
+Configurator i starsze DD Control nadal wymagają zamknięcia agenta.
 Drugą instancję agenta blokuje lokalny port rezerwacyjny 31398.
 
 Zdalny profil zawiera zakres obrotu i procent siły. Zmiana wymaga bezczynnego stanowiska,

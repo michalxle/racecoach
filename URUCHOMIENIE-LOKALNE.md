@@ -135,6 +135,10 @@ te same ustawienia, co w Content Managerze.
   prośbę na górze każdej strony, wpisuje, na ile minut, i wybiera „Zezwól” albo „Odmów”. Zgoda należy do osoby i działa na każdym
   stanowisku; instruktor może ją wcześniej cofnąć („Zablokuj”). Zapisane ustawienia bazy zostają osobie także po tym czasie.
 - Ustawienia silnika, enkodera, zasilania i kalibracja zostają w DD Control.
+- **DD Control obok stanowiska (OpenFFBoard):** oba programy mogą działać naraz i widzą swoje zmiany. Bazę trzyma ten, który otworzył
+  ją pierwszy; po jego zamknięciu drugi przejmuje ją w ok. 1 s. W czasie jazdy DD Control zmienia tylko Force Feedback, a moc do
+  limitu stanowiska; zapis w bazie, kalibracja, test, restart i ustawienia silnika czekają do końca jazdy. Po jeździe wracają
+  wartości sprzed niej, także te zmienione w DD Control. Oba programy muszą mieć wersję `wheel-control` ze wspólnym połączeniem.
   Wymaga sterownika `wheel-control`: instaluje go panel, a kopię obok folderu `racecoach` albo w `C:\sim_soft` skrypt wykrywa sam.
 - Zmiany działają od następnego uruchomienia sesji: agent zapisuje sterowanie do `controls.ini` przed grą
   i przywraca oryginał po jeździe. Urządzenia są rozpoznawane po identyfikatorze produktu, więc profil
@@ -171,7 +175,8 @@ te same ustawienia, co w Content Managerze.
 - **Stanowiska → Zarządzaj → Limit mocy bazy DD** zastępuje `-MaxStrength`. Poza jazdą agent obniża też moc już
   ustawioną w bazie. Puste pole = limit podany przy starcie stanowiska.
 - Po zadziałaniu wyłącznika awaryjnego (firmware z obsługą `E_STOP`) panel to pokazuje i nie pozwala zacząć sesji.
-  Skasowanie: zwolnij grzybek, zamknij agenta, w DD Control „Skasuj zatrzymanie awaryjne”, uruchom stanowisko ponownie.
+  Skasowanie: zwolnij grzybek i w DD Control wybierz „Skasuj zatrzymanie awaryjne”. Przy starszym `wheel-control` zamknij na ten
+  czas program stanowiska.
 
 ## Nakładki w grze i trener
 
@@ -283,7 +288,7 @@ Parametry dopisuje się po nazwie pliku w PowerShell/cmd, np. `.\START-Admin.bat
 | --- | --- |
 | `-GameDir "D:\...\assettocorsa"` | Folder gry, gdy wykrywanie nie zadziała. Zapamiętywany. |
 | `-Documents "D:\...\Assetto Corsa"` | Folder dokumentów AC (z `cfg`). Zapamiętywany. |
-| `-Hardware openffboard` / `ffbeast` `-DDControl "C:\sim_soft\wheel-control"` `-MaxStrength 25` | Zdalne profile bazy DD przez projekt `wheel-control` (zapamiętywane). Zamknij wtedy GUI DD Control/Configurator. Bez tego gra używa kierownicy normalnie. |
+| `-Hardware openffboard` / `ffbeast` `-DDControl "C:\sim_soft\wheel-control"` `-MaxStrength 25` | Zdalne profile bazy DD przez projekt `wheel-control` (zapamiętywane). DD Control może działać obok (OpenFFBoard Configurator nie). Bez tego gra używa kierownicy normalnie. |
 | `-NoOverlayWindow` | Bez okna nakładek nad grą (i bez instalacji PySide6); zostają aplikacje RaceCoach w grze. |
 | `-Kiosk` | Przy starcie sesji otwiera ekran kierowcy w Edge na pełnym ekranie. |
 | `-Voice zofia` | Głos komunikatów: `marek` (domyślny), `zofia`, `william`, `ava`, `andrew`, `system`. Zapamiętywany. |

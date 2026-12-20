@@ -287,6 +287,9 @@ def test_panel_limit_lowers_power_already_set_in_the_base():
     assert h.link.state["power"] == 90            # nie w trakcie jazdy
     h.set_panel_limit(40)
     assert h.link.state["power"] == 40 and h.apply_wheel({"power": 100})["values"]["power"] == 40
+    h.link.set_setting("power", 70)
+    h.set_panel_limit(40)
+    assert h.link.state["power"] == 70            # ten sam limit z kolejnego sygnału nie cofa zmian z DD Control
     h.set_panel_limit(None)
     assert h.max_strength == 25
 

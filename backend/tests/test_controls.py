@@ -2,6 +2,7 @@
 import json
 import queue
 import sys
+import threading
 import time
 from pathlib import Path
 from types import SimpleNamespace
@@ -84,6 +85,45 @@ def test_wheel_settings_return_after_the_session_and_scenario_has_priority():
     assert (h.settings["range"], h.settings["filter"]) == (900, 5)
     assert h.begin_session(None, trainee, {"degrees": 540, "strength": 10}) is None
     assert h.begin_session({"firmware": "inny", "values": {"range": 1}}, None) is None
+
+
+def test_ride_limits_dd_control_and_restores_everything():
+    h = wheel()
+    h.link.rides = []
+    h.link.set_ride = h.link.rides.append
+    h.link.set_setting("power", 80)                      # poza jazdą moc ustawiona w DD Control zostaje
+    h.set_panel_limit(None)
+    h.begin_ride()
+    assert h.link.rides == [{"set": ["filter", "power", "range"], "max": {"power": 25}}] and h.link.state["power"] == 25
+    h.begin_session({"firmware": "fake", "values": {"range": 720}}, None)
+    h.link.set_setting("filter", 33)                     # strojenie w DD Control w trakcie jazdy
+    h.end_session()
+    assert h.link.state == {"power": 80, "range": 900, "filter": 5, "current": 1000} and h.link.rides[-1] is None
+    h.link.set_setting("filter", 7)
+    h.end_session()                                      # bez jazdy nie ma czego przywracać
+    assert h.link.state["filter"] == 7
+
+
+def test_ride_waits_for_a_base_handed_over_by_dd_control():
+    h = wheel()
+    h.drain()
+    h.begin_ride()
+    h.link.connected = False
+    h.link.events.put(SimpleNamespace(kind="disconnected", data=None))
+    h.link.state["range"] = 360
+
+    def back():
+        time.sleep(.2)
+        h.link.connected = True
+        h.link.events.put(SimpleNamespace(kind="settings", data=dict(h.link.state)))
+    threading.Thread(target=back).start()
+    h.end_session()
+    assert h.link.state["range"] == 900
+    h.link.connected = False                             # bazy nie ma od dawna – start jazdy nie czeka
+    h.lost = 0.0
+    started = time.monotonic()
+    h.begin_ride()
+    assert time.monotonic() - started < .5
 
 
 def test_profile_round_trip_and_partial_profile_keeps_station_mapping(tmp_path):
