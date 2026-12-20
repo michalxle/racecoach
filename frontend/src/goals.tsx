@@ -3,6 +3,7 @@ import { useEffect, useState } from "react";
 import { Check, Plus, Target as TargetIcon, X } from "lucide-react";
 import { api } from "./api";
 import { ms } from "./coaching";
+import { RaceResultView } from "./race";
 import type { RideResult, Target, TargetResult } from "./types";
 
 type Kind = Target["kind"];
@@ -272,6 +273,7 @@ export function RideResultView({
 }) {
   return (
     <div className="ride-result">
+      {result.race && <RaceResultView race={result.race} />}
       {result.drill && <DrillResult drill={result.drill} />}
       {result.corners.length > 0 && (
         <div>
@@ -322,7 +324,13 @@ export function RideResultView({
 
 export const hasResult = (r: RideResult | null): r is RideResult =>
   !!r &&
-  !!(r.corners.length || r.targets.length || r.goal || r.drill?.reps.length);
+  !!(
+    r.race ||
+    r.corners.length ||
+    r.targets.length ||
+    r.goal ||
+    r.drill?.reps.length
+  );
 
 /** Panel w analizie przejazdu. */
 export function RideResultPanel({

@@ -5951,3 +5951,107 @@ textarea {
     gap: 8px 14px;
   }
 }
+
+.penalties,
+.race-outcome,
+.qualifying {
+  margin-top: 12px;
+}
+.penalties {
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  padding: 10px 12px;
+}
+.penalties-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+.penalties ul,
+.qualifying ol,
+.race-result ul {
+  list-style: none;
+  margin: 6px 0 0;
+  padding: 0;
+}
+.penalties li {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  padding: 8px 0;
+  border-top: 1px solid var(--line);
+  font-size: 14px;
+}
+.penalties li > div {
+  flex: 1 1 220px;
+  display: grid;
+  gap: 2px;
+}
+.penalties li.rejected {
+  opacity: 0.75;
+}
+.penalties select,
+.own-penalty input,
+.own-penalty select {
+  width: auto;
+  min-width: 0;
+  margin: 0;
+}
+.penalties .penalty-seconds {
+  display: inline-flex;
+  flex-direction: row;
+  align-items: center;
+  gap: 4px;
+  margin: 0;
+}
+.penalties .penalty-seconds input {
+  width: 72px;
+  margin: 0;
+}
+.own-penalty {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  padding: 10px 0;
+}
+.own-penalty > input {
+  flex: 1 1 180px;
+}
+.qualifying summary,
+.race-outcome summary {
+  cursor: pointer;
+  font-weight: 600;
+  font-size: 14px;
+}
+.qualifying li {
+  display: grid;
+  grid-template-columns: 24px 1fr auto;
+  gap: 8px;
+  max-width: 420px;
+  padding: 4px 0;
+  font-size: 14px;
+}
+.recent-runs li .race-outcome {
+  flex: 1 0 100%;
+  grid-column: 1 / -1;
+  min-width: 0;
+  overflow-x: auto;
+}
+.race-result p {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 14px;
+  margin: 4px 0;
+}
+.qualify-time {
+  max-width: 240px;
+}
+.class-stop {
+  display: inline-flex;
+  flex-direction: row;
+  align-items: center;
+  gap: 6px;
+}

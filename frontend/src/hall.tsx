@@ -28,6 +28,7 @@ type Group = {
   title: string;
   race_laps: number | null;
   waiting: boolean;
+  stage: "practice" | "qualify" | "race" | null;
   track_key: string;
   track: Track | null;
   cars: { id: string; name: string; x: number; z: number; color: number }[];
@@ -39,6 +40,7 @@ type Group = {
     gap_s: number | null;
     best_ms: number | null;
     finished: boolean;
+    penalty_s?: number;
   }[];
 };
 type Hall = { time: number; stations: Tile[]; group: Group | null };
@@ -157,7 +159,9 @@ function GroupView({ group, track }: { group: Group; track: Track | null }) {
             {group.race_laps
               ? group.waiting
                 ? "Czekamy na start"
-                : `Wyścig, ${group.race_laps} okr.`
+                : group.stage === "qualify"
+                  ? "Kwalifikacje, najlepsze okrążenia"
+                  : `Wyścig, ${group.race_laps} okr.`
               : "Najlepsze okrążenia"}
           </small>
         </h2>
@@ -168,10 +172,14 @@ function GroupView({ group, track }: { group: Group; track: Track | null }) {
               <i style={{ background: color.get(r.attempt_id) ?? "#556071" }} />
               <strong>{r.name}</strong>
               <span>
-                {group.race_laps ? `${r.laps}/${group.race_laps}` : r.laps} okr.
+                {group.stage === "race"
+                  ? `${r.laps}/${group.race_laps}`
+                  : r.laps}{" "}
+                okr.
+                {r.penalty_s ? ` · kary +${r.penalty_s} s` : ""}
               </span>
               <span className="time">
-                {!group.race_laps || r.position === 1
+                {group.stage !== "race" || r.position === 1
                   ? ms(r.best_ms)
                   : r.gap_s == null
                     ? "—"

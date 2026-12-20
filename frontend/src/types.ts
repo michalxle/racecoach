@@ -69,6 +69,7 @@ export type RideResult = {
   goal_edited: boolean;
   targets: TargetResult[];
   met: boolean | null;
+  race: RaceResult | null;
   note: string;
 };
 export type Exercise = {
@@ -310,6 +311,8 @@ export type Scenario = {
   grid_start?: boolean;
   auto_start?: boolean;
   pit_time_s?: number;
+  qualify_min?: number | null;
+  required_stop?: boolean;
 };
 export type QueueEntry = {
   id: string;
@@ -318,6 +321,51 @@ export type QueueEntry = {
   exercise_id: string;
   exercise_title: string;
   created: number;
+};
+export type RaceStage = "practice" | "qualify" | "race";
+export type Penalty = {
+  id: string;
+  attempt_id: string;
+  name: string;
+  /** Kontakt: drugi uczestnik zdarzenia. */
+  other_id: string | null;
+  other_name: string | null;
+  kind: "jump_start" | "cut" | "contact" | "no_stop" | "own";
+  title: string;
+  seconds: number;
+  status: "proposed" | "approved" | "rejected";
+  lap: number | null;
+  reason: string;
+};
+export type RaceInfo = {
+  stage: RaceStage | null;
+  penalties: Penalty[];
+  /** Są propozycje kar bez decyzji. */
+  provisional: boolean;
+  qualifying?: {
+    attempt_id: string;
+    name: string;
+    position: number;
+    laps: number;
+    best_ms: number | null;
+    gap_ms: number | null;
+  }[];
+  qualify_ends?: number | null;
+};
+export type RaceResult = {
+  position: number;
+  drivers: number;
+  finished: boolean;
+  total_ms: number;
+  penalty_s: number;
+  penalties: {
+    id: string;
+    title: string;
+    seconds: number;
+    lap: number | null;
+    reason: string;
+  }[];
+  provisional: boolean;
 };
 export type Standing = {
   attempt_id: string;
@@ -328,6 +376,7 @@ export type Standing = {
   distance: number;
   gap_s: number | null;
   best_ms: number | null;
+  penalty_s?: number;
   finished: boolean;
 };
 export type Incident = {
@@ -439,6 +488,7 @@ export type Run = {
   };
   classification?: import("./coaching").ClassRow[];
   race_started?: boolean;
+  race?: RaceInfo;
   standings?: Standing[];
   /** Ostatni problem każdego stanowiska (nieudane polecenie z powodem). */
   issues?: { station: string; step: string; status: string; error: string }[];

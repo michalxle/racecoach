@@ -475,9 +475,13 @@ export function Standings({ run }: { run: Run }) {
           POZYCJE NA ŻYWO · {run.scenario.race_laps} okr.
         </span>
         <span className="muted">
-          {run.scenario.grid_start && !run.race_started
+          {run.race?.stage === "practice"
             ? "Rozgrzewka – czekamy na sygnał startu"
-            : "Strata liczona w tym samym miejscu toru"}
+            : run.race?.stage === "qualify"
+              ? "Kwalifikacje – wyścig jeszcze się nie zaczął"
+              : run.race?.provisional
+                ? "Wynik wstępny – kary czekają na decyzję"
+                : "Strata liczona w tym samym miejscu toru"}
         </span>
       </div>
       <table>
@@ -496,7 +500,10 @@ export function Standings({ run }: { run: Run }) {
               <td className="position">{row.position}</td>
               <td>
                 <strong>{row.name}</strong>
-                <span className="cell-sub">{row.station}</span>
+                <span className="cell-sub">
+                  {row.station}
+                  {row.penalty_s ? ` · kary: +${row.penalty_s} s` : ""}
+                </span>
               </td>
               <td>
                 {row.laps}/{run.scenario.race_laps}
@@ -940,6 +947,9 @@ export type SessionSettings = {
   gridStart: boolean;
   autoStart: boolean;
   pitTime: string;
+  qualify: boolean;
+  qualifyMin: string;
+  requiredStop: boolean;
 };
 
 function Check({
@@ -1066,7 +1076,40 @@ export function SessionOptionsFields({
             " Bez serwera AC każdy jedzie u siebie (wyścig wirtualny), z serwerem – na wspólnym torze."}
         </p>
       )}
+      {value.race && (
+        <Check
+          checked={value.requiredStop}
+          onChange={(v) => set({ requiredStop: v })}
+          title="Obowiązkowy postój w boksie"
+        >
+          Kto nie zatrzyma się w boksie, temu panel zaproponuje karę. O karze
+          decydujesz Ty.
+        </Check>
+      )}
       {value.race && group && (
+        <Check
+          checked={value.qualify}
+          onChange={(v) => set({ qualify: v })}
+          title="Kwalifikacje przed wyścigiem"
+        >
+          Najlepsze czyste okrążenie ustala miejsce na starcie. Po czasie wyścig
+          rusza sam. Wymaga serwera AC.
+        </Check>
+      )}
+      {value.race && group && value.qualify && (
+        <label className="qualify-time">
+          Czas kwalifikacji (min)
+          <input
+            type="number"
+            min={2}
+            max={60}
+            required
+            value={value.qualifyMin}
+            onChange={(e) => set({ qualifyMin: e.target.value })}
+          />
+        </label>
+      )}
+      {value.race && group && !value.qualify && (
         <Check
           checked={value.gridStart}
           onChange={(v) => set({ gridStart: v })}
@@ -1142,6 +1185,11 @@ export const sessionBody = (o: SessionSettings, rows: ParticipantRow[]) => ({
   grid_start: o.race && o.mode === "multiplayer" && o.gridStart,
   auto_start: o.autoStart,
   pit_time_s: Number(o.pitTime),
+  qualify_min:
+    o.race && o.mode === "multiplayer" && o.qualify
+      ? Number(o.qualifyMin)
+      : null,
+  required_stop: o.race && o.requiredStop,
   participants: rows.map((r) => ({
     ...r,
     plan_item_id: r.plan_item_id || null,
@@ -1160,6 +1208,9 @@ export const defaultSession: SessionSettings = {
   gridStart: false,
   autoStart: true,
   pitTime: "15",
+  qualify: false,
+  qualifyMin: "10",
+  requiredStop: false,
 };
 
 function firstRow(data: Data, station?: string): ParticipantRow[] {

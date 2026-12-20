@@ -43,6 +43,7 @@ export type ClassRow = {
   best_ms: number | null;
   gap_ms: number | null;
   pit_stops?: number;
+  penalty_s?: number;
   finished: boolean;
 };
 
@@ -144,6 +145,7 @@ export function Classification({ rows }: { rows: ClassRow[] }) {
                 {" "}
                 · {r.station_name}
                 {r.pit_stops ? ` · boks: ${r.pit_stops}` : ""}
+                {r.penalty_s ? ` · kary: +${r.penalty_s} s` : ""}
               </small>
             </td>
             <td>{r.laps}</td>

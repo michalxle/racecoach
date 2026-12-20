@@ -3,7 +3,6 @@ import {
   AlertTriangle,
   ArrowRight,
   Check,
-  Flag,
   Play,
   RotateCcw,
   Square,
@@ -12,6 +11,7 @@ import {
 import { date } from "./api";
 import { TalkButton } from "./talk";
 import { Classification } from "./coaching";
+import { RaceControl, RaceOutcome, StageButton, stageText } from "./race";
 import type { Data, Run } from "./types";
 import { modeName } from "./ui";
 import type { Modal } from "./ui";
@@ -55,8 +55,7 @@ export const participantText: Record<string, string> = {
 };
 
 function headline(run: Run) {
-  const raceWaiting =
-    run.scenario.grid_start && !!run.scenario.race_laps && !run.race_started;
+  const waiting = stageText(run);
   switch (run.status) {
     case "preparing":
       return run.scenario.auto_start
@@ -67,8 +66,8 @@ function headline(run: Run) {
     case "starting":
       return "Gra uruchamia się na stanowiskach…";
     case "running":
-      return raceWaiting
-        ? "Rozgrzewka. Gdy wszyscy są gotowi, daj sygnał „Start wyścigu”."
+      return waiting
+        ? waiting
         : run.participants.some((p) =>
               ["failed", "attention"].includes(p.status),
             )
@@ -104,11 +103,6 @@ export function RunCard({
 }) {
   const step = STEP[run.status] ?? -1;
   const problem = run.status === "attention";
-  const raceWaiting =
-    run.status === "running" &&
-    run.scenario.grid_start &&
-    !!run.scenario.race_laps &&
-    !run.race_started;
   const weatherOk = run.weather_control ?? weatherAvailable;
   const stop = (label: string) => (
     <button
@@ -162,23 +156,7 @@ export function RunCard({
               Start jazdy
             </button>
           )}
-          {raceWaiting && (
-            <button
-              className="button race-go"
-              disabled={pending}
-              title="Na stanowiskach rusza odliczanie (na serwerze AC – start sesji wyścigowej)."
-              onClick={() =>
-                action(
-                  `/runs/${run.id}/race/start`,
-                  {},
-                  "Sygnał startu wysłany do stanowisk.",
-                )
-              }
-            >
-              <Flag size={15} />
-              Start wyścigu
-            </button>
-          )}
+          <StageButton run={run} action={action} pending={pending} />
           {run.status === "running" && (
             <button
               className="button secondary small"
@@ -240,7 +218,8 @@ export function RunCard({
       </ul>
       <ServerState run={run} />
       <WeatherState run={run} />
-      {run.standings && run.standings.length > 0 ? (
+      {run.race?.stage === "qualify" ? null : run.standings &&
+        run.standings.length > 0 ? (
         <Standings run={run} />
       ) : (
         run.classification &&
@@ -253,6 +232,7 @@ export function RunCard({
           </div>
         )
       )}
+      <RaceControl run={run} action={action} pending={pending} />
       {["starting", "running"].includes(run.status) && (
         <LiveRunMap run={run} stations={data.stations} />
       )}
@@ -330,6 +310,7 @@ export function RecentRuns({
               <RotateCcw size={13} />
               Powtórz
             </button>
+            <RaceOutcome run={r} action={action} pending={pending} />
           </li>
         ))}
       </ul>

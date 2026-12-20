@@ -315,7 +315,9 @@ function ClassCard({
 }) {
   const [busy, setBusy] = useState(false),
     [exercise, setExercise] = useState(item.exercises[0]?.id ?? ""),
-    [laps, setLaps] = useState("");
+    [laps, setLaps] = useState(""),
+    [qualify, setQualify] = useState(""),
+    [requiredStop, setRequiredStop] = useState(false);
   const planned = item.status === "planned";
   const inside = item.members.filter((m) => !m.reserve),
     reserve = item.members.filter((m) => m.reserve);
@@ -349,6 +351,8 @@ function ClassCard({
         {
           exercise_id: chosen.id,
           race_laps: item.mode === "multiplayer" && laps ? Number(laps) : null,
+          qualify_min: laps && qualify ? Number(qualify) : null,
+          required_stop: !!laps && requiredStop,
         },
       ),
     );
@@ -552,6 +556,28 @@ function ClassCard({
                 title="Puste pole: wspólna jazda bez wyścigu"
                 onChange={(e) => setLaps(e.target.value)}
               />
+            )}
+            {item.mode === "multiplayer" && laps && (
+              <>
+                <input
+                  type="number"
+                  min={2}
+                  max={60}
+                  value={qualify}
+                  placeholder="Kwalifikacje (min)"
+                  aria-label="Czas kwalifikacji w minutach (puste = bez kwalifikacji)"
+                  title="Puste pole: wyścig bez kwalifikacji"
+                  onChange={(e) => setQualify(e.target.value)}
+                />
+                <label className="class-stop">
+                  <input
+                    type="checkbox"
+                    checked={requiredStop}
+                    onChange={(e) => setRequiredStop(e.target.checked)}
+                  />
+                  Obowiązkowy postój
+                </label>
+              </>
             )}
             <button
               className="button small"
