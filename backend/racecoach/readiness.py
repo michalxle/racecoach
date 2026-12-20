@@ -78,9 +78,10 @@ def station_items(state, version="", voice_pack=None, controls=None, patch=None)
     ready = bool((patch or {}).get("rain"))     # instruktor dodał do centrali wersję z deszczem
     rows.append(item("rain", "Deszcz", "ok" if weather and csp.get("rain") else "missing", optional=True, install="rain" if ready else "",
                      reason="Zainstalowany Custom Shaders Patch nie ma modułu deszczu (RainFX)" if weather else "Wymaga Custom Shaders Patch z modułem RainFX",
-                     affects="Sesji z deszczem nie da się uruchomić", trainee="Nie będzie deszczu.",
+                     affects="Przy deszczu zmienia się tylko niebo i światło: nie ma kropel, a tor zostaje suchy" if weather else "Nie da się włączyć deszczu",
+                     trainee="Deszcz zmieni tylko niebo: nie będzie kropel ani mokrego toru." if weather else "Nie będzie deszczu.",
                      note="" if csp.get("rain") else f"W centrali czeka wersja {patch['version']} z deszczem" if ready else
-                     "Publiczne wersje nie mają deszczu. Dodaj plik .zip wersji z Patreona autora, a centrala wgra ją na stanowiska"))
+                     "Wybrano WeatherFX. Pełny deszcz ma RainFX: dodaj plik .zip wersji z Patreona autora i wybierz go w „Pogoda w grze”"))
     apps = (report.get("apps") or {}).get("state", "unknown")
     rows.append(item("apps", "Aplikacje RaceCoach w grze", apps, reason={"missing": "Nie ma ich w folderze gry", "outdated": "W folderze gry jest starsza wersja"}.get(apps, ""),
                      affects="Nie działają: duch, strzałki do boksu i odtwarzanie w grze", trainee="Nie będzie ducha ani strzałek do boksu.", install="apps"))

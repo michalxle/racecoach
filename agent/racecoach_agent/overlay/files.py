@@ -198,7 +198,9 @@ class AppFiles:
                 # Wezwanie do boksu: aplikacja Lua rysuje wtedy drogę do alei zamiast znacznika wzorca.
                 "pit": {k: (state.get("pit") or {}).get(k) for k in ("active", "status", "ready", "box")} if state.get("pit") else None,
                 # Po przeładowaniu w boksie aplikacja Lua sama sadza kursanta w aucie.
-                "enter_car": state.get("enter_car")}
+                "enter_car": state.get("enter_car"),
+                # Powtórka: kamera wybrana w panelu; wyścig: polecenie zdjęcia kary nałożonej przez grę.
+                "replay": state.get("replay"), "clear_penalty": state.get("clear_penalty")}
         # Pamięć podręczna zmienia się dopiero po udanym zapisie – nieudany zapis zostanie ponowiony.
         if data != self.last and self._write("overlay.json", {**data, "id": time.time()}):
             self.last = data

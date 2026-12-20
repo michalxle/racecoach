@@ -135,6 +135,9 @@ class Intercom:
         self.epoch = 0
         self.unheard = False
 
+    def disconnect(self):
+        self.epoch += 1         # wątki poprzedniego połączenia kończą się same
+
     def connect(self, server, token):
         """Nowe połączenie kończy wątki poprzedniego (numer epoki)."""
         self.epoch += 1

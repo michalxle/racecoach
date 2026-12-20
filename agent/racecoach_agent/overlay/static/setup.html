@@ -52,6 +52,7 @@
      (Stanowiska → Zarządzaj → Pokaż token). Dane zapiszą się na tym komputerze –
      kolejne uruchomienia niczego nie pytają.</p>
   <div class="status" id="status">Sprawdzam stan…</div>
+  <p id="leave-row" hidden><button type="button" class="ghost" id="leave">Odłącz od tej centrali</button></p>
   <form id="form" autocomplete="off">
     <label>Adres serwera (IP centrali)
       <input id="server" name="server" placeholder="np. 192.168.50.26" required spellcheck="false">
@@ -76,6 +77,7 @@ async function refresh() {
   try {
     const s = await (await fetch("/api/local/connection", { cache: "no-store" })).json();
     const status = $("status");
+    $("leave-row").hidden = !s.configured;
     if (!s.configured) {
       status.innerHTML = "Stanowisko nie jest jeszcze połączone z centralą.";
     } else if (s.error === "token") {
@@ -90,6 +92,27 @@ async function refresh() {
     $("status").textContent = "Agent RaceCoach nie odpowiada.";
   }
 }
+
+$("leave").addEventListener("click", async () => {
+  if (!confirm("Odłączyć stanowisko? Zapisany adres i token znikną. Ponowne połączenie wymaga tokenu z panelu.")) return;
+  $("leave").disabled = true;
+  $("message").textContent = "Odłączam…";
+  $("message").className = "note";
+  try {
+    const r = await fetch("/api/local/connection", { method: "DELETE", headers });
+    const body = await r.json();
+    if (!r.ok) throw new Error(body.detail || "Nie udało się odłączyć");
+    $("server").value = "";
+    $("message").textContent = "Odłączono. Wpisz adres i token centrali, z którą ma pracować to stanowisko.";
+    $("message").className = "note ok";
+  } catch (err) {
+    $("message").textContent = err.message;
+    $("message").className = "note err";
+  } finally {
+    $("leave").disabled = false;
+    refresh();
+  }
+});
 
 $("show").addEventListener("click", () => {
   const t = $("token");

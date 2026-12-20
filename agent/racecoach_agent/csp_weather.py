@@ -50,7 +50,7 @@ def matches(sim, target, tolerance=TOLERANCE):
     return all(sim[k] >= 0 and abs(sim[k] - target[k]) <= tolerance for k in KEYS)
 
 
-NO_RAIN_FX = "Gra na tym stanowisku nie ma modułu deszczu (RainFX): zmieniają się chmury i światło, ale nie deszcz i przyczepność"
+NO_RAIN_FX = "To stanowisko ma WeatherFX bez RainFX: zmieniają się niebo i światło, ale nie ma kropel, a tor i przyczepność zostają suche"
 
 
 def evaluate(state, target, request_id):

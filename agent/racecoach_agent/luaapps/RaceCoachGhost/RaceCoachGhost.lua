@@ -27,6 +27,12 @@ end
 
 -- Po obsłudze w boksie gra wraca do menu; kursant już siedzi w aucie, więc naciskamy „Jedź” za niego.
 local enterId, enterUntil = nil, 0
+-- Na serwerze gra nie pozwala aplikacjom zmieniać kar; może to zrobić skrypt wysłany przez AssettoServer.
+local okControl, control = pcall(ac.writeMemoryMappedFile, 'AcTools.CSP.Limited.RaceCoachControl', [[
+  int heartbeat; int request; int done;
+]])
+if not okControl then control = nil end
+local clearId = nil         -- ostatnie polecenie zdjęcia kary nałożonej przez grę
 
 local function reload()
   local overlay = readJson('overlay.json') or {}
@@ -37,6 +43,18 @@ local function reload()
   end
   enabled = overlay.ghost ~= false
   session.set(overlay.ride or nil)
+  replay.view(overlay.replay or nil)
+  if overlay.clear_penalty and overlay.clear_penalty ~= clearId then
+    clearId = overlay.clear_penalty
+    -- Stare polecenie (np. po ponownym wczytaniu gry) nie może zdjąć nowej kary.
+    if os.time() - clearId < 30 then
+      if physics.allowed() then
+        pcall(physics.setCarPenalty, ac.PenaltyType.MandatoryPits, 0)
+      elseif control then
+        control.request = control.request + 1      -- na serwerze robi to skrypt od AssettoServer (race_control.lua)
+      end
+    end
+  end
   drill.set(overlay.drill or nil)
   pitStatus = overlay.pit and overlay.pit.active and overlay.pit.status or nil
   local lane = readJson('pitlane.json')
@@ -133,7 +151,7 @@ render.on('main.root.transparent', function ()
 end)
 
 ui.onExclusiveHUD(function ()
-  return replay.hud() or session.hud() or nil
+  return replay.hud() or drill.hud() or session.hud() or nil
 end)
 
 -- Kontakty: pierścień 8 ostatnich zdarzeń; agent odczytuje nowe po liczniku.
@@ -142,7 +160,7 @@ end)
 -- prędkości bez hamowania) i łączy powtórzenia z jednego uderzenia.
 local okEvents, events = pcall(ac.writeMemoryMappedFile, 'AcTools.CSP.Limited.RaceCoachEvents', [[
   int version; int counter; int kind[8]; float x[8]; float z[8]; float speed[8]; float progress[8]; int lap[8]; int other[8];
-  char name[8][48];
+  char name[8][48]; int penaltyType; int penaltyParam; int penaltyLift;
 ]])
 if not okEvents then
   ac.log('RaceCoach: brak kanału zdarzeń: ' .. tostring(events))
@@ -181,7 +199,7 @@ local function nearestDriver(car)
 end
 
 if events then
-  events.version = 2
+  events.version = 3
   ac.onCarCollision(0, function ()
     local car = ac.getCar(0)
     if not car then return end
@@ -267,6 +285,22 @@ local function watchStart()
   end
 end
 
+-- Kara nałożona przez samą grę (np. przejazd przez aleję za falstart); 0 = brak. penaltyLift: czy da się ją zdjąć.
+local seen, seenAt = nil, -10
+local function watchPenalty()
+  local car = ac.getCar(0)
+  if control and control.heartbeat ~= seen then
+    if seen then seenAt = os.clock() end
+    seen = control.heartbeat
+  end
+  if not events or not car then return end
+  local kind, param = tonumber(car.currentPenaltyType) or 0, tonumber(car.currentPenaltyParameter) or 0
+  -- Po zdjęciu kary zostaje jej rodzaj z zerem okrążeń, ale gra nie pokazuje już flagi.
+  if param == 0 and kind <= 2 and ac.getSim().raceFlagType ~= ac.FlagType.ReturnToPits then kind = 0 end
+  events.penaltyType, events.penaltyParam = kind, param
+  events.penaltyLift = (physics.allowed() or os.clock() - seenAt < 2) and 1 or 0
+end
+
 local compoundsTimer = 0
 
 function script.update(dt)
@@ -276,6 +310,7 @@ function script.update(dt)
   drill.update()
   watchKerbs()
   watchStart()
+  watchPenalty()
   if enterUntil > 0 then
     if os.clock() > enterUntil or not ac.getSim().isInMainMenu then enterUntil = 0 else ac.tryToStart() end
   end

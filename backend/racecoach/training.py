@@ -63,13 +63,14 @@ def enqueue(c, station_id, kind, payload, ttl=90):
 WEATHER_CAPABILITIES = {"weather.csp", "weather.demo"}
 
 
-NO_RAIN = ("to stanowisko nie obsługuje deszczu (Custom Shaders Patch bez modułu RainFX). Ustaw deszcz na 0% "
-           "albo wybierz inne stanowisko. Wersję z deszczem instruktor wgrywa w „Pakiety i serwer”")
+NO_RAIN = ("to stanowisko nie zmienia pogody, bo w grze brakuje Custom Shaders Patch. Ustaw deszcz na 0% "
+           "albo zainstaluj dodatek w „Co działa, a co nie”")
 
 
 def can_rain(state):
-    """Czy gra na stanowisku pokaże deszcz. Publiczne wydania CSP mają WeatherFX, ale bez RainFX."""
-    return "weather.rain" in state.get("capabilities", [])
+    """Czy deszczem na stanowisku da się sterować. Z samym WeatherFX zmienia się tylko niebo i światło; krople, mokry tor
+    i przyczepność ma dopiero RainFX (``weather.rain``). Różnicę pokazuje panel i stan każdej zmiany pogody."""
+    return bool({"weather.rain", "weather.csp"} & set(state.get("capabilities", [])))
 
 
 def weather_control(mode, capabilities, server_live=False):

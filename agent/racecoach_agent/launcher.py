@@ -124,9 +124,6 @@ class Launcher:
         live_weather = scenario["mode"] != "multiplayer" and self.weather.available()
         # W sesji grupowej deszcz przychodzi z AssettoServer przez CSP; lokalnego kontrolera nie instalujemy.
         server_weather = scenario["mode"] == "multiplayer" and bool((scenario.get("connection") or {}).get("csp_weather"))
-        if scenario["conditions"].get("rain", 0) and self.weather.available() and not self.weather.rain_available():
-            raise RuntimeError("Gra na tym stanowisku nie pokazuje deszczu: zainstalowany Custom Shaders Patch nie ma modułu RainFX. "
-                               "Wybierz scenariusz bez deszczu albo inne stanowisko")
         if scenario["conditions"].get("rain", 0) and not live_weather:
             if scenario["mode"] == "multiplayer" and not server_weather:
                 raise RuntimeError("Deszcz w sesji grupowej wymaga AssettoServer z CSP WeatherFX na komputerze centrali; nie zostanie uruchomiony jako suchy")

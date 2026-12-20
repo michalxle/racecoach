@@ -68,10 +68,10 @@ def test_requested_rain_is_not_reported_as_current(logged):
     rainy = logged.post("/api/exercises", json={"title": "Deszcz", "track_id": "monza", "car": "ks_mazda_mx5_cup",
                                                 "conditions": {"rain": .6}}).json()["id"]
     body = {"exercise_id": rainy, "mode": "individual", "participants": [{"trainee_id": "anna", "station_id": source["id"]}]}
-    beat(logged, auth, capabilities=["weather.csp"])
+    beat(logged, auth, capabilities=["ac.launch"])
     refused = logged.post("/api/runs", json=body)
-    assert refused.status_code == 409 and "nie obsługuje deszczu" in refused.json()["detail"]
-    beat(logged, auth, capabilities=["weather.csp", "weather.rain"])
+    assert refused.status_code == 409 and "nie zmienia pogody" in refused.json()["detail"]
+    beat(logged, auth, capabilities=["weather.csp"])        # sam WeatherFX wystarcza, a panel mówi, że zmieni się tylko niebo
     run = logged.post("/api/runs", json=body).json()
     answer(logged, auth, "prepare_session", {"verified": True})
     logged.post(f"/api/runs/{run['id']}/start")

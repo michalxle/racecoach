@@ -87,6 +87,19 @@ protokołem AC; w ostatniej próbie na jednym stanowisku jechała prawdziwa gra 
 | Rywal w sesji grupowej | widoczny na torze i na minimapie, także w ruchu |
 | AssettoServer | start sesji, zmiana pogody potwierdzona przez serwer, skrypty CSP wczytane, start wyścigu na sygnał |
 
+Sprawdzenie w grze z 20.12.2026 (jeden komputer, Abarth 500 na Magione, kierowca sterowany skryptem):
+
+| Co | Wynik |
+| --- | --- |
+| Kwalifikacje i wyścig, acServer i AssettoServer | przejście na sygnał i samoczynne po czasie (acServer); okrążenia, meta i wynik zgodne |
+| Falstart, ścięcie toru, brak postoju | po jednej propozycji; zatwierdzona kara od razu w okienku stanowiska |
+| Kara gry za falstart | odczytana na obu serwerach; zdjęta z panelu na AssettoServer, dwa okrążenia i meta bez konsekwencji |
+| Powrót auta w ćwiczeniu odcinka | 5 powrotów bez skoku, prędkość zachowana (wcześniej 17 m w górę) |
+| Kamery powtórki | 7 widoków zmienianych z panelu; maska i zderzak w tych samych miejscach co w grze |
+| Samodzielny start kursanta, odłączenie stanowiska | przez ekran stanowiska; odłączenie z panelu po ok. 2 s |
+
+Nie sprawdzono w grze: kolejności na polach po kwalifikacjach przy kilku autach i propozycji kary za kontakt (potrzebne dwa komputery).
+
 Publiczny CSP 0.2.11 nie ma modułu RainFX: po zmianie pogody zmieniają się chmury i światło, ale nie deszcz i przyczepność.
 
 Nadal do sprawdzenia: dwa osobne komputery z prawdziwą grą (dwa konta Steam), deszcz z CSP mającym RainFX, zderzenie

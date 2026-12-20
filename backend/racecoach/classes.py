@@ -10,7 +10,7 @@ import json
 import time
 
 from fastapi import Depends, HTTPException
-from pydantic import Field, ValidationError
+from pydantic import Field, ValidationError, model_validator
 
 from .accounts import ACTIVE_ATTEMPT, SCREEN_NAME, require_trainee
 from .app import instructor, require_row, usable_exercise, user
@@ -35,6 +35,20 @@ class ClassIn(Model):
 
 class ClassCreate(ClassIn):
     trainee_ids: list[str] = Field(default_factory=list, max_length=100)
+
+
+class GroupIn(Model):
+    """Szybkie posadzenie czekającej grupy: kto gdzie siada, bez planowania zajęć. Scenariusz można wybrać dopiero przy starcie."""
+    mode: Literal["individual", "multiplayer"] = "individual"
+    seats: list["SeatIn"] = Field(min_length=1, max_length=100)
+
+    @model_validator(mode="after")
+    def everyone_once(self):
+        if any(not s.station_id for s in self.seats):
+            raise ValueError("Wybierz stanowisko dla każdej osoby")
+        if len({s.trainee_id for s in self.seats}) != len(self.seats) or len({s.station_id for s in self.seats}) != len(self.seats):
+            raise ValueError("Ta sama osoba albo to samo stanowisko jest wybrane dwa razy")
+        return self
 
 
 class MemberIn(Model):
@@ -70,10 +84,21 @@ def members(db, class_id, capacity):
     for place, row in enumerate(rows):
         row["self_signed"] = bool(row["self_signed"])
         row["reserve"] = max(0, place - capacity + 1)
+        session = signed_in(db, row["station_id"]) if row["station_id"] else None
+        row["present"] = bool(session) and session["trainee_id"] == row["trainee_id"]
     return rows
 
 
 def register_classes(app, db):
+    def release(station_id, trainee_id):
+        """Miejsce się zwalnia, więc ta osoba zostaje wylogowana. Trwającej jazdy nie przerywamy."""
+        session = signed_in(db, station_id) if station_id else None
+        if session and session["trainee_id"] == trainee_id and not riding(station_id):
+            leave(db, station_id, "class")
+
+    def riding(station_id):
+        return db.one(f"SELECT 1 FROM attempts WHERE station_id=? AND {ACTIVE_ATTEMPT}", (station_id,))
+
     def settle(c, class_id):
         """Osoba z listy rezerwowej nie zajmuje stanowiska (np. po zmniejszeniu limitu)."""
         c.execute("UPDATE class_members SET station_id=NULL WHERE class_id=? AND rowid NOT IN (SELECT rowid FROM class_members "
@@ -160,20 +185,33 @@ def register_classes(app, db):
 
     @app.delete("/api/classes/{class_id}/members/{trainee_id}")
     def remove_member(class_id: str, trainee_id: str, actor=Depends(instructor)):
+        row = require_row(db, "classes", class_id)
+        left = db.one("SELECT station_id FROM class_members WHERE class_id=? AND trainee_id=?", (class_id, trainee_id))
         with db.transaction() as c:
             c.execute("DELETE FROM class_members WHERE class_id=? AND trainee_id=?", (class_id, trainee_id))
             db.audit(actor["id"], "class.member.remove", class_id, {"trainee_id": trainee_id}, c)
+        if row["room"] and left:
+            release(left["station_id"], trainee_id)
         return {"ok": True}
 
-    def admit(station_id, trainee_id):
-        """Stanowisko ma czekać na tę osobę: poprzednio zalogowana zostaje wylogowana, chyba że właśnie jedzie."""
-        session = signed_in(db, station_id)
-        if not session or session["trainee_id"] == trainee_id:
-            return
-        if db.one(f"SELECT 1 FROM attempts WHERE station_id=? AND {ACTIVE_ATTEMPT}", (station_id,)):
-            name = require_row(db, "stations", station_id)["name"]
-            raise HTTPException(409, f"{name}: jedzie teraz {session['trainee_name']}. Zakończ tę jazdę i spróbuj ponownie")
-        leave(db, station_id, "class")
+    def admit(seats, class_id=None):
+        """Stanowiska mają czekać na te osoby: [(stanowisko, kursant)]. Najpierw sprawdzamy wszystkie, dopiero potem kogokolwiek
+        wylogowujemy – nieudane otwarcie poczekalni niczego nie zmienia."""
+        others = []
+        for station_id, trainee_id in seats:
+            station = require_row(db, "stations", station_id)
+            if station["archived"]:
+                raise HTTPException(409, f"{station['name']}: to stanowisko jest usunięte")
+            other = seat(db, station_id)
+            if other and other["class_id"] != class_id:
+                raise HTTPException(409, f"{station['name']} zajmuje poczekalnia zajęć „{other['title']}”")
+            session = signed_in(db, station_id)
+            if session and session["trainee_id"] != trainee_id:
+                if riding(station_id):
+                    raise HTTPException(409, f"{station['name']}: jedzie teraz {session['trainee_name']}. Zakończ tę jazdę i spróbuj ponownie")
+                others.append(station_id)
+        for station_id in others:
+            leave(db, station_id, "class")
 
     @app.put("/api/classes/{class_id}/seats")
     def set_seat(class_id: str, body: SeatIn, actor=Depends(instructor)):
@@ -184,18 +222,16 @@ def register_classes(app, db):
         if body.station_id:
             if person["reserve"]:
                 raise HTTPException(409, "Ta osoba jest na liście rezerwowej")
-            station = require_row(db, "stations", body.station_id)
-            if station["archived"]:
-                raise HTTPException(409, "To stanowisko jest usunięte")
             if row["room"]:
-                other = seat(db, body.station_id)
-                if other and other["class_id"] != class_id:
-                    raise HTTPException(409, f"{station['name']} zajmuje poczekalnia zajęć „{other['title']}”")
-                admit(body.station_id, body.trainee_id)
+                admit([(body.station_id, body.trainee_id)], class_id)
+            elif require_row(db, "stations", body.station_id)["archived"]:
+                raise HTTPException(409, "To stanowisko jest usunięte")
         with db.transaction() as c:
             if body.station_id:
                 c.execute("UPDATE class_members SET station_id=NULL WHERE class_id=? AND station_id=?", (class_id, body.station_id))
             c.execute("UPDATE class_members SET station_id=? WHERE class_id=? AND trainee_id=?", (body.station_id, class_id, body.trainee_id))
+        if row["room"] and person["station_id"] != body.station_id:
+            release(person["station_id"], body.trainee_id)
         return {"ok": True}
 
     @app.post("/api/classes/{class_id}/room")
@@ -207,23 +243,37 @@ def register_classes(app, db):
                 raise HTTPException(409, "Najpierw przypisz osoby do stanowisk")
             if row["starts"] + row["duration"] * 60 + ROOM_AFTER_S < time.time():
                 raise HTTPException(409, "Te zajęcia już się skończyły – zmień ich godzinę albo utwórz nowe")
-            for m in seats:
-                other = seat(db, m["station_id"])
-                if other and other["class_id"] != class_id:
-                    raise HTTPException(409, f"{m['station_name']} zajmuje poczekalnia zajęć „{other['title']}”")
-            for m in seats:
-                admit(m["station_id"], m["trainee_id"])
+            admit([(m["station_id"], m["trainee_id"]) for m in seats], class_id)
         with db.transaction() as c:
             c.execute("UPDATE classes SET room=? WHERE id=?", (int(body.open), class_id))
             db.audit(actor["id"], "class.room", class_id, {"open": body.open}, c)
         return {"ok": True}
 
+    @app.post("/api/classes/group", status_code=201)
+    def seat_group(body: GroupIn, actor=Depends(instructor)):
+        """„Posadź grupę”: od razu otwarta poczekalnia dla wybranych osób."""
+        for s in body.seats:
+            require_trainee(db, s.trainee_id)
+        admit([(s.station_id, s.trainee_id) for s in body.seats])
+        row_id, now = uid(), time.time()
+        with db.transaction() as c:
+            c.execute("INSERT INTO classes(id,title,mode,starts,duration,exercises,capacity,open_signup,note,room,created) VALUES (?,?,?,?,?,?,?,0,'',1,?)",
+                      (row_id, "Grupa " + time.strftime("%H:%M"), body.mode, now, 120, "[]", len(body.seats), now))
+            for s in body.seats:
+                add(c, row_id, s.trainee_id)
+                c.execute("UPDATE class_members SET station_id=? WHERE class_id=? AND trainee_id=?", (s.station_id, row_id, s.trainee_id))
+            db.audit(actor["id"], "class.group", row_id, body.model_dump(), c)
+        return {"id": row_id}
+
     @app.post("/api/classes/{class_id}/finish")
     def finish(class_id: str, actor=Depends(instructor)):
-        planned(class_id)
+        row = planned(class_id)
+        seated = [m for m in members(db, class_id, row["capacity"]) if m["station_id"]] if row["room"] else []
         with db.transaction() as c:
             c.execute("UPDATE classes SET status='done',room=0 WHERE id=?", (class_id,))
             db.audit(actor["id"], "class.finish", class_id, conn=c)
+        for m in seated:
+            release(m["station_id"], m["trainee_id"])
         return {"ok": True}
 
     @app.post("/api/classes/{class_id}/start", status_code=201)
@@ -231,8 +281,11 @@ def register_classes(app, db):
         """Uruchamia scenariusz zajęć na przypisanych stanowiskach: wspólną sesję grupową albo osobną jazdę każdej osoby."""
         from .extras import current_version
         row = planned(class_id)
-        if body.exercise_id not in json.loads(row["exercises"]):
+        planned_ids = json.loads(row["exercises"])
+        if planned_ids and body.exercise_id not in planned_ids:
             raise HTTPException(422, "Tego scenariusza nie ma w planie zajęć")
+        if not planned_ids and usable_exercise(db, body.exercise_id)["mode"] not in (row["mode"], "either"):
+            raise HTTPException(422, "Ten scenariusz nie pasuje do rodzaju jazdy tej grupy")
         exercise = current_version(db, body.exercise_id)
         people = []
         for m in members(db, class_id, row["capacity"]):

@@ -12,7 +12,11 @@ FORMAT = "<ii" + f"{SLOTS}i" + f"{SLOTS}f" * 4 + f"{SLOTS}i" * 2
 # char name[8][48]: kierowca drugiego auta (od wersji 2 kanału).
 NAME_BYTES = 48
 NAMES_AT = struct.calcsize(FORMAT)
-SIZE = NAMES_AT + SLOTS * NAME_BYTES
+# int penaltyType, penaltyParam, penaltyLift: kara nałożona przez grę i czy da się ją zdjąć (od wersji 3 kanału).
+PENALTY_AT = NAMES_AT + SLOTS * NAME_BYTES
+SIZE = PENALTY_AT + 12
+# Rodzaj 2 gra daje za falstart przy START_RULE=2: przejazd przez aleję, parametr to liczba okrążeń na jego odbycie.
+PENALTIES = {1: "pits", 2: "drive", 3: "slow", 4: "black"}
 KINDS = {1: "contact_car", 2: "contact_wall", 3: "kerb", 4: "jump_start"}
 
 
@@ -53,3 +57,10 @@ class EventsChannel:
     def close(self):
         if hasattr(self.buffer, "close"):
             self.buffer.close()
+
+    def penalty(self):
+        """Kara, którą nałożyła sama gra: {"type", "param", "liftable"} albo None. ``param``: okrążenia na odbycie kary albo sekundy."""
+        if len(self.buffer) < SIZE or struct.unpack_from("<i", self.buffer, 0)[0] < 3:
+            return None
+        kind, param, lift = struct.unpack_from("<iii", self.buffer, PENALTY_AT)
+        return {"type": PENALTIES[kind], "param": max(0, param), "liftable": bool(lift)} if kind in PENALTIES else None

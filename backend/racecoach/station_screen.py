@@ -19,7 +19,7 @@ from .app import instructor, require_row, station
 from .db import dump
 from .controls import CaptureIn, ControlsProfile, station_profile
 from .classes import seat
-from .models import Login, OverlayLayout, ReviewUpdate, SeatLogin
+from .models import Login, OverlayLayout, ReplayCamera, ReviewUpdate, SeatLogin
 from .station_session import account, enter, leave, touch
 from .trainee_devices import hardware, new_wheel
 
@@ -80,7 +80,7 @@ def register_station_screen(app, db):
     def station_login(body: Login, source=Depends(station)):
         found = app.state.verify_login(body, "station:" + source["id"])
         place = seat(db, source["id"])
-        if place and place["trainee_id"] != found["id"]:
+        if place and place["trainee_id"] != found["id"] and found["role"] != "instructor":
             raise HTTPException(403, f"To stanowisko czeka na osobę: {place['nickname']}. Zmieni to instruktor w panelu")
         if found["role"] == "service":
             raise HTTPException(403, "To konto służy do obsługi systemu i nie loguje się na stanowisku")
@@ -184,6 +184,11 @@ def register_station_screen(app, db):
     def station_replay_stop(station_id: str, source=Depends(station)):
         same_station(source, station_id)
         return app.state.replay_handlers["stop"](station_id, actor=PSEUDO)
+
+    @app.post("/api/agent/station/stations/{station_id}/replay/camera", status_code=202)
+    def station_replay_camera(station_id: str, body: ReplayCamera, source=Depends(station)):
+        same_station(source, station_id)
+        return app.state.replay_handlers["camera"](station_id, body, actor=PSEUDO)
 
     @app.get("/api/agent/station/controls/stations")
     def station_controls_list(source=Depends(station)):

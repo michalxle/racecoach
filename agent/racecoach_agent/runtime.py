@@ -111,6 +111,9 @@ class Agent:
         self.live_car = None   # ABS/TC i wezwanie do boksu z panelu instruktora (tylko w trakcie próby)
         self.drove = False        # czy w tej próbie gra podała choć jedną próbkę jazdy
         self.curtain = None       # zasłona na czas przeładowania gry: {"started", "eta_s", "work"}
+        self.replay_view = None  # kamera powtórki wybrana w panelu {"view", "id"}
+        self.clear_penalty = None  # znacznik dla aplikacji w grze: zdejmij karę nałożoną przez grę
+        self.leaving = None      # rozłączanie z centralą: "queue" (po dosłaniu danych) albo "now"
         self.enter_car = None     # znacznik dla aplikacji w grze: po przeładowaniu kursant od razu siada do auta
         self.focus_lost = False   # gra nie jest na wierzchu – kursant musi ją kliknąć
         self.restarting = False   # przeładowanie gry w boksie (zmiana opon) – koniec procesu to nie koniec próby
@@ -137,7 +140,7 @@ class Agent:
         if server and token:
             self.use_connection(server.rstrip("/"), token)
         self.overlay = OverlayServer(self.overlay_state, self.reference, lambda: (self.track_map or {}).get("png"), overlay_port, backdrop=lambda: self.backdrop,
-                                     proxy=self.screen_request, connection=(self.connection_state, self.connect))
+                                     proxy=self.screen_request, connection=(self.connection_state, self.connect, self.disconnect))
         self.app_files = overlay_files.AppFiles(launcher.game_dir, launcher.documents) if hasattr(launcher, "game_dir") else None
 
     # ------------------------------------------------------------------ połączenie z centralą
@@ -147,6 +150,7 @@ class Agent:
         # Ekran stanowiska: osobny klient (wątki serwera lokalnego nie dzielą połączeń z pętlą agenta).
         self.screen_client = httpx.Client(base_url=server, headers={"Authorization": "Bearer " + token}, timeout=8)
         self.server_url, self.token, self.online, self.connection_error = server, token, False, ""
+        self.leaving = None
         if self.intercom_on:
             self.intercom.connect(server, token)
         for client in old:
@@ -169,6 +173,34 @@ class Agent:
         log.info("Stanowisko połączone z centralą %s", server)
         return self.connection_state()
 
+    def disconnect(self):
+        """Przycisk „Odłącz” na stanowisku: działa także wtedy, gdy centrala nie odpowiada."""
+        if self.client is None:
+            return self.connection_state()
+        if self.active or self.replay or self.game == "starting":
+            raise ValueError("Trwa jazda albo odtwarzanie. Odłącz stanowisko po zamknięciu gry")
+        # Klienta zamyka pętla agenta, bo tylko ona wie, że nikt go właśnie nie używa.
+        self.leaving = "now"
+        deadline = time.monotonic() + 12
+        while self.client is not None and time.monotonic() < deadline and not self.shutdown.is_set():
+            time.sleep(.05)
+        if self.client is not None:
+            raise ValueError("Stanowisko kończy wysyłanie danych. Spróbuj ponownie za chwilę")
+        return self.connection_state()
+
+    def drop_connection(self):
+        """Zapomina adres i token. Niedosłane dane zostają w kolejce na wypadek powrotu do tej samej centrali."""
+        old, server = (self.client, self.screen_client), self.server_url
+        self.client = self.screen_client = None
+        self.server_url, self.token, self.online, self.connection_error, self.leaving = None, None, False, "", None
+        self.rivals, self.overlay_layout = [], {}
+        self.intercom.disconnect()
+        if self.connection_store is not None:
+            self.connection_store.clear()
+        for client in old:
+            client.close()
+        log.info("Stanowisko odłączone od centrali %s", server)
+
     def connection_state(self):
         return {"configured": self.client is not None, "server": self.server_url or "", "online": self.online,
                 "error": self.connection_error}
@@ -185,6 +217,7 @@ class Agent:
         state["layout"] = self.overlay_layout
         state["curtain"] = {**self.curtain, "elapsed_s": round(time.monotonic() - self.curtain["started"], 1)} if self.curtain else None
         state["enter_car"] = self.enter_car
+        state["replay"], state["clear_penalty"] = self.replay_view if self.replay else None, self.clear_penalty
         state["focus_lost"] = self.focus_lost
         state["pit"] = self.live_car.pit_overlay() if self.live_car and self.active else None
         scenario = (self.active or {}).get("scenario") or {}
@@ -492,6 +525,18 @@ class Agent:
                 self.sync_app_files()
                 self.speaker.say(voice.message_phrase(text), ttl=voice.MESSAGE_TTL_S, always=True)
                 result = {"shown": True}
+            elif kind == "replay_camera":
+                if not self.replay:
+                    raise RuntimeError("Na tym stanowisku nie trwa odtwarzanie")
+                self.replay_view = {"view": payload["view"], "id": time.time()}
+                self.sync_app_files()
+                result = {"view": payload["view"]}
+            elif kind == "clear_game_penalty":
+                result = self.remove_game_penalty(payload)
+            elif kind == "disconnect":
+                self.require_idle("Odłączenie jest możliwe po jeździe i zamknięciu gry")
+                self.leaving = "queue"      # najpierw wynik tego polecenia i resztę danych dostaje centrala
+                result = {"disconnecting": True}
             elif kind == "race_start":
                 if not self.coach or not self.active or self.active["attempt_id"] != payload.get("attempt_id"):
                     raise RuntimeError("Sygnał startu dotyczy nieaktywnej próby")
@@ -563,6 +608,24 @@ class Agent:
                     log.exception("Konfiguracja wymaga lokalnego przywrócenia")
                 self.game = "idle"
             self.store.result(command_id, "failed", {"error": str(exc)})
+
+    def remove_game_penalty(self, payload, timeout=5):
+        """Zdejmuje karę, którą nałożyła gra (np. przejazd przez aleję za falstart), i sprawdza to w grze."""
+        self.require_live(payload)
+        coach = self.coach
+        if not coach.game_penalty:
+            return {"cleared": True}
+        self.clear_penalty = time.time()
+        self.sync_app_files()
+        deadline = time.monotonic() + timeout
+        while coach.game_penalty and time.monotonic() < deadline:
+            time.sleep(.1)
+        if coach.game_penalty:
+            raise RuntimeError("Gra nie zdjęła kary. Kursant musi ją odbyć albo zdecyduj o karze czasowej w panelu")
+        coach.set_message("Instruktor zdjął karę nałożoną przez grę – jedź dalej")
+        self.speaker.say(voice.PENALTY_CLEARED_PHRASE, ttl=15, always=True)
+        self.sync_app_files()
+        return {"cleared": True}
 
     def require_idle(self, message):
         if self.active or self.replay or self.game == "starting" or game_running():
@@ -739,8 +802,8 @@ class Agent:
         if not self.can_replay():
             raise RuntimeError("Odtwarzanie w grze wymaga Custom Shaders Patch na tym stanowisku")
         scenario = {**payload["scenario"], "replay": True}
-        if not self.launcher.weather.rain_available():
-            # Trasę da się odtworzyć także tam, gdzie gra nie pokazuje deszczu – wtedy na suchym torze.
+        if not self.launcher.weather.available():
+            # Trasę da się odtworzyć także tam, gdzie gra nie zmienia pogody – wtedy przy suchym niebie.
             scenario["conditions"] = {**scenario["conditions"], "rain": 0}
         self.launcher.prepare(scenario)
         try:
@@ -764,7 +827,8 @@ class Agent:
         except Exception:
             self.stop_replay()
             raise
-        self.replay = {"attempt_id": payload["attempt_id"], "title": payload["scenario"].get("title", ""), "driver": payload.get("driver", "")}
+        self.replay = {"attempt_id": payload["attempt_id"], "title": payload["scenario"].get("title", ""), "driver": payload.get("driver", ""),
+                       "cameras": True}
         self.game = "live"
         self.focus_game()
         return {"started": True}
@@ -797,7 +861,7 @@ class Agent:
             self.launcher.stop()
         finally:
             self.app_files.write_replay(None)
-            self.replay, self.game = None, "idle"
+            self.replay, self.replay_view, self.game = None, None, "idle"
 
     # ------------------------------------------------------------------ auto w trakcie jazdy
     def make_live_car(self, scenario):
@@ -1133,6 +1197,7 @@ class Agent:
                             if coach.race_laps and any(e["kind"] == "jump_start" for e in found):
                                 coach.add_race_event("jump_start")
                             coach.note_contacts([e for e in found if e["kind"] == "kerb"])
+                            coach.game_penalty = events.penalty() if coach.race_laps else None
                         except (OSError, ValueError, struct.error):
                             events = None
                     hits = contacts.take()
@@ -1319,6 +1384,9 @@ class Agent:
                 # Czekamy na adres i token z formularza na http://127.0.0.1:31399/stanowisko.
                 self.shutdown.wait(1)
                 continue
+            if self.leaving and (self.future is None or self.future.done()) and (self.leaving == "now" or not self.store.pending()):
+                self.drop_connection()
+                continue
             try:
                 if self.replay:
                     # Grę z odtwarzaniem można też zamknąć na stanowisku.
@@ -1344,6 +1412,8 @@ class Agent:
                     capabilities.append("agent.update")
                 if self.data_dir and hasattr(self.launcher, "game_dir"):
                     capabilities += ["packages", "packages.mods"]
+                if self.connection_store is not None:
+                    capabilities.append("station.disconnect")
                 capabilities.append("car.live")   # ABS/TC i wezwanie do boksu w trakcie jazdy
                 coach = self.overlay_state() if self.coach else None
                 if coach:

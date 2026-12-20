@@ -422,7 +422,7 @@ def test_lua_channel_names_the_other_driver_and_reports_jump_start():
         name = "Michał Żak".encode()
         data[NAMES_AT:NAMES_AT + len(name)] = name
         return data
-    assert NAMES_AT + SLOTS * NAME_BYTES == SIZE
+    assert NAMES_AT + SLOTS * NAME_BYTES + 12 == SIZE                    # na końcu kara nałożona przez grę
     for version, name in ((2, "Michał Żak"), (1, "")):                  # wersja 1: starsza aplikacja w grze
         channel = EventsChannel(buffer(version, 0))
         channel.read()

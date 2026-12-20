@@ -13,7 +13,7 @@ from fastapi import Depends, HTTPException
 from .accounts import ACTIVE_ATTEMPT, PUBLIC_NAME
 from .app import require_row, station, user
 from .db import dump
-from .models import ReplayStart
+from .models import ReplayCamera, ReplayStart
 from .telemetry import load_samples
 
 STEP_S = .04            # 25 próbek na sekundę; między nimi gra rysuje gładką krzywą
@@ -89,6 +89,7 @@ def register_replays(app, db):
     def replay_stations(actor=Depends(user)):
         rows = db.all("SELECT * FROM stations WHERE archived=0 AND simulated=0 ORDER BY name")
         return [{"id": s["id"], "name": s["name"], "blocked": blocked(s, actor), "can_stop": can_stop(s, actor),
+                 "cameras": bool((state_of(s).get("replay") or {}).get("cameras")),
                  "attempt_id": (state_of(s).get("replay") or {}).get("attempt_id") if can_stop(s, actor) else None} for s in rows]
 
     @app.post("/api/attempts/{attempt_id}/replay", status_code=202)
@@ -138,7 +139,18 @@ def register_replays(app, db):
             db.audit(actor["id"], "replay.stop", station_id, conn=c)
         return {"command_id": command}
 
-    app.state.replay_handlers = {"stations": replay_stations, "stop": stop_replay}
+    @app.post("/api/stations/{station_id}/replay/camera", status_code=202)
+    def set_camera(station_id: str, body: ReplayCamera, actor=Depends(user)):
+        source = require_row(db, "stations", station_id)
+        if not can_stop(source, actor):
+            raise HTTPException(409, "To stanowisko nie odtwarza teraz Twojego przejazdu")
+        if not state_of(source)["replay"].get("cameras"):
+            raise HTTPException(409, f"{source['name']}: zaktualizuj program stanowiska, żeby zmieniać kamerę z panelu")
+        with db.transaction() as c:
+            command = enqueue(c, station_id, "replay_camera", body.model_dump(), ttl=20)
+        return {"command_id": command}
+
+    app.state.replay_handlers = {"stations": replay_stations, "stop": stop_replay, "camera": set_camera}
 
     @app.get("/api/agent/replays/{command_id}")
     def agent_replay(command_id: str, source=Depends(station)):

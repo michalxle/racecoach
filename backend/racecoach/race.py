@@ -134,11 +134,29 @@ def qualifying(db, run_id):
     return rows
 
 
+GAME_PENALTY = {"pits": "obowiązkowy zjazd do boksu", "drive": "przejazd przez aleję", "slow": "zwolnienie", "black": "czarna flaga"}
+
+
+def game_penalties(db, run_id):
+    """Kary, które nałożyła sama gra i które jeszcze trwają – z sygnału życia stanowisk."""
+    found = []
+    for row in db.all(f"SELECT a.id,a.station_id,{PUBLIC_NAME} AS name,s.state,s.last_seen FROM attempts a JOIN users u ON u.id=a.trainee_id "
+                      "JOIN stations s ON s.id=a.station_id WHERE a.run_id=? AND a.status='running'", (run_id,)):
+        state = json.loads(row["state"] or "{}")
+        penalty = ((state.get("coach") or {}).get("race") or {}).get("game_penalty")
+        if penalty and state.get("active_attempt") == row["id"] and time.time() - (row["last_seen"] or 0) < 12:
+            found.append({"attempt_id": row["id"], "name": row["name"], "type": penalty["type"], "param": penalty["param"], "liftable": bool(penalty.get("liftable")),
+                          "title": GAME_PENALTY.get(penalty["type"], "kara gry")})
+    return found
+
+
 def race_info(db, run_id, scenario):
     """Etap, kary i kwalifikacje do karty sesji w panelu."""
     stage = stage_of(scenario)
     penalties = run_penalties(db, run_id)
     info = {"stage": stage, "penalties": penalties, "provisional": any(p["status"] == "proposed" for p in penalties)}
+    if stage == "race":
+        info["game_penalties"] = game_penalties(db, run_id)
     if scenario.get("qualify_min"):
         info["qualifying"] = qualifying(db, run_id)
         started = scenario.get("qualify_started_at")
@@ -269,6 +287,21 @@ def register_race(app, db):
                       (body.status, body.seconds or row["seconds"], who, other, time.time(), actor["id"], penalty_id))
             db.audit(actor["id"], "penalty." + body.status, penalty_id, {**body.model_dump(), "before": row["status"]}, c)
         return {"ok": True}
+
+    @app.post("/api/attempts/{attempt_id}/game-penalty/clear", status_code=202)
+    def clear_game_penalty(attempt_id: str, actor=Depends(instructor)):
+        """Instruktor zdejmuje karę nałożoną przez grę; wynik polecenia potwierdza odczyt z gry."""
+        from .training import enqueue
+        record = require_row(db, "attempts", attempt_id)
+        penalty = next((p for p in game_penalties(db, record["run_id"]) if p["attempt_id"] == attempt_id), None)
+        if not penalty:
+            raise HTTPException(409, "Gra nie ma już dla tego kierowcy żadnej kary")
+        if not penalty["liftable"]:
+            raise HTTPException(409, "Na tym serwerze gry kary nie da się zdjąć z panelu. Umożliwia to AssettoServer")
+        with db.transaction() as c:
+            command = enqueue(c, record["station_id"], "clear_game_penalty", {"attempt_id": attempt_id}, ttl=20)
+            db.audit(actor["id"], "penalty.game.clear", attempt_id, conn=c)
+        return {"command_id": command}
 
     @app.get("/api/runs/{run_id}/penalties")
     def list_penalties(run_id: str, actor=Depends(instructor)):

@@ -167,7 +167,8 @@ Sesja grupowa jest wspólnym treningiem Practice albo wyścigiem. Wyścig na ser
 i rusza po kliknięciu **Start wyścigu** – także na `acServer.exe` (przez jego port wtyczek UDP, tylko lokalnie).
 Po sygnale gra wraca do menu: kursant klika ikonę kierownicy i staje na polu startowym, a światła gasną po ok. 20 s.
 Z włączonymi kwalifikacjami serwer dostaje także sekcję `QUALIFY` i po jej czasie sam przechodzi do wyścigu.
-Wyścig ma `START_RULE=2`: auta nie są blokowane na polach, więc falstart jest możliwy.
+Wyścig ma `START_RULE=2`: auta nie są blokowane na polach, więc falstart jest możliwy, a gra karze go przejazdem przez aleję.
+Na AssettoServer stanowiska dostają też skrypt `race-control.lua`, którym instruktor może zdjąć tę karę.
 Kontrola Steam GUID i import oficjalnych wyników serwera są kolejnym rozszerzeniem.
 
 ### Serwer z panelu

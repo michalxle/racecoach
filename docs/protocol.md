@@ -66,8 +66,20 @@ Odpowiedź heartbeat ma `race`: etap, miejsce, liczbę kierowców, sąsiadów z 
 - `POST /api/runs/{id}/penalties` – kara instruktora `{attempt_id, seconds, reason, lap}`.
 - `POST /api/penalties/{id}` – decyzja `{status: approved|rejected, seconds, attempt_id}`, także po wyścigu.
 
-Kanał zdarzeń aplikacji Lua w wersji 2 ma na końcu nazwy drugiego kierowcy (`char name[8][48]`) i rodzaj 4: ruszenie
-przed startem. Agent czyta też wersję 1.
+- `POST /api/attempts/{id}/game-penalty/clear` – zdjęcie kary nałożonej przez grę (polecenie `clear_game_penalty`). Kary gry są w
+  heartbeat: `coach.race.game_penalty` = `{type: pits|drive|slow|black, param, liftable}`. Na serwerze gra pozwala je zdjąć tylko
+  skryptowi od AssettoServer (`/api/ac/race-control.lua`); wynik potwierdza odczyt z gry.
+
+Kanał zdarzeń aplikacji Lua: od wersji 2 nazwy drugiego kierowcy (`char name[8][48]`) i rodzaj 4 (ruszenie przed startem),
+od wersji 3 kara nałożona przez grę. Agent czyta też starsze wersje.
+
+## Powtórka w grze i odłączanie stanowiska
+
+Heartbeat ma `replay` z odtwarzanym przejazdem; `cameras: true` oznacza, że stanowisko przyjmuje polecenie `replay_camera`
+(`POST /api/stations/{id}/replay/camera`, `{view: cockpit|bonnet|bumper|chase|track|air|film}`).
+
+`POST /api/stations/{id}/disconnect`: włączone stanowisko dostaje polecenie `disconnect`, odsyła wynik i kolejkę, po czym kasuje
+adres i token; wyłączonemu centrala unieważnia token. Na stanowisku to samo robi `DELETE /api/local/connection`.
 
 Ekran stanowiska korzysta z tokenu stanowiska przez agenta (`/api/agent/station/data`,
 `/api/agent/station/attempts/{id}/{laps|analysis|incidents|coach|export}`, `/api/agent/station/overlay`).

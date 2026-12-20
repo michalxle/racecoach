@@ -39,6 +39,7 @@ class LiveSession:
         self.required_stop = bool(required_stop and race_laps)
         self.cuts, self.stops = CutWatch(), StopWatch()
         self.race_events, self.notices = [], []
+        self.game_penalty = None    # kara nałożona przez samą grę (events.penalty)
         self.session_type, self.time_left_ms = None, None
         self._race_seen = None
         self._minute_said = self._last_lap_said = False
@@ -407,6 +408,8 @@ class LiveSession:
         state = {"laps": self.race_laps, "done": self.finished, "count": self.race_count, "stage": self.stage}
         if self.required_stop:
             state["stop"] = self.stops.done
+        if self.game_penalty:
+            state["game_penalty"] = self.game_penalty
         if state["stage"] == "qualify" and self.time_left_ms is not None:
             state["left_s"] = max(0, round(self.time_left_ms / 1000))
         if self.grid_start:

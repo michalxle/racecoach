@@ -1,15 +1,19 @@
--- Odtwarzanie zapisanego przejazdu w grze: auto samo jedzie po trasie kursanta, kamery zmieniają się jak w filmie.
+-- Odtwarzanie zapisanego przejazdu w grze: auto samo jedzie po trasie kursanta. Kamery jak w jeździe (kokpit, maska,
+-- zderzak, za autem), przy torze i film; zmienia je klawisz C albo instruktor w panelu (overlay.json: replay).
 -- Dane zapisuje agent (apps/python/RaceCoach/replay.json); własne auto stoi w boksie i nie bierze udziału.
 
 local carmodel = require('carmodel')
 local M = { active = false, status = '' }
 
 local data, model, sound, camera
-local clock, speed, paused, mode, shot, shotTime = 0, 1, false, 1, 1, 0
+local clock, speed, paused, mode, shot, shotTime = 0, 1, false, 'cockpit', 1, 0
 local path, index, lastPos, smoothLook, freeEye = nil, 1, nil, nil, nil
 local lastLook = nil
-local modes = { 'Film', 'Kamery przy torze', 'Za autem', 'Z powietrza', 'Z maski' }
-local FILM = { { 2, 14 }, { 3, 7 }, { 2, 14 }, { 4, 8 }, { 2, 14 }, { 5, 6 } }   -- kamera, sekundy
+local ORDER = { 'cockpit', 'bonnet', 'bumper', 'chase', 'track', 'air', 'film' }
+local NAMES = { cockpit = 'Kokpit', bonnet = 'Maska', bumper = 'Zderzak', chase = 'Za autem', track = 'Przy torze', air = 'Z powietrza', film = 'Film' }
+local FILM = { { 'track', 14 }, { 'chase', 7 }, { 'track', 14 }, { 'air', 8 }, { 'track', 14 }, { 'bonnet', 6 } }   -- kamera, sekundy
+local mounts = {}          -- kamery przymocowane do auta: miejsce względem modelu
+local wanted = nil         -- ostatnie polecenie instruktora {view, id}
 local cameras, steerRatio, steerLock = nil, 12, 450
 
 local function loadCameras()
@@ -26,15 +30,38 @@ local function loadCameras()
   return ok and #result > 0 and result or nil
 end
 
+-- Miejsca kamer z plików auta (GRAPHICS w car.ini). Liczone od środka ciężkości, a model stoi niżej o GRAPHICS_OFFSET.
+local function loadMounts(ini)
+  local car = ac.getCar(0)
+  local offset = car and car.graphicsOffset or vec3()
+  -- Oczy kierowcy gra podaje już względem modelu, razem z ustawieniem fotela.
+  local eyes = car and car.driverEyesPosition or vec3()
+  if eyes:length() < 0.1 then eyes = ini:get('GRAPHICS', 'DRIVEREYES', vec3(0.35, 0.6, 0)) - offset end
+  mounts = {
+    cockpit = eyes:clone(),
+    bonnet = ini:get('GRAPHICS', 'BONNET_CAMERA_POS', vec3(0, 0.75, 0.5)) - offset,
+    bumper = ini:get('GRAPHICS', 'BUMPER_CAMERA_POS', vec3(0, 0.1, 1.9)) - offset,
+  }
+end
+
+-- Kamera wybrana w panelu. Każde polecenie działa raz, więc klawisz C dalej może ją zmienić.
+function M.view(order)
+  if not order or not order.id or wanted and wanted.id == order.id then return end
+  wanted = order
+  if NAMES[order.view] then mode, shot, shotTime, freeEye, smoothLook = order.view, 1, 0, nil, nil end
+end
+
 function M.start(replay)
   M.stop()
-  data, clock, paused, index, lastPos, shot, shotTime, mode, speed = replay, replay.t[1] + (replay['from'] or 0), false, 1, nil, 1, 0, 1, 1
+  data, clock, paused, index, lastPos, shot, shotTime, mode, speed = replay, replay.t[1] + (replay['from'] or 0), false, 1, nil, 1, 0, 'cockpit', 1
+  if wanted and os.time() - wanted.id < 120 and NAMES[wanted.view] then mode = wanted.view end
   local lift = carmodel.recordedOffset(data.x, data.y, data.z)
   for i = 1, #data.y do data.y[i] = data.y[i] - lift end
   path = carmodel.path(data.t, data.x, data.z, data.y)
   model = carmodel.create('REPLAY', 'full')
   cameras = loadCameras()
   local controls = ac.INIConfig.carData(0, 'car.ini')
+  loadMounts(controls)
   steerRatio = math.abs(controls:get('CONTROLS', 'STEER_RATIO', 12))
   steerLock = controls:get('CONTROLS', 'STEER_LOCK', 450)
   local ok, event = pcall(ac.AudioEvent, '/cars/' .. ac.getCarID(0) .. '/engine_ext', true)
@@ -96,20 +123,26 @@ local function trackside(progress, pos)
   return freeEye.pos
 end
 
-local function aim(view, state, look, dt)
+local function aim(view, state, look, carUp, dt)
+  local mount = mounts[view]
+  if mount then
+    -- Kamera przymocowana do auta widzi jego przechyły i poślizgi tak jak kierowca.
+    local side = carUp:clone():cross(look):normalize()
+    camera.transform.position = state.pos + side * mount.x + carUp * mount.y + look * mount.z
+    camera.transform.look, camera.transform.up, camera.fov = look, carUp, math.clamp(ac.getSim().firstPersonCameraFOV, 30, 90)
+    return
+  end
   local pos, up = state.pos, vec3(0, 1, 0)
   smoothLook = smoothLook and math.lerp(smoothLook, look, math.min(1, dt * 5)) or look:clone()
   local eye, target, fov = nil, pos + vec3(0, 0.6, 0), 50
-  if view == 2 then
+  if view == 'track' then
     eye = trackside(state.progress, pos)
     fov = math.clamp(math.deg(2 * math.atan(5.5 / math.max(8, eye:distance(pos)))), 5, 55)
-  elseif view == 3 then
+  elseif view == 'chase' then
     eye = pos - smoothLook * 6.2 + vec3(0, 1.9, 0)
     target = pos + look * 4 + vec3(0, 0.7, 0)
-  elseif view == 4 then
-    eye, fov = pos - smoothLook * 22 + vec3(-smoothLook.z * 9, 16, smoothLook.x * 9), 38
   else
-    eye, target, fov = pos + look * 0.35 + vec3(0, 1.15, 0), pos + look * 30 + vec3(0, 0.9, 0), 62
+    eye, fov = pos - smoothLook * 22 + vec3(-smoothLook.z * 9, 16, smoothLook.x * 9), 38
   end
   camera.transform.position, camera.transform.look, camera.transform.up, camera.fov = eye, target - eye, up, fov
 end
@@ -121,7 +154,7 @@ local function keys()
   if pressed(ui.KeyIndex.Right) then seek(clock + 5) end
   if pressed(ui.KeyIndex.Up) then speed = math.min(4, speed * 2) end
   if pressed(ui.KeyIndex.Down) then speed = math.max(0.25, speed / 2) end
-  if pressed(ui.KeyIndex.C) then mode = mode % #modes + 1 end
+  if pressed(ui.KeyIndex.C) then mode = ORDER[table.indexOf(ORDER, mode) % #ORDER + 1] end
 end
 
 function M.update(dt)
@@ -153,6 +186,7 @@ function M.update(dt)
   lastPos = pos:clone()
   model.show(true)
   model.place(pos, look, up, moved, -state.steer * math.rad(steerLock) / steerRatio)
+  model.steer(state.steer * math.rad(steerLock))
   state.pos = pos
   if sound and sound:isValid() then
     sound:setPosition(pos, look, up, look * (state.speed / 3.6))
@@ -160,12 +194,13 @@ function M.update(dt)
     sound:resumeIf(not paused)
   end
   local view = mode
-  if mode == 1 then
+  if mode == 'film' then
     shotTime = shotTime + (paused and 0 or dt)
     if shotTime > FILM[shot][2] then shot, shotTime, freeEye = shot % #FILM + 1, 0, nil end
     view = FILM[shot][1]
   end
-  if camera then aim(view, state, look, dt) end
+  model.interior(view == 'cockpit')
+  if camera then aim(view, state, look, up, dt) end
   M.state, M.status = state, paused and 'pauza' or 'odtwarzanie'
 end
 
@@ -185,7 +220,7 @@ function M.hud()
   end
   local s, from, last = M.state, data.t[1], data.t[#data.t]
   ui.dwriteDrawText((data.driver or 'Kursant') .. '  ·  okrążenie ' .. (s.lap + 1), 20, vec2(24, y + 12), rgbm.colors.white)
-  ui.dwriteDrawText(string.format('%s / %s   %s%s', clockText(clock - from), clockText(last - from), modes[mode],
+  ui.dwriteDrawText(string.format('%s / %s   %s%s', clockText(clock - from), clockText(last - from), NAMES[mode],
     speed ~= 1 and string.format('   ×%g', speed) or ''), 15, vec2(24, y + 42), rgbm(0.66, 0.7, 0.75, 1))
   local gear = s.gear < 0 and 'R' or s.gear == 0 and 'N' or tostring(s.gear)
   ui.dwriteDrawText(string.format('%d km/h', s.speed), 26, vec2(size.x / 2 - 120, y + 18), rgbm.colors.white)

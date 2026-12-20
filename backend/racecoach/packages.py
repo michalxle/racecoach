@@ -257,11 +257,12 @@ class PackageStore:
                 rows.append({"sha256": sha, "version": info["version"], "rain": info["rain"], "custom": True, "ready": True, "name": info["name"]})
         return rows
 
-    def csp_default(self):
-        """Wersja, którą wgrywa „Przygotuj stanowisko”: najnowsza dodana z deszczem, a bez niej ustalona publiczna."""
+    def csp_default(self, weather=None):
+        """Wersja, którą wgrywa „Przygotuj stanowisko”: najnowsza dodana z deszczem, a bez niej ustalona publiczna.
+        Stanowisko z wybranym WeatherFX (``weather``) zostaje przy publicznej."""
         with_rain = [(info["added"], sha, info) for sha, info in self.index().items()
                      if info.get("kind") == "csp-custom" and info.get("rain") and self.path(sha)]
-        if not with_rain:
+        if not with_rain or weather == "weatherfx":
             return {"sha256": CATALOG["csp"]["sha256"], "version": CATALOG["csp"]["version"], "rain": False}
         _, sha, info = max(with_rain, key=lambda row: row[0])
         return {"sha256": sha, "version": info["version"], "rain": True}

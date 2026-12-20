@@ -38,7 +38,7 @@ def allowed(paths):
 # Bez logowania: w centrali pod /api/agent/station, zawsze dla tego stanowiska.
 SCREEN = allowed({
     "GET": ("/controls/stations", "/replay/stations", "/commands/ID", "/stations/ID/controls"),
-    "POST": ("/stations/ID/controls/(import|devices|capture)", "/stations/ID/replay/stop"),
+    "POST": ("/stations/ID/controls/(import|devices|capture)", "/stations/ID/replay/(stop|camera)"),
     "PUT": ("/stations/ID/controls",)})
 # Zwykłe adresy panelu: centrala odpowiada na nie osobie zalogowanej na stanowisku, a bez logowania odmawia (401).
 ACCOUNT = allowed({
@@ -75,7 +75,7 @@ class OverlayServer:
     def __init__(self, state, reference, map_file, port=31399, proxy=None, connection=None, backdrop=None):
         """state(), reference() → dict; map_file() → ścieżka map.png bieżącego toru albo None;
         proxy(method, path, query, body) → (status, bytes, content_type) – zapytanie do centrali z tokenem;
-        connection = (stan(), połącz(adres, token)) – formularz połączenia z centralą (/ustawienia)."""
+        connection = (stan(), połącz(adres, token), odłącz()) – formularz połączenia z centralą (/ustawienia)."""
         self.state, self.reference, self.map_file, self.port = state, reference, map_file, port
         self.proxy = proxy
         self.backdrop = backdrop or (lambda: None)   # zdjęcie toru (tło zasłony)
@@ -170,7 +170,9 @@ class OverlayServer:
                     if not self.trusted():
                         return self.send(403, b"Niedozwolone", "text/plain; charset=utf-8")
                     if method == "POST" and path == "/api/local/connection" and outer.connection is not None:
-                        return self.save_connection(body)
+                        return self.save_connection(lambda: outer.connection[1](*(str(json.loads(body).get(k, "")) for k in ("server", "token"))))
+                    if method == "DELETE" and path == "/api/local/connection" and outer.connection is not None:
+                        return self.save_connection(outer.connection[2])
                     return self.forward(method, path, body)
                 except (BrokenPipeError, ConnectionResetError):
                     pass
@@ -178,10 +180,9 @@ class OverlayServer:
                     log.exception("Błąd serwera nakładek")
                     self.send(500, b"Blad", "text/plain")
 
-            def save_connection(self, body):
+            def save_connection(self, change):
                 try:
-                    data = json.loads(body or b"{}")
-                    state = outer.connection[1](str(data.get("server", "")), str(data.get("token", "")))
+                    state = change()
                 except ValueError as exc:
                     detail = json.dumps({"detail": str(exc)}, ensure_ascii=False).encode()
                     return self.send(422, detail, "application/json")

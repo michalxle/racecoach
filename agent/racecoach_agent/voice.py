@@ -335,7 +335,8 @@ QUALIFY_PHRASE = "Kwalifikacje rozpoczęte. Liczy się najlepsze czyste okrąże
 QUALIFY_MINUTE_PHRASE = "Została ostatnia minuta kwalifikacji."
 RACE_PHRASE = "Czas na wyścig. Kliknij ikonę kierownicy i czekaj na światła."
 LAST_LAP_PHRASE = "Ostatnie okrążenie."
-RACE_PHRASES = [QUALIFY_PHRASE, QUALIFY_MINUTE_PHRASE, RACE_PHRASE, LAST_LAP_PHRASE]
+PENALTY_CLEARED_PHRASE = "Instruktor zdjął karę. Jedź dalej."
+RACE_PHRASES = [QUALIFY_PHRASE, QUALIFY_MINUTE_PHRASE, RACE_PHRASE, LAST_LAP_PHRASE, PENALTY_CLEARED_PHRASE]
 
 
 def position_phrase(position, better):

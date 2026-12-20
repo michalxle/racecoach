@@ -410,12 +410,18 @@ class LapRules(Model):
     kerb_limit: int = Field(default=0, ge=0, le=200)   # …więcej niż tyle najazdów na okrążenie
 
 
+class ReplayCamera(Model):
+    view: Literal["cockpit", "bonnet", "bumper", "chase", "track", "air", "film"]
+
+
 class PackagesInstall(Model):
     station_ids: list[str] = Field(min_length=1, max_length=100)
     # None = wszystko, czego brakuje („Przygotuj stanowisko”); lista = wskazane pakiety, także do naprawy lub zamiany wersji.
     items: list[Literal["agent", "libraries", "csp", "rain", "apps", "ddcontrol", "voice-pack"]] | None = Field(default=None, min_length=1)
     csp: str | None = Field(default=None, pattern=r"^[0-9a-f]{64}$")
     ddcontrol: str | None = Field(default=None, pattern=r"^[0-9a-f]{40}$")
+    # Pogoda w grze na tych stanowiskach: publiczny dodatek (niebo i światło) albo wersja z modułem deszczu. Wybór jest pamiętany.
+    weather: Literal["weatherfx", "rainfx"] | None = None
     # Tory i auta z magazynu centrali (sumy plików); bez ``items`` instalują się tylko one.
     mods: list[str] | None = Field(default=None, max_length=200)
 

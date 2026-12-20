@@ -90,6 +90,9 @@ class ConnectionStore:
         temporary.write_text(json.dumps({"server": server, "protection": kind, "token": value}, indent=1), encoding="utf-8")
         temporary.replace(self.path)
 
+    def clear(self):
+        self.path.unlink(missing_ok=True)
+
     def server(self):
         try:
             return json.loads(self.path.read_text(encoding="utf-8")).get("server", "")

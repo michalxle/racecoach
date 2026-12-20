@@ -133,7 +133,11 @@ function M.create(name, style)
       local node = model:findNodes(wheel)
       if not node:empty() then self.wheels[i] = node end
     end
+    -- Auto ma dwa kokpity: dokładny, widziany z fotela, i uproszczony, widziany z zewnątrz.
+    self.inside, self.outside = model:findNodes('COCKPIT_HR'), model:findNodes('COCKPIT_LR')
+    self.column = model:findNodes('STEER_HR')
     self.ready = true
+    self.interior(false)
   end
 
   -- Dla ducha wystarczy uproszczony model z daleka: nie zasłania i nie kosztuje.
@@ -179,6 +183,23 @@ function M.create(name, style)
       node:setOrientation(vec3(math.sin(angle), 0, math.cos(angle)), vec3(0, 1, 0))
       node:rotate(side, self.spin)
     end
+  end
+
+  local within = nil
+  function self.interior(on)
+    if within == on or not self.ready then return end
+    within = on
+    if self.inside:empty() then return end
+    self.inside:setVisible(on)
+    self.outside:setVisible(not on)
+  end
+
+  -- Kierownica w kokpicie, angle w radianach (+ w prawo).
+  local turned = 0
+  function self.steer(angle)
+    if not self.ready or self.column:empty() then return end
+    self.column:rotate(vec3(0, 0, 1), turned - angle)      -- przyrost, bo kolumna ma własne pochylenie
+    turned = angle
   end
 
   function self.dispose()

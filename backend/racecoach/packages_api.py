@@ -13,6 +13,7 @@ from fastapi.responses import FileResponse
 from .agent_update import version_state
 from .app import instructor, require_row, station
 from .controls import station_profile
+from .db import dump
 from .group_server import GroupServer, ReachTest
 from .models import GroupServerUpdate, PackagesInstall
 from .packages import CATALOG, CSP_LIMIT, MOD_LIMIT, PackageError, PackageStore, python_libraries
@@ -112,14 +113,15 @@ class Installer:
                         items.append({"id": name, "name": NAMES[name], "files": [{**entry(f), "group": f["group"], "name": f["name"]} for f in files]})
                         continue
                     if name == "csp":
-                        row = get("csp", "Centrala pobiera Custom Shaders Patch", lambda p: self.store.csp_entry(csp, p))
+                        # Stanowiska mogą mieć różne wersje: z samym WeatherFX albo z RainFX.
+                        row = get("csp:" + csp[s["id"]], "Centrala pobiera Custom Shaders Patch", lambda p: self.store.csp_entry(csp[s["id"]], p))
                     elif name == "ddcontrol":
                         row = get("ddcontrol", "Centrala pobiera sterownik bazy DD", lambda p: self.store.ddcontrol_entry(ddcontrol))
                     else:
                         items.append({"id": name, "name": NAMES[name]})
                         continue
                     if row is None:
-                        raise PackageError(errors[name])
+                        raise PackageError(errors["csp:" + csp[s["id"]] if name == "csp" else name])
                     extra = {"commit": row["commit"], "version": row["version"]} if name == "ddcontrol" else {}
                     items.append({"id": name, "name": NAMES[name], "files": [entry(row)], **extra})
                 except PackageError as exc:
@@ -194,13 +196,19 @@ def register_packages(app, db):
     checks = app.state.server_checks = {}       # stanowisko → wynik sprawdzenia połączenia z serwerem gry
     reach = {"test": None, "until": 0}
 
+    def weather_choice(station_id):
+        """Wybrana pogoda w grze: weatherfx, rainfx albo None (bez wyboru: deszcz, gdy centrala ma taką wersję)."""
+        row = db.one("SELECT value FROM settings WHERE key=?", ("weather:" + station_id,))
+        return json.loads(row["value"]) if row else None
+
     def describe(row):
         """Uzupełnia wiersz listy stanowisk: gotowość, postęp i wersja."""
         check = checks.get(row["id"])
         pack = store.voice_pack()
         row["readiness"] = readiness(row["state"], row["online"], row["version"], group.status(),
                                      check if check and check.get("host") == group.host() else None, pack["sha256"] if pack else None,
-                                     station_profile(db, row["id"]), store.csp_default())
+                                     station_profile(db, row["id"]), store.csp_default(weather_choice(row["id"])))
+        row["weather_choice"] = weather_choice(row["id"])
         row["mods"] = [] if row["simulated"] else [{"sha256": m["sha256"], "name": m["name"], "state": mod_state(row["state"], m)} for m in store.mods()]
         row["install"] = installer.status(row)
     app.state.describe_station = describe
@@ -230,8 +238,9 @@ def register_packages(app, db):
     @app.post("/api/packages/install", status_code=202)
     def install(body: PackagesInstall, actor=Depends(instructor)):
         """Bez listy pakietów instaluje wszystko, czego stanowisku brakuje („Przygotuj stanowisko”)."""
-        stations, wanted, skipped, mods = [], {}, [], {}
-        default = store.csp_default()
+        stations, wanted, skipped, mods, versions = [], {}, [], {}, {}
+        if body.weather == "rainfx" and not store.csp_default()["rain"]:
+            raise HTTPException(409, "Centrala nie ma jeszcze wersji z RainFX. Pobierz plik .zip z Patreona autora i dodaj go w „Pakiety i serwer”")
         picked = [m for m in store.mods() if m["sha256"] in (body.mods or [])]
         if body.mods and not picked:
             raise HTTPException(409, "Tego pliku nie ma już w centrali – dodaj go ponownie")
@@ -249,10 +258,13 @@ def register_packages(app, db):
                     raise
                 skipped.append(exc.detail)
                 continue
+            default = store.csp_default(body.weather or weather_choice(station_id))
             version = version_state(state, app.state.agent_build)
             pack = store.voice_pack()
             missing = set(readiness(state, True, version, group.status(), voice_pack=pack["sha256"] if pack else None, csp=default)["missing"])
             chosen = set(body.items) if body.items is not None else set() if body.mods else missing
+            if body.weather:
+                chosen = {"csp"}
             if "rain" in chosen:        # deszcz jest częścią Custom Shaders Patch w wersji dodanej przez instruktora
                 chosen = chosen - {"rain"} | {"csp"}
             wants = [m for m in picked if mod_state(state, m) in ("missing", "outdated")]
@@ -269,10 +281,15 @@ def register_packages(app, db):
                 skipped.append(f"{source['name']}: niczego nie brakuje")
                 continue
             stations.append(source)
+            versions[source["id"]] = body.csp or default["sha256"]
             wanted[source["id"]], mods[source["id"]] = chosen, wants
         if not stations:
             raise HTTPException(409, "; ".join(skipped) or "Nie ma czego instalować")
-        installer.start(stations, wanted, body.csp, body.ddcontrol, actor["id"], mods)
+        if body.weather:
+            with db.transaction() as c:
+                for s in stations:
+                    c.execute("INSERT OR REPLACE INTO settings VALUES (?,?,?)", ("weather:" + s["id"], dump(body.weather), time.time()))
+        installer.start(stations, wanted, versions, body.ddcontrol, actor["id"], mods)
         return {"stations": len(stations), "skipped": skipped, "items": {k: [NAMES[n] for n in ORDER if n in v] + [m["name"] for m in mods[k]] for k, v in wanted.items()}}
 
     @app.post("/api/stations/{station_id}/restart", status_code=202)

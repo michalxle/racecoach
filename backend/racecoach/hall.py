@@ -61,12 +61,13 @@ def register_hall(app, db):
                        f"FROM attempts a JOIN users u ON u.id=a.trainee_id JOIN runs r ON r.id=a.run_id WHERE a.station_id=? AND a.status IN {ACTIVE} "
                        "ORDER BY a.created DESC LIMIT 1", (row["id"],))
         live = ((state.get("coach") or {}).get("live") or {}) if drive and online else {}
+        watched = (state.get("replay") or {}) if online and not drive else {}
         waiting = None if drive else seat(db, row["id"])
         queue = db.all(f"SELECT {SCREEN_NAME} AS name,COALESCE(e.title,'') AS title FROM station_queue q JOIN users u ON u.id=q.trainee_id "
                        "JOIN exercises e ON e.id=q.exercise_id WHERE q.station_id=? ORDER BY q.created", (row["id"],))
         return {"id": row["id"], "name": row["name"],
-                "state": "offline" if not online else "driving" if drive and drive["status"] == "running" else "preparing" if drive else "free",
-                "attempt_id": drive["id"] if drive else None, "driver": drive["name"] if drive else None, "title": drive["title"] if drive else None, "track": drive["track"] if drive else None,
+                "state": "offline" if not online else "driving" if drive and drive["status"] == "running" else "preparing" if drive else "replay" if watched else "free",
+                "attempt_id": drive["id"] if drive else None, "driver": drive["name"] if drive else watched.get("driver"), "title": drive["title"] if drive else watched.get("title"), "track": drive["track"] if drive else None,
                 "lap_no": live.get("lap_no"), "current_ms": live.get("current_ms"), "last_ms": live.get("last_ms"), "best_ms": live.get("best_ms"),
                 "delta_ms": live.get("delta_ms"), "waiting_for": waiting["nickname"] if waiting else None, "queue": queue}
 

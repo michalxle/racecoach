@@ -210,6 +210,11 @@ def create_app(data_dir: str | Path | None = None, demo=False, bootstrap_admin=T
         # Odczyt deszczu z gry na stanowisku w sesji grupowej (tylko odczyt, bez zmian w grze).
         return Response((Path(__file__).with_name("ac") / "weather_probe.lua").read_text(encoding="utf-8"), media_type="text/x-lua")
 
+    @app.get("/api/ac/race-control.lua", include_in_schema=False)
+    def race_control_script():
+        # W wyścigu na AssettoServer: instruktor może zdjąć karę, którą nałożyła gra.
+        return Response((Path(__file__).with_name("ac") / "race_control.lua").read_text(encoding="utf-8"), media_type="text/x-lua")
+
     @app.get("/api/meta")
     def meta():
         return {"demo": demo, "weather_bridge": demo or bool(os.getenv("RACECOACH_WEATHER_BRIDGE") and os.getenv("RACECOACH_WEATHER_TOKEN")),
@@ -398,6 +403,31 @@ def create_app(data_dir: str | Path | None = None, demo=False, bootstrap_admin=T
             raise HTTPException(409, "Nie da się odczytać tokenu (inny klucz centrali) – wygeneruj nowy")
         db.audit(actor["id"], "station.token.view", station_id)
         return {"token": token}
+
+    @app.post("/api/stations/{station_id}/disconnect")
+    def disconnect_station(station_id: str, response: Response, actor=Depends(instructor)):
+        """Włączone stanowisko samo kasuje adres i token. Wyłączonemu unieważniamy token, więc po starcie poprosi o nowy."""
+        from .station_session import leave
+        from .training import enqueue
+        row = managed_station(station_id)
+        if row["simulated"]:
+            raise HTTPException(409, "Stanowiska demonstracyjnego nie da się odłączyć")
+        if db.one("SELECT 1 FROM attempts WHERE station_id=? AND status IN ('preparing','ready','running','stopping')", (station_id,)):
+            raise HTTPException(409, "Na stanowisku trwa jazda. Zakończ ją i spróbuj ponownie")
+        online = bool(row["last_seen"]) and time.time() - row["last_seen"] < 12
+        if online:
+            state = json.loads(row["state"] or "{}")
+            if "station.disconnect" not in state.get("capabilities", []):
+                raise HTTPException(409, "Ta wersja programu stanowiska nie umie się odłączyć. Zaktualizuj ją albo wygeneruj nowy token")
+            if state.get("game") != "idle" or state.get("replay"):
+                raise HTTPException(409, "Na stanowisku działa gra. Zamknij ją i spróbuj ponownie")
+            with db.transaction() as c:
+                enqueue(c, station_id, "disconnect", {}, ttl=30)
+                db.audit(actor["id"], "station.disconnect", station_id, conn=c)
+        else:
+            rotate_token(station_id, response, actor)
+        leave(db, station_id, actor["id"])
+        return {"online": online}
 
     @app.post("/api/stations/{station_id}/token")
     def rotate_token(station_id: str, response: Response, actor=Depends(instructor)):

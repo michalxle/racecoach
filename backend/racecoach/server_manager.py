@@ -398,7 +398,9 @@ class ServerManager:
                 # 2 = auta nie są blokowane na polach, więc start przed sygnałem jest możliwy (gra sama karze go przejazdem przez
                 # aleję, a system proponuje karę czasową instruktorowi).
                 server["START_RULE"] = "2"
-                config["RACE"] = {"NAME": "Wyścig", "LAPS": str(scenario["race_laps"]), "WAIT_TIME": "10", "IS_OPEN": "1"}
+                # Od sygnału do świateł mija ok. 20 s na obu serwerach: acServer dolicza własne 10 s, AssettoServer nie.
+                wait = "20" if self.kind == ASSETTOSERVER else "10"
+                config["RACE"] = {"NAME": "Wyścig", "LAPS": str(scenario["race_laps"]), "WAIT_TIME": wait, "IS_OPEN": "1"}
             else:
                 config["PRACTICE"] = {"NAME": "Szkolenie", "TIME": str(scenario["duration"]), "IS_OPEN": "1"}
             conditions = scenario["conditions"]
@@ -465,6 +467,8 @@ class ServerManager:
                     # Skrypty pobiera każde stanowisko z centrali (port panelu musi być otwarty w sieci: -Lan).
                     base = f"http://{self.option('RACECOACH_SERVER_HOST')}:{os.getenv('RACECOACH_PORT', '8000')}/api/ac/"
                     sections = script_section("weather_probe", base + "weather-probe.lua", 91)
+                    if scenario.get("race_laps"):
+                        sections += script_section("race_control", base + "race-control.lua", 92)
                     if not collisions:
                         sections += collision_script_section(base + "no-collisions.lua")
                     current = csp_path.read_text(encoding="utf-8-sig") if csp_path.exists() else ""

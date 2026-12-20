@@ -55,7 +55,8 @@ serwera gry (TCP i UDP 9600, TCP 8081), w tym samym oknie UAC. Własną instalac
    tam formularz: wpisz **adres IP centrali** i **token stanowiska** z panelu. Agent sprawdza je w centrali
    i zapisuje lokalnie w `%LOCALAPPDATA%\RaceCoachAgent\connection.json` — token zaszyfrowany dla konta
    Windows (DPAPI), nigdy w logach ani w folderze projektu.
-4. Kolejne uruchomienia niczego nie pytają. Zmiana centrali albo tokenu: `http://127.0.0.1:31399/ustawienia`.
+4. Kolejne uruchomienia niczego nie pytają. Zmiana centrali albo odłączenie: **Połączono · zmień** na ekranie stanowiska
+   (`http://127.0.0.1:31399/ustawienia`) albo w panelu **Stanowiska → Zarządzaj → Odłącz od tej centrali**.
 
 Na komputerze instruktora, na którym też się jeździ: najpierw `START-Admin.bat`, potem
 `START-Stanowisko.bat` (adres centrali: `127.0.0.1`).
@@ -81,7 +82,8 @@ Potem w panelu:
    W **Ostatnich sesjach** jest analiza każdego kursanta i **Powtórz** (ten sam skład jednym kliknięciem).
 5. **Analiza** — wybierz próbę i okrążenie: mapa z linią jazdy, sekcje, delta i wykresy, a niżej lista
    okrążeń zmierzonych przez grę ze wskazówkami trenera. Możesz ustawić okrążenie wzorcowe ćwiczenia.
-   **Odtwórz w grze** uruchamia przejazd w Assetto Corsie na wybranym stanowisku (wymaga CSP), a **Na mapie** pokazuje
+   **Odtwórz w grze** uruchamia przejazd w Assetto Corsie na wybranym stanowisku (wymaga CSP). Zaczyna się z kokpitu;
+   kamerę (kokpit, maska, zderzak, za autem, przy torze, z powietrza, film) zmieniasz na karcie stanowiska albo klawiszem C, a **Na mapie** pokazuje
    go na mapie toru. Oba przyciski są też na liście przejazdów, u instruktora i u kursanta.
 6. **Rankingi** — najlepsze czasy na każdej kombinacji auta i toru, rekordy osobiste z wykresem postępu,
    wyścigi i osiągnięcia kursanta.
@@ -99,6 +101,9 @@ listę funkcji z powodem braku i tym, co przez to nie zadziała. Kursant przy wy
 - **Baza DD:** sterownik `wheel-control` pochodzi z GitHuba; wersję wybierasz z listy w „Wybór wersji”.
 - **Głos:** centrala nagrywa typowe frazy raz i wysyła je na stanowiska, więc trener mówi także bez internetu.
   Pierwsze nagranie trwa kilka minut i nie wstrzymuje innych pakietów.
+- **Pogoda w grze:** w „Co działa, a co nie → Wybór wersji” (albo w „Pakiety i serwer” dla kilku stanowisk naraz) wybierasz
+  **WeatherFX** (publiczna wersja: przy deszczu zmienia się niebo i światło, bez kropel i mokrego toru) albo **RainFX** (pełny
+  deszcz). Wybór jest pamiętany osobno dla każdego stanowiska i „Przygotuj stanowisko” go nie zmienia.
 - **Deszcz:** moduł RainFX mają tylko wersje Custom Shaders Patch z Patreona autora. Publiczne go nie mają (sprawdzone: 0.2.11, 0.3.0
   i 0.3.1), także pobierane przez Content Managera, bo to te same pliki. Plik `.zip` z Patreona dodajesz raz: „Dodaj plik z deszczem”
   przy wierszu Deszcz albo w „Pakiety i serwer”. Od tej chwili „Przygotuj stanowisko” wgrywa tę wersję, a `START-Stanowisko.bat`
@@ -196,7 +201,8 @@ te same ustawienia, co w Content Managerze.
   Cel pojawia się przy starcie i w grze w następnej jeździe tym samym autem na tym samym torze.
 - **Ćwiczenie jednego zakrętu:** w scenariuszu wybierz „Co ćwiczymy” i odcinek toru. Pierwszy najazd zapisuje auto w ruchu
   ok. 250 m przed odcinkiem, a po każdej próbie, wyjeździe w żwir albo postoju auto wraca w to miejsce z tą samą
-  prędkością. Nowy najazd: wróć do boksu. Ocena 1–5: czas (40%), punkt hamowania, najniższa prędkość i miejsce pełnego
+  prędkością. Powrót zasłania krótkie zaciemnienie, a 3-sekundowe odliczanie daje czas na złapanie kierownicy i gazu.
+  Nowy najazd: wróć do boksu. Ocena 1–5: czas (40%), punkt hamowania, najniższa prędkość i miejsce pełnego
   gazu (po 20%); wyjazd poza tor daje najwyżej 2. Takie okrążenia nie trafiają do rankingu. Wymaga CSP i jazdy solo;
   gdy gra nie pozwoli cofnąć auta, jedzie się całe okrążenia, a oceniany jest tylko ten odcinek.
 - **Postęp** jest pod rankingiem: wybierz auto, tor i kursanta. Kliknięcie punktu otwiera przejazd.
@@ -208,7 +214,13 @@ te same ustawienia, co w Content Managerze.
   sam, gdy zwolni się miejsce. Instruktor może usunąć każdego. Zajęcia z zapisanymi osobami najpierw się odwołuje.
 - **Poczekalnia:** przypisz osoby do stanowisk i kliknij **Otwórz poczekalnię**. Stanowisko pokazuje nick i przyjmuje tylko
   hasło tej osoby; kto był zalogowany wcześniej, zostaje wylogowany. Poczekalnię kończy **Zamknij poczekalnię**,
-  **Zakończ zajęcia** albo 2 godziny po planowanym końcu.
+  **Zakończ zajęcia** albo 2 godziny po planowanym końcu. Na karcie widać, kto już usiadł. Zdjęcie osoby ze stanowiska,
+  usunięcie jej z listy i koniec zajęć wylogowują ją, chyba że właśnie jedzie. Instruktor zaloguje się na zajętym
+  stanowisku przez „Jestem instruktorem”.
+- **Posadź grupę** (Stanowiska) to poczekalnia bez planowania zajęć: zaznaczasz osoby, system sam je rozsadza, a scenariusz
+  wybierasz przy starcie.
+- Sesję indywidualną ze swojego planu kursant po zalogowaniu uruchamia sam, także w poczekalni. Szybki przejazd wymaga zgody
+  instruktora, a sesję grupową uruchamia instruktor.
 - **Uruchom jazdę** startuje wybrany scenariusz na przypisanych stanowiskach: solo każdy osobno, w grupie wspólna sesja
   (z liczbą okrążeń – wyścig).
 
@@ -338,7 +350,10 @@ albo **Bez kary**. Liczbę sekund możesz zmienić, a własną karę dodać przy
 
 Dopóki jakaś propozycja czeka, wynik jest **wstępny**. Po wyścigu kary i wynik są w **Ostatnich sesjach**; karę można
 tam także cofnąć. Kursant widzi tylko zatwierdzone kary. Więcej okrążeń zawsze wygrywa z lepszym czasem.
-Za falstart gra może sama nałożyć karę przejazdu przez aleję, więc sprawdź to przed doliczeniem sekund.
+
+**Kara nałożona przez grę:** za falstart gra sama nakazuje przejazd przez aleję. Panel pokazuje taką karę na karcie sesji,
+więc doliczone sekundy byłyby drugą karą. Na AssettoServer zdejmiesz ją przyciskiem **Zdejmij karę gry**; zwykły
+`acServer.exe` na to nie pozwala.
 
 **Komentarz w wyścigu:** stanowisko mówi tylko o ważnych zdarzeniach: start kwalifikacji, ich ostatnia minuta, wyścig,
 zmiana miejsca (gdy utrzyma się kilka sekund), ostatnie okrążenie i przyznana kara.
@@ -437,7 +452,8 @@ Parametry dopisuje się po nazwie pliku w PowerShell/cmd, np. `.\START-Admin.bat
 - W scenariuszu wybierasz **niebo** (pakiet pogody z gry, np. `3_clear` = Bezchmurnie,
   `7_heavy_clouds` = Duże zachmurzenie) i **deszcz na starcie** w %. Przy deszczu tor jest od startu mokry.
 - **Deszcz i mokra nawierzchnia wymagają CSP z modułem RainFX** (plik `extension\config\rain_fx.ini` w grze). Publiczne
-  wersje go nie mają; panel oznacza wtedy zmianę jako „niepewną”.
+  wersje go nie mają: deszczem nadal sterujesz z panelu, ale zmienia się tylko niebo i światło, a panel
+  ostrzega o tym i oznacza zmianę jako „niepewną”.
 - Podczas jazdy: **Stanowiska → Zmień warunki** — formularz zaczyna od bieżącego celu sesji (są też gotowe
   ustawienia: Sucho, Mżawka, Deszcz, Ulewa, Mokro bez opadów). Zmiana narasta płynnie przez czas przejścia
   (domyślnie 30 s). Przy sesji widać stan osobno dla każdego stanowiska: „w trakcie przejścia”, „potwierdzono
