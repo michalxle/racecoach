@@ -139,6 +139,10 @@ def register_station_screen(app, db):
     def station_coach(attempt_id: str, source=Depends(station)):
         return handler("coach")(attempt_id, current=reader(source, attempt_id))
 
+    @app.get("/api/agent/station/attempts/{attempt_id}/summary")
+    def station_summary(attempt_id: str, source=Depends(station)):
+        return handler("summary")(attempt_id, current=reader(source, attempt_id))
+
     @app.get("/api/agent/station/attempts/{attempt_id}/export")
     def station_export(attempt_id: str, source=Depends(station)):
         return handler("export")(attempt_id, actor=reader(source, attempt_id))

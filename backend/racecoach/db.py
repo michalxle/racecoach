@@ -17,7 +17,7 @@ def dump(value) -> str:
     return json.dumps(value, ensure_ascii=False, separators=(",", ":"), allow_nan=False)
 
 
-SCHEMA_VERSION = 11
+SCHEMA_VERSION = 12
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS metadata (key TEXT PRIMARY KEY,value TEXT NOT NULL);
 CREATE TABLE IF NOT EXISTS users (
@@ -219,6 +219,18 @@ class Database:
             item_columns = {row[1] for row in self.connection.execute("PRAGMA table_info(plan_items)")}
             if "note" not in item_columns:
                 self.connection.execute("ALTER TABLE plan_items ADD COLUMN note TEXT NOT NULL DEFAULT ''")
+            # targets: kryteria zaliczenia z liczb (targets.py); criteria zostaje opisem słownym.
+            if "targets" not in item_columns:
+                self.connection.execute("ALTER TABLE plan_items ADD COLUMN targets TEXT NOT NULL DEFAULT '[]'")
+            # summary: podsumowanie jazdy ze stanowiska; goal: cel na następną jazdę zmieniony przez instruktora (NULL = z podsumowania);
+            # reference_ms: czas wzorca z początku jazdy.
+            attempt_columns = {row[1] for row in self.connection.execute("PRAGMA table_info(attempts)")}
+            for column in ("summary TEXT", "goal TEXT", "reference_ms INTEGER"):
+                if column.split()[0] not in attempt_columns:
+                    self.connection.execute(f"ALTER TABLE attempts ADD COLUMN {column}")
+            # drill: ćwiczony odcinek toru {name,start,end} (NULL = całe okrążenia).
+            if "drill" not in exercise_columns:
+                self.connection.execute("ALTER TABLE exercises ADD COLUMN drill TEXT")
             station_columns = {row[1] for row in self.connection.execute("PRAGMA table_info(stations)")}
             for column in ("content", "overlay"):
                 if column not in station_columns:

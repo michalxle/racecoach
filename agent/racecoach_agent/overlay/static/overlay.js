@@ -254,6 +254,8 @@ function renderStatic() {
   if ($('#focus-hint').hidden !== hint) $('#focus-hint').hidden = hint;
   setText($('#delta-vs'), st.ref ? `vs ${st.ref.label}` : '');
   setText($('#msg-goal'), session.goal ? `Cel: ${session.goal}` : session.exercise ? session.exercise : '');
+  setHtml($('#msg-targets'), (st.targets || []).map((t) =>
+    `<div class="${t.done ? 'done' : ''}"><i>${t.done ? '✓' : ''}</i><span>${esc(t.text)}</span><b>${esc(t.value)}</b></div>`).join(''));
   const msg = st.message, pit = st.pit;
   setText($('#msg-text'), msg ? msg.text : session.goal || pit ? '' : 'Brak wiadomości.');
   if (msg && msg.id !== msgId) {
@@ -271,7 +273,7 @@ function renderStatic() {
   setStyle($('#w-msg'), 'opacity', session.goal || msg || pit ? '1' : '0.55');
   const tips = st.tips;
   if (tips) {
-    setText($('#tips-lap'), `po okrążeniu ${tips.lap_no}`);
+    setText($('#tips-lap'), `${tips.drill ? 'próba' : 'po okrążeniu'} ${tips.lap_no}`);
     setHtml($('#tips-body'), `<div class="tips-sum">${esc(tips.summary)}</div>` + (tips.lines || []).map((l) =>
       `<div class="tip"><span class="num">${l.corner}</span><span>${esc(l.text.replace(/^Zakręt \d+, /, ''))}</span></div>`).join(''));
     if (tipsLap !== tips.lap_no) {

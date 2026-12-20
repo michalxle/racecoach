@@ -190,6 +190,9 @@ class AppFiles:
                 "ghost": bool(state.get("ghost")),
                 # Trwająca jazda dla przycisków sesji (session.lua); None = bez jazdy.
                 "ride": state.get("ride"),
+                "targets": state.get("targets") or [],
+                # Ćwiczony odcinek toru: aplikacja Lua wraca autem przed zakręt (drill.lua).
+                "drill": state.get("drill"),
                 # Wezwanie do boksu: aplikacja Lua rysuje wtedy drogę do alei zamiast znacznika wzorca.
                 "pit": {k: (state.get("pit") or {}).get(k) for k in ("active", "status", "ready", "box")} if state.get("pit") else None,
                 # Po przeładowaniu w boksie aplikacja Lua sama sadza kursanta w aucie.

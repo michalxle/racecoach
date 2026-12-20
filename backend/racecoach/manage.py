@@ -45,8 +45,9 @@ def register_manage(app, db):
         with db.transaction() as c:
             if c.execute(f"SELECT id FROM attempts WHERE plan_item_id=? AND {ACTIVE_ATTEMPT}", (item_id,)).fetchone():
                 raise HTTPException(409, "Trwa sesja z tej pozycji planu – zmień ją po zakończeniu")
-            c.execute("UPDATE plan_items SET exercise_id=?,title=?,goal=?,criteria=?,mode=?,scheduled=? WHERE id=?",
-                      (body.exercise_id, body.title, body.goal, dump(body.criteria), body.mode, body.scheduled, item_id))
+            c.execute("UPDATE plan_items SET exercise_id=?,title=?,goal=?,criteria=?,mode=?,scheduled=?,targets=? WHERE id=?",
+                      (body.exercise_id, body.title, body.goal, dump(body.criteria), body.mode, body.scheduled,
+                       dump([t.model_dump() for t in body.targets]), item_id))
             if changed:
                 # Inne ćwiczenie = wcześniejsze próby nie zaliczają tej pozycji (audyt A01).
                 c.execute("UPDATE plan_items SET status='planned',revision=revision+1 WHERE id=?", (item_id,))

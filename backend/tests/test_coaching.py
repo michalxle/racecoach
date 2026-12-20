@@ -174,7 +174,9 @@ def test_laps_records_leaderboard_race_and_start_reference(logged):
                    "trace": trace if trainee == "anna" and n == 1 else None}
             assert logged.post(f"/api/agent/attempts/{attempt}/laps", headers=auth, json=lap).status_code == 200
         assert logged.post(f"/api/agent/attempts/{attempt}/laps", headers=auth, json=lap).status_code == 200  # ponowienie
-        logged.post(f"/api/agent/attempts/{attempt}/finish", headers=auth, json={"status": "completed"})
+        ended = {"status": "completed", "summary": {"laps": 2, "vs": "", "corners": [], "goal": f"Cel {trainee}"}}
+        assert logged.post(f"/api/agent/attempts/{attempt}/finish", headers=auth, json=ended).status_code == 200
+        assert logged.get(f"/api/attempts/{attempt}/summary").json()["goal"] == f"Cel {trainee}"
     board = logged.get("/api/leaderboard", params={"track": "ks_vallelunga", "layout": "club_circuit", "car": "ks_mazda_mx5_cup"}).json()
     assert [(r["name"], r["best_ms"], r["gap_ms"]) for r in board][0][1:] == (69100, 0) and board[1]["gap_ms"] == 1000
     standing = logged.get(f"/api/runs/{runs['anna']['id']}/classification").json()

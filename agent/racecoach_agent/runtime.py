@@ -127,6 +127,7 @@ class Agent:
         self.speaker = Speaker(data_dir, voice, duck=duck)
         self.open_screen = open_screen
         self.spoken_lap = None
+        self.targets_spoken = None
         if server and token:
             self.use_connection(server.rstrip("/"), token)
         self.overlay = OverlayServer(self.overlay_state, self.reference, lambda: (self.track_map or {}).get("png"), overlay_port, backdrop=lambda: self.backdrop,
@@ -182,11 +183,21 @@ class Agent:
         race = state.get("race") or {}
         state["ride"] = {"group": scenario.get("mode") == "multiplayer", "race": bool(scenario.get("race_laps")),
                          "waiting": bool(race.get("waiting"))} if coach and scenario else None
+        state["drill"] = self.drill_order(scenario) if coach else None
         state["ghost"] = bool(coach) and scenario.get("ghost", True) is not False
         # Pozostali kierowcy sesji (z centrali, ok. 1 raz/s) - kropki na minimapie.
         state["rivals"] = self.rivals if coach else []
         state["map"] = {"url": "/map.png", "ini": self.track_map["ini"]} if coach and self.track_map else None
         return state
+
+    def drill_order(self, scenario):
+        """Ćwiczony odcinek dla gry: auto wraca ok. 250 m przed jego początek, żeby kursant zdążył się przygotować."""
+        drill = scenario.get("drill")
+        if not drill:
+            return None
+        length = float((scenario.get("track") or {}).get("length") or 0)
+        lead = min(.2, 250 / length) if length > 0 else .05
+        return {"id": self.active["attempt_id"], "name": drill["name"], "from": round((drill["start"] - lead) % 1, 5), "start": drill["start"], "to": drill["end"]}
 
     def weather_report(self):
         """Stan pogody odczytany z gry dla aktywnej próby (sygnał życia, ok. 1 raz/s)."""
@@ -301,6 +312,13 @@ class Agent:
         # Nowsza wskazówka zastępuje starszą; spóźniona (np. czekała na sieć) nie jest już czytana.
         self.speaker.say(lap_phrase(tips), ttl=voice.TIP_TTL_S, key="tip")
 
+    def speak_targets(self, coach):
+        """Raz na jazdę: wszystkie kryteria sesji spełnione."""
+        if not coach.targets or self.targets_spoken == coach.attempt_id or not all(t["done"] for t in coach.target_state()):
+            return
+        self.targets_spoken = coach.attempt_id
+        self.speaker.say(voice.TARGETS_PHRASE, ttl=voice.TIP_TTL_S, key="targets")
+
     def flush(self):
         for _ in range(12):
             row = self.store.pending()
@@ -355,7 +373,9 @@ class Agent:
                 self.coach = LiveSession(payload["attempt_id"], reference=coach.get("reference"), info=info,
                                          race_laps=coach.get("race_laps") or payload["scenario"].get("race_laps"),
                                          pb_ms=coach.get("pb_ms"), grid_start=bool(payload["scenario"].get("grid_start")),
-                                         lap_rules=coach.get("lap_rules"), pit_time_s=payload["scenario"].get("pit_time_s") or 0)
+                                         lap_rules=coach.get("lap_rules"), pit_time_s=payload["scenario"].get("pit_time_s") or 0,
+                                         targets=coach.get("targets"), drill=payload["scenario"].get("drill"),
+                                         track_length=(payload["scenario"].get("track") or {}).get("length") or 0)
                 self.speaker.enabled = bool(payload["scenario"].get("voice"))
                 self.spoken_lap = None
                 if self.speaker.enabled:
@@ -1074,6 +1094,7 @@ class Agent:
                     incidents += hits
                     self.queue_incidents(coach, incidents)
                     self.speak_tips(coach)
+                    self.speak_targets(coach)
                     if coach.finished:
                         # Wyścig: po przejechaniu zadanej liczby okrążeń chwila na metę, potem koniec sesji.
                         race_done_at = race_done_at or time.monotonic()
@@ -1188,11 +1209,17 @@ class Agent:
                 live.assists.release()
                 if self.coach:
                     self.queue_car_events(self.coach, live)
+            summary = None
+            if self.coach and self.active:
+                try:
+                    summary = self.coach.ride_summary()
+                except Exception:
+                    log.exception("Podsumowanie jazdy: błąd")       # przejazd i tak trzeba zakończyć
             self.coach = None
             self.track_map = None
             self.stop_overlay()
             if self.active:
-                self.store.queue(f"/api/agent/attempts/{self.active['attempt_id']}/finish", {"status": status, "config": self.active["config"], "note": note})
+                self.store.queue(f"/api/agent/attempts/{self.active['attempt_id']}/finish", {"status": status, "config": self.active["config"], "note": note, "summary": summary})
                 self.active = None
                 self.store.set("active", None)
 

@@ -15,6 +15,7 @@ from fastapi.staticfiles import StaticFiles
 from .db import Database, dump, uid
 from .models import Login, PlanCreate, PlanItemCreate, PlanItemUpdate, StationCreate, StationUpdate, TraineeCreate
 from .accounts import ARCHIVED, email_taken, is_archived, nickname, register_accounts, require_trainee, set_settings
+from .targets import described
 from .security import LoginLimiter, digest, new_token, password_hash, password_matches
 from .instance_lock import InstanceLock
 
@@ -287,6 +288,7 @@ def create_app(data_dir: str | Path | None = None, demo=False, bootstrap_admin=T
             p["items"] = db.all("SELECT * FROM plan_items WHERE plan_id=? ORDER BY sequence", (p["id"],))
             for item in p["items"]:
                 item["criteria"] = json.loads(item["criteria"])
+                item["targets"] = described(json.loads(item["targets"]))
         return records
 
     @app.post("/api/plans", status_code=201)
@@ -305,8 +307,9 @@ def create_app(data_dir: str | Path | None = None, demo=False, bootstrap_admin=T
         row_id = uid()
         with db.transaction() as c:
             sequence = c.execute("SELECT COALESCE(MAX(sequence),0)+1 FROM plan_items WHERE plan_id=?", (plan_id,)).fetchone()[0]
-            c.execute("INSERT INTO plan_items(id,plan_id,exercise_id,title,goal,criteria,mode,sequence,scheduled) VALUES (?,?,?,?,?,?,?,?,?)",
-                      (row_id, plan_id, body.exercise_id, body.title, body.goal, dump(body.criteria), body.mode, sequence, body.scheduled))
+            c.execute("INSERT INTO plan_items(id,plan_id,exercise_id,title,goal,criteria,mode,sequence,scheduled,targets) VALUES (?,?,?,?,?,?,?,?,?,?)",
+                      (row_id, plan_id, body.exercise_id, body.title, body.goal, dump(body.criteria), body.mode, sequence, body.scheduled,
+                       dump([t.model_dump() for t in body.targets])))
             db.audit(actor["id"], "plan.item.create", row_id, body.model_dump(), c)
         return {"id": row_id}
 
@@ -455,6 +458,10 @@ def create_app(data_dir: str | Path | None = None, demo=False, bootstrap_admin=T
     register_references(app, db)
     from .backups import register_backups
     register_backups(app, db)
+    from .summary import register_summary
+    register_summary(app, db)
+    from .progress import register_progress
+    register_progress(app, db)
     # Sesje zostawione przez stanowiska usunięte w starszej wersji blokowały kursantów – rozliczamy je przy starcie.
     for row in db.all("SELECT id FROM stations WHERE archived=1"):
         release_station(db, row["id"])

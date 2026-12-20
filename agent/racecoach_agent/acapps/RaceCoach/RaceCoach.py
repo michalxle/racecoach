@@ -52,7 +52,10 @@ def _acUpdate(deltaT):
     d = overlay.data or {}
     layout.apply(window, d)
     goal = d.get("goal") or ""
-    ac.setText(goal_label, st.plain("Cel: " + goal) if goal else "")
+    targets = d.get("targets") or []
+    done = sum(1 for t in targets if t.get("done"))
+    text = ("Kryteria %d/%d. " % (done, len(targets)) if targets else "") + ("Cel: " + goal if goal else "")
+    ac.setText(goal_label, st.plain(text))
     msg = (d.get("message") or {}).get("text") or ""
     lines = st.wrap(st.plain(msg), 34)[:3] if msg else ["Brak wiadomosci."]
     for i, lab in enumerate(msg_labels):

@@ -21,6 +21,8 @@ def lap_verdict(facts, rules):
     rules = {**DEFAULT_RULES, **(rules or {})}
     if facts.get("pit"):
         return False, "boks"
+    if facts.get("drill"):
+        return False, "ćwiczenie zakrętu"     # auto wracało przed zakręt, więc czas okrążenia nic nie znaczy
     if rules["offtrack"] and facts.get("tyres_out", 0) > rules["tyres_out"]:
         return False, "poza torem"
     if rules["wall"] and facts.get("wall"):

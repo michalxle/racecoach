@@ -16,6 +16,7 @@ from .models import LapRules
 
 KEY = "lap_rules"
 PIT = "boks"
+DRILL = "ćwiczenie zakrętu"      # auto wracało przed zakręt (racecoach_agent/coach/drill.py)
 
 
 def get_rules(db):
@@ -27,6 +28,8 @@ def verdict(facts, rules):
     """(czy się liczy, powód)."""
     if facts.get("pit"):
         return False, PIT
+    if facts.get("drill"):
+        return False, DRILL
     if facts.get("data"):
         return False, "dane"
     if rules["offtrack"] and facts.get("tyres_out", 0) > rules["tyres_out"]:
@@ -74,8 +77,8 @@ def judge(c, rules, where="", args=()):
 def best_times(db, attempt_id):
     """Najlepsze zaliczone okrążenie próby i najszybsze niezaliczone (z powodem), jeżeli są."""
     counted = db.one("SELECT lap,lap_no,time_ms FROM laps WHERE attempt_id=? AND valid=1 AND outlap=0 ORDER BY time_ms LIMIT 1", (attempt_id,))
-    void = db.one("SELECT lap,lap_no,time_ms,reason FROM laps WHERE attempt_id=? AND valid=0 AND outlap=0 AND reason!=? ORDER BY time_ms LIMIT 1",
-                  (attempt_id, PIT))
+    void = db.one("SELECT lap,lap_no,time_ms,reason FROM laps WHERE attempt_id=? AND valid=0 AND outlap=0 AND reason NOT IN (?,?) ORDER BY time_ms LIMIT 1",
+                  (attempt_id, PIT, DRILL))
     return counted, void
 
 

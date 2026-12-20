@@ -15,8 +15,10 @@ import time
 from dataclasses import replace
 
 from .coach import SOURCE_LABEL, Coach
+from .drill import DrillTracker
 from .laps import LapEvent, LapTracker
 from .snapshot import AC_LIVE, AC_PAUSE, AcSnapshot
+from .targets import check
 from .trace import LapRecorder, Trace, build_trace
 
 log = logging.getLogger("racecoach.coach")
@@ -24,7 +26,7 @@ log = logging.getLogger("racecoach.coach")
 
 class LiveSession:
     def __init__(self, attempt_id, *, reference=None, info=None, race_laps=None, pb_ms=None, grid_start=False, lap_rules=None,
-                 pit_time_s=0):
+                 pit_time_s=0, targets=None, drill=None, track_length=0):
         self.attempt_id = attempt_id
         self.info = dict(info or {})
         self.race_laps = race_laps
@@ -49,6 +51,12 @@ class LiveSession:
                 log.warning("Nieczytelny przebieg wzorcowy: %s", exc)
         self.coach = Coach(ref, source)
         self.reference_id = 1 if ref else 0
+        # Wzorzec z początku jazdy: kryterium „strata do wzorca” i podsumowanie nie mogą gonić własnego najlepszego okrążenia.
+        self.start_reference = (ref, source) if ref else None
+        self.targets = list(targets or [])
+        self.target_laps, self.traces, self.contacts = [], [], 0
+        self.drill = DrillTracker(drill, ref, track_length) if drill else None
+        self._spline = None
         self.lock = threading.Lock()
         self.events = []
         self.session_best = None
@@ -88,6 +96,8 @@ class LiveSession:
                     self.race_go = now
         self._last_completed = snap.completed_laps
         self._segment = snap.segment
+        if self.drill:
+            self._drill(snap)
         laps, offtracks = self.tracker.update(snap)
         laps = self._merge_pit(snap, laps)
         self.offtracks += offtracks
@@ -110,6 +120,45 @@ class LiveSession:
                          "vx": None if snap.vx is None else round(snap.vx, 2),
                          "vz": None if snap.vz is None else round(snap.vz, 2),
                          "tyres_out": snap.tyres_out, "t": int(time.monotonic() * 1000)}
+
+    def _drill(self, snap):
+        """Ćwiczenie zakrętu: próba od wjazdu do wyjazdu z odcinka, ocena od razu we wskazówkach."""
+        before, self._spline = self._spline, snap.spline
+        if before is not None and .004 < before - snap.spline < .9:
+            self.tracker.note("drill")                # auto wróciło przed zakręt
+        rep = self.drill.update(snap, time.monotonic() * 1000)
+        if rep is None:
+            return
+        grade = f"ocena {rep['score']} z 5. " if rep["score"] else ""
+        with self.lock:
+            self.tips = {"lap_no": rep["n"], "drill": rep, "summary": f"Próba {rep['n']}: {grade}{rep['text']}", "lines": [], "valid": True,
+                         "delta_ms": rep["delta_ms"], "vs": self.coach.label if self.drill.fixed else "najlepsza próba"}
+
+    def target_state(self):
+        """Kryteria zaliczenia sesji z planu: co już jest spełnione."""
+        ref = self.start_reference
+        return check(self.targets, self.target_laps, self.offtracks, self.contacts, ref[0].time_ms if ref else None)
+
+    def ride_summary(self):
+        """Podsumowanie po jeździe: zakręty z największą stratą i cel na następną jazdę (działa bez połączenia z centralą)."""
+        if self.drill:
+            reps = self.drill.reps
+            weak = [r["text"] for r in reps[-5:] if r["score"] and r["score"] < 5]
+            goal = f"{self.drill.name}: {weak[-1] if weak else 'powtórz to samo na pełnym okrążeniu.'}" if reps else None
+            return {"laps": len(self.traces), "vs": "", "corners": [], "goal": goal, "drill": self.drill.summary()}
+        if self.start_reference:
+            coach, laps = Coach(*self.start_reference), [t for _, t in self.traces]
+        else:
+            best = min((t for valid, t in self.traces if valid), key=lambda t: t.time_ms, default=None)
+            coach, laps = Coach(best, "session"), [t for _, t in self.traces if t is not best]
+        corners = coach.ride_summary(laps)
+        if corners:
+            goal = corners[0]["goal"]
+        elif not self.traces:
+            goal = "Przejedź trzy pełne okrążenia bez wyjazdu poza tor."
+        else:
+            goal = "Powtórz to tempo: trzy okrążenia w granicach 0,5 s."
+        return {"laps": len(self.traces), "vs": coach.label if coach.ref else "", "corners": corners, "goal": goal}
 
     # ------------------------------------------------------------------ pit stop w wyścigu
     def pit_service_begin(self):
@@ -150,6 +199,7 @@ class LiveSession:
             kind = {"contact_wall": "wall", "contact_car": "car", "kerb": "kerb"}.get(incident.get("kind"))
             if kind:
                 self.tracker.note(kind)
+                self.contacts += kind != "kerb"
 
     def arm_race(self, go_at):
         """Sygnał startu (czas ścienny agenta): okrążenia rozpoczęte od tej chwili są okrążeniami wyścigu."""
@@ -186,6 +236,11 @@ class LiveSession:
     def _on_lap(self, lap, snap, started=None):
         trace = build_trace(self.recorder.take_finished(), lap.time_ms)
         analysis = self.coach.analyse(trace, lap.valid) if trace is not None else None
+        skip = lap.outlap or lap.reason in ("boks", "ćwiczenie zakrętu")
+        if trace is not None and not skip:
+            self.traces.append((lap.valid, trace))
+        with self.lock:
+            self.target_laps.append({"time_ms": lap.time_ms, "valid": lap.valid, "skip": skip})
         if lap.outlap:
             # Wyjazd z boksu: wolne z założenia – bez porównania z wzorcem i bez „wyjazdu poza tor”.
             analysis = {"summary": "Okrążenie wyjazdowe z boksu – bez porównania z wzorcem.", "lines": [],
@@ -218,7 +273,7 @@ class LiveSession:
             event.update(stint=self.stint, mixed=self.lap_mixed, car=dict(self.car) or None)
             self.lap_mixed = False
             self.last_ms, self.last_valid, self.last_reason = lap.time_ms, lap.valid, lap.reason
-            if analysis:
+            if analysis and not self.drill:
                 # Flagi okrążenia dla komunikatu głosowego (voice.lap_phrase).
                 self.tips = {"lap_no": lap.lap_no, **analysis, "valid": lap.valid, "outlap": lap.outlap,
                              "reason": lap.reason, "time_ms": lap.time_ms}
@@ -256,14 +311,14 @@ class LiveSession:
                     "delta_ms": self.live.get("delta_ms"), "last_ms": self.last_ms, "last_valid": self.last_valid,
                     "best_ms": self.session_best, "void": self.session_void, "pb_ms": self.pb_ms, "offtracks": self.offtracks,
                     "ref_label": self.coach.label if self.coach.ref else None, "tips": self.tips,
-                    "race_laps": self.race_laps, "finished": self.finished, "stint": self.stint}
+                    "targets": self.target_state(), "race_laps": self.race_laps, "finished": self.finished, "stint": self.stint}
 
     def overlay_state(self):
         with self.lock:
             return {"active": True, "state": self.state, "session": self.info,
                     "live": {**self.live, "last_ms": self.last_ms, "last_valid": self.last_valid,
                              "best_ms": self.session_best, "void": self.session_void, "last_reason": self.last_reason},
-                    "pb_ms": self.pb_ms, "offtracks": self.offtracks,
+                    "pb_ms": self.pb_ms, "offtracks": self.offtracks, "targets": self.target_state(),
                     "ref": {"id": self.reference_id, "label": SOURCE_LABEL.get(self.coach.source, "")} if self.coach.ref else None,
                     "tips": self.tips, "message": self.message,
                     "race": self._race_state() if self.race_laps else None}

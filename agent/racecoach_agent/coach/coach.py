@@ -34,6 +34,27 @@ SOURCE_LABEL = {
 }
 
 
+MAX_CORNER_LOSS_MS = 3000
+
+REASONS = {
+    "brake_early": "hamujesz ok. {v:.0f} m za wcześnie. Przesuń punkt hamowania bliżej zakrętu.",
+    "brake_late": "za późne hamowanie – w apeksie o {v:.0f} km/h wolniej. Zacznij hamować wcześniej i wnieś więcej prędkości w zakręt.",
+    "slow": "w apeksie o {v:.0f} km/h wolniej niż na najlepszym okrążeniu. Puść hamulec wcześniej i płynniej.",
+    "throttle_late": "pełny gaz ok. {v:.0f} m później. Otwieraj gaz wcześniej na wyjściu.",
+    "no_throttle": "na wyjściu brak pełnego gazu. Wyprostuj kierownicę i dodaj gazu.",
+    "line": "tracisz na całej długości zakrętu – sprawdź tor jazdy i płynność.",
+}
+# To samo jako cel na następną jazdę.
+GOALS = {
+    "brake_early": "hamuj ok. {v:.0f} m później.",
+    "brake_late": "zacznij hamować wcześniej i przejedź środek o ok. {v:.0f} km/h szybciej.",
+    "slow": "przejedź środek o ok. {v:.0f} km/h szybciej – puść hamulec wcześniej.",
+    "throttle_late": "dodaj pełny gaz ok. {v:.0f} m wcześniej.",
+    "no_throttle": "wyprostuj kierownicę na wyjściu i dodaj pełny gaz.",
+    "line": "popraw tor jazdy i jedź płynniej na całej długości.",
+}
+
+
 @dataclass
 class Corner:
     n: int
@@ -127,8 +148,9 @@ def find_corners(tr: Trace) -> list[Corner]:
     for idx, a in enumerate(apexes):
         prev_a = apexes[idx - 1] if k > 1 else a - n // 2
         next_a = apexes[(idx + 1) % k] if k > 1 else a + n // 2
-        start = (a + cdiff(prev_a, a, n) // 2) % n if k > 1 else (a - n // 2) % n
-        end = (a + cdiff(next_a, a, n) // 2) % n if k > 1 else (a + n // 2 - 1) % n
+        # Zawsze wstecz do poprzedniego i w przód do następnego: na torze z dwoma zakrętami krótsza droga bywa tą drugą.
+        start = (a - ((a - prev_a) % n) // 2) % n if k > 1 else (a - n // 2) % n
+        end = (a + ((next_a - a) % n) // 2) % n if k > 1 else (a + n // 2 - 1) % n
         corners.append(Corner(n=idx + 1, apex=a, start=start, end=end, brake=brake_start(tr, a),
                               throttle=throttle_point(tr, a), vmin=v[a]))
     return corners
@@ -234,10 +256,10 @@ class Coach:
             summary += " Strata rozłożona równomiernie – bez jednego wyraźnego miejsca."
         return {"summary": summary, "lines": lines, "delta_ms": int(total), "vs": self.label}
 
-    def _explain(self, lap: Trace, c: Corner, loss: float, n: int, m: float) -> str:
+    def cause(self, lap: Trace, c: Corner, n: int, m: float) -> tuple[str, float]:
+        """Dlaczego zakręt był wolniejszy niż na wzorcu: (przyczyna, metry albo km/h)."""
         ref = self.ref
         assert ref is not None
-        head = f"Zakręt {c.n}, strata {_num(loss / 1000)} s – "
         # pomiary na okrążeniu w okolicy apeksu z referencji
         win = max(2, int(40 / m))
         lap_apex = min(((c.apex + k) % n for k in range(-win, win + 1)), key=lambda i: lap.v[i])
@@ -254,15 +276,36 @@ class Coach:
             thr_late_m = cdiff(lap_thr, c.throttle, n) * m     # >0: pełny gaz później
 
         if brake_early_m is not None and brake_early_m >= 8 and dv > -6:
-            return head + f"hamujesz ok. {brake_early_m:.0f} m za wcześnie. Przesuń punkt hamowania bliżej zakrętu."
+            return "brake_early", brake_early_m
         if dv <= -3:
             if brake_early_m is not None and brake_early_m <= -8:
-                return head + (f"za późne hamowanie – w apeksie o {-dv:.0f} km/h wolniej. "
-                               "Zacznij hamować wcześniej i wnieś więcej prędkości w zakręt.")
-            return head + (f"w apeksie o {-dv:.0f} km/h wolniej niż na najlepszym okrążeniu. "
-                           "Puść hamulec wcześniej i płynniej.")
+                return "brake_late", -dv
+            return "slow", -dv
         if thr_late_m is not None and thr_late_m >= 10:
-            return head + f"pełny gaz ok. {thr_late_m:.0f} m później. Otwieraj gaz wcześniej na wyjściu."
+            return "throttle_late", thr_late_m
         if lap_thr is None and c.throttle is not None:
-            return head + "na wyjściu brak pełnego gazu. Wyprostuj kierownicę i dodaj gazu."
-        return head + "tracisz na całej długości zakrętu – sprawdź tor jazdy i płynność."
+            return "no_throttle", 0
+        return "line", 0
+
+    def _explain(self, lap: Trace, c: Corner, loss: float, n: int, m: float) -> str:
+        cause, value = self.cause(lap, c, n, m)
+        return f"Zakręt {c.n}, strata {_num(loss / 1000)} s – " + REASONS[cause].format(v=value)
+
+    def ride_summary(self, laps: list[Trace], limit: int = 3) -> list[dict]:
+        """Zakręty z największą stratą w całej jeździe: {corner, s, loss_ms (średnio na okrążenie), text, goal}."""
+        ref = self.ref
+        if ref is None or not self.corners or not laps:
+            return []
+        rows = []
+        for c in self.corners:
+            # Pojedynczy obrót nie może przesłonić straty powtarzanej na każdym okrążeniu.
+            losses = [min(self.corner_loss(lap, c), MAX_CORNER_LOSS_MS) for lap in laps]
+            mean = sum(losses) / len(losses)
+            if mean < MIN_LOSS_MS:
+                continue
+            typical = min(range(len(laps)), key=lambda i: abs(losses[i] - mean))
+            cause, value = self.cause(laps[typical], c, ref.n, ref.m_per_pt)
+            text = REASONS[cause].format(v=value)
+            rows.append({"corner": c.n, "s": round(c.apex / ref.n, 4), "loss_ms": int(round(mean)),
+                         "text": text[:1].upper() + text[1:], "goal": f"Zakręt {c.n}: " + GOALS[cause].format(v=value)})
+        return sorted(rows, key=lambda r: -r["loss_ms"])[:limit]

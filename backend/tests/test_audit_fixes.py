@@ -90,7 +90,9 @@ def test_ending_a_drive_from_the_panel_completes_it(tmp_path):
         agent, store = make_agent(tmp_path / status)
         agent.drove = drove
         agent.execute(command("stop_session"))
-        assert [body["status"] for route, body in pending_routes(store) if route.endswith("/finish")] == [status]
+        finished = [body for route, body in pending_routes(store) if route.endswith("/finish")]
+        assert [body["status"] for body in finished] == [status]
+        assert finished[0]["summary"] is None or finished[0]["summary"]["goal"]       # podsumowanie jedzie razem z końcem jazdy
         close_agent(agent, store)
 
 

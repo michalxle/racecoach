@@ -77,7 +77,12 @@ body.game .widget { cursor: default; pointer-events: none; }
 #w-msg { width: 320px; }
 .msg-goal { font-size: 13px; color: #c9d2de; }
 .msg-text { font-size: 17px; line-height: 1.4; margin-top: 4px; }
-.msg-text:empty, .msg-goal:empty, .msg-pit:empty { display: none; }
+.msg-targets { font-size: 13px; margin-top: 5px; }
+.msg-targets div { display: flex; gap: 7px; align-items: baseline; }
+.msg-targets i { width: 12px; color: var(--green); font-style: normal; font-weight: 700; }
+.msg-targets span { flex: 1; color: #c9d2de; }
+.msg-targets .done span { color: var(--green); }
+.msg-targets:empty, .msg-text:empty, .msg-goal:empty, .msg-pit:empty { display: none; }
 .msg-pit { font-size: 24px; font-weight: 800; color: var(--warn); letter-spacing: .04em; margin: 2px 0 6px; }
 
 .t-void { margin-top: 8px; padding-top: 6px; border-top: 1px solid var(--border); display: grid; grid-template-columns: 1fr auto;

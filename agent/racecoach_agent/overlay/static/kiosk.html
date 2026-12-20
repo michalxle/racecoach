@@ -36,7 +36,7 @@
   .grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 1.5vw; margin-top: 2vh; padding-top: 2vh; border-top: 1px solid var(--line); }
   .grid .v { font-size: clamp(20px, 4.2vh, 54px); font-weight: 600; }
   .side { display: flex; flex-direction: column; gap: 2vh; min-height: 0; }
-  .msg { font-size: clamp(18px, 3.2vh, 38px); line-height: 1.3; margin-top: .6vh; }
+  .msg { white-space: pre-line; font-size: clamp(18px, 3.2vh, 38px); line-height: 1.3; margin-top: .6vh; }
   .fresh-card { border-color: var(--blue); box-shadow: inset 4px 0 0 var(--blue); }
   .tips { font-size: clamp(15px, 2.4vh, 28px); line-height: 1.35; display: flex; flex-direction: column; gap: 1.2vh; margin-top: .6vh; }
   .tip { display: flex; gap: 1vw; } .tip b { color: var(--blue-light); flex: none; font-family: var(--digits); }
@@ -102,7 +102,7 @@ async function tick() {
     $('#last').style.color = lv.last_ms && lv.last_valid === false ? 'var(--red)' : '';
     $('#best').textContent = fmt(lv.best_ms);
     $('#pb').textContent = fmt(st.pb_ms);
-    $('#goal').textContent = s.goal || s.plan_item || '—';
+    $('#goal').textContent = [s.goal || s.plan_item || '—', ...(st.targets || []).map((t) => `${t.done ? '✓' : '○'} ${t.text} (${t.value})`)].join('\n');
     const m = st.message;
     $('#msg').textContent = m ? m.text : 'Brak wiadomości.';
     if (m && m.id !== msgId) { msgId = m.id; $('#msg').parentNode.classList.add('fresh-card'); setTimeout(() => $('#msg').parentNode.classList.remove('fresh-card'), 10000); }

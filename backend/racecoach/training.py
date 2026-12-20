@@ -13,8 +13,9 @@ from .db import LIGHT_SCENARIO, dump, uid
 from .models import (AttemptFinish, AttemptReview, CarSettings, Conditions, ExerciseCreate, ExerciseReference, ExerciseUpdate,
                      HardwareProfile, TEMP_MAX_C, PlanItemMigration, QuickRunCreate, RunCreate, RunRepeat, TelemetryBatch, TrackCreate,
                      WeatherChange)
-from .lap_rules import PIT, best_times
+from .lap_rules import DRILL, PIT, best_times
 from .telemetry import analyze, load_samples, select_lap, split_laps, store_chunk
+from .summary import met
 from .weather import COMMAND_TTL, add_row, analysis_warning, target_of
 
 
@@ -38,7 +39,7 @@ def timed_laps(db, attempt_id):
         row = facts.get(lap["lap"])
         # Zaliczenie według zasad instruktora; bez wpisu ze stanowiska decyduje sama telemetria.
         lap["counted"] = lap["usable"] if row is None else bool(row["valid"]) and not row["outlap"] and lap["data_ok"]
-        lap["outlap"] = bool(row and (row["outlap"] or row["reason"] == PIT))
+        lap["outlap"] = bool(row and (row["outlap"] or row["reason"] in (PIT, DRILL)))
         lap["reason"] = (row["reason"] if row else "") if not lap["counted"] else ""
         if row is not None:
             lap["usable"] = lap["data_ok"]
@@ -232,9 +233,12 @@ def begin_run(db, run_id, actor_id, server_manager=None):
         from .coaching import coach_payload
         for p in participants:
             from .controls import effective
+            coach = coach_payload(db, p, run, exercise)
+            c.execute("UPDATE attempts SET reference_ms=? WHERE id=?",
+                      (((coach["reference"] or {}).get("trace") or {}).get("time_ms"), p["id"]))
             enqueue(c, p["station_id"], "start_session", {"run_id": run_id, "attempt_id": p["id"],
                                                           "scenario": station_scenario(scenario, p["station_id"]),
-                                                          "coach": coach_payload(db, p, run, exercise),
+                                                          "coach": coach,
                                                           # Sterowanie z panelu (stanowisko + kursant) – agent zapisze je przed grą.
                                                           "controls": effective(db, p["station_id"], p["trainee_id"])},
                     ttl=120)
@@ -268,6 +272,10 @@ def run_issues(db, run_id):
     return issues
 
 
+INSERT_EXERCISE = ("INSERT INTO exercises(id,revision,title,track_id,car,conditions,duration,mode,hardware_profile,car_settings,drill) "
+                   "VALUES (?,?,?,?,?,?,?,?,?,?,?)")
+
+
 def register_training_routes(app, db):
     @app.get("/api/tracks")
     def tracks(actor=Depends(user)):
@@ -292,6 +300,7 @@ def register_training_routes(app, db):
             row["conditions"] = json.loads(row["conditions"])
             row["hardware_profile"] = json.loads(row["hardware_profile"]) if row["hardware_profile"] else None
             row["car_settings"] = json.loads(row["car_settings"]) if row["car_settings"] else None
+            row["drill"] = json.loads(row["drill"]) if row["drill"] else None
             row["reference"] = db.one("SELECT attempt_id,lap FROM exercise_references WHERE exercise_id=?", (row["id"],))
         return rows
 
@@ -300,17 +309,15 @@ def register_training_routes(app, db):
         require_row(db, "tracks", body.track_id)
         row_id = uid()
         with db.transaction() as c:
-            c.execute("INSERT INTO exercises(id,title,track_id,car,conditions,duration,mode,revision,hardware_profile,car_settings) VALUES (?,?,?,?,?,?,?,?,?,?)",
-                      (row_id, body.title, body.track_id, body.car, dump(body.conditions.model_dump()), body.duration, body.mode, 1,
-                       dump(body.hardware_profile.model_dump()) if body.hardware_profile else None,
-                       dump(body.car_settings.model_dump()) if body.car_settings else None))
+            c.execute(INSERT_EXERCISE, (row_id, 1, *exercise_values(body)))
             db.audit(actor["id"], "exercise.create", row_id, body.model_dump(), c)
         return {"id": row_id}
 
     def exercise_values(body):
         return (body.title, body.track_id, body.car, dump(body.conditions.model_dump()), body.duration, body.mode,
                 dump(body.hardware_profile.model_dump()) if body.hardware_profile else None,
-                dump(body.car_settings.model_dump()) if body.car_settings else None)
+                dump(body.car_settings.model_dump()) if body.car_settings else None,
+                dump(body.drill.model_dump()) if body.drill else None)
 
     def same_setup(old, body):
         """Czy tor, auto, warunki, czas, tryb, profil i ustawienia auta są takie same (porównanie modeli, nie tekstu JSON)."""
@@ -323,8 +330,10 @@ def register_training_routes(app, db):
         new_profile = body.hardware_profile.model_dump() if body.hardware_profile else None
         settings = CarSettings.model_validate(json.loads(old["car_settings"])).model_dump() if old["car_settings"] else None
         new_settings = body.car_settings.model_dump() if body.car_settings else None
-        return (old["track_id"], old["car"], conditions, old["duration"], old["mode"], profile, settings) == \
-            (body.track_id, body.car, body.conditions.model_dump(), body.duration, body.mode, new_profile, new_settings)
+        drill = json.loads(old["drill"]) if old["drill"] else None
+        return (old["track_id"], old["car"], conditions, old["duration"], old["mode"], profile, settings, drill) == \
+            (body.track_id, body.car, body.conditions.model_dump(), body.duration, body.mode, new_profile, new_settings,
+             body.drill.model_dump() if body.drill else None)
 
     def open_plan_items(c, exercise_id):
         """Pozycje planów, które można świadomie przenieść na inną rewizję: niezaczęte, bez aktywnej próby."""
@@ -363,15 +372,14 @@ def register_training_routes(app, db):
             used = c.execute("SELECT id FROM runs WHERE exercise_id=? LIMIT 1", (exercise_id,)).fetchone()
             only_title = same_setup(old, body)
             if not used or only_title:
-                c.execute("UPDATE exercises SET title=?,track_id=?,car=?,conditions=?,duration=?,mode=?,hardware_profile=?,car_settings=?,"
+                c.execute("UPDATE exercises SET title=?,track_id=?,car=?,conditions=?,duration=?,mode=?,hardware_profile=?,car_settings=?,drill=?,"
                           "revision=revision+? WHERE id=?", (*values, 0 if only_title else 1, exercise_id))
                 if not only_title:
                     c.execute("DELETE FROM exercise_references WHERE exercise_id=?", (exercise_id,))
                 db.audit(actor["id"], "exercise.update", exercise_id, body.model_dump(), c)
                 return {"id": exercise_id, "new_revision": False, "open_items": []}
             row_id = uid()
-            c.execute("INSERT INTO exercises(id,title,track_id,car,conditions,duration,mode,revision,hardware_profile,car_settings) VALUES (?,?,?,?,?,?,?,?,?,?)",
-                      (row_id, *values[:6], old["revision"] + 1, values[6], values[7]))
+            c.execute(INSERT_EXERCISE, (row_id, old["revision"] + 1, *values))
             c.execute("UPDATE exercises SET archived=1,successor_id=? WHERE id=?", (row_id, exercise_id))
             db.audit(actor["id"], "exercise.revision", row_id, {"previous": exercise_id, **body.model_dump()}, c)
             items = open_plan_items(c, exercise_id)
@@ -539,7 +547,7 @@ def register_training_routes(app, db):
                     "race_laps": body.race_laps, "collisions": body.collisions, "show_rivals": body.show_rivals,
                     "title": exercise["title"], "ghost": body.ghost, "voice": body.voice, "grid_start": body.grid_start,
                     "auto_start": auto_start, "pit_time_s": body.pit_time_s if body.race_laps else 0,
-                    "quick": exercise["kind"] == "quick"}
+                    "quick": exercise["kind"] == "quick", "drill": json.loads(exercise["drill"]) if exercise["drill"] else None}
         if any(p.car_settings for p in body.participants):
             # Tylko własne ustawienia kierowców; pozostali jadą z ustawieniami scenariusza.
             scenario["car_settings_by_station"] = {p.station_id: p.car_settings.model_dump()
@@ -748,12 +756,16 @@ def register_training_routes(app, db):
                 row[key] = json.loads(row[key])
             row["by_instructor"] = bool(row["by_instructor"])
             row["scenario"].pop("connection", None)
+            summary = json.loads(row.pop("summary") or "{}")
+            row["next_goal"] = row["goal"] or summary.get("goal")
+            row["criteria_met"] = met(db, row) if row["status"] in ("completed", "interrupted") and not row["result"].get("decision") else None
             row["sample_count"] = db.one("SELECT COALESCE(SUM(count),0) AS n FROM telemetry_chunks WHERE attempt_id=?", (row["id"],))["n"]
             row["best"], row["void"] = best_times(db, row["id"])
             if actor["role"] == "trainee" and row["trainee_id"] != actor["id"]:
                 shared = open_lap(db, row["id"], actor["id"])
                 own = db.one("SELECT 1 FROM shared_laps WHERE attempt_id=? AND trainee_id=?", (row["id"], actor["id"]))
                 row.update(trainee_id="reference", trainee_name=f"Instruktor: {row['trainee_name']}" if own else "Wzorzec instruktora", station_name="Stanowisko wzorca", plan_item_id=None,
+                           goal=None, next_goal=None, criteria_met=None,
                            note="", result={}, config={}, shared_lap=shared["lap"] if shared else None)
         return rows
 
@@ -870,6 +882,8 @@ def register_training_routes(app, db):
                 else:
                     result["plan_item_skipped"] = "Pozycja planu wskazuje teraz inną wersję scenariusza"
             c.execute("UPDATE attempts SET note=?,result=? WHERE id=?", (body.note, dump(result), attempt_id))
+            if body.goal is not None:
+                c.execute("UPDATE attempts SET goal=? WHERE id=?", (body.goal.strip() or None, attempt_id))
             db.audit(actor["id"], "attempt.review", attempt_id, {**body.model_dump(), "plan_item_updated": updated}, c)
         return {"ok": True, "plan_item_updated": updated,
                 "warning": None if updated or not record["plan_item_id"] or body.decision == "none" else
@@ -890,6 +904,10 @@ def register_training_routes(app, db):
         if record["station_id"] != source["id"]:
             raise HTTPException(403, "Próba należy do innego stanowiska")
         finish_attempt(db, attempt_id, body.status, body.config, body.note)
+        if body.summary:
+            # Także gdy próbę zamknął wcześniej instruktor, a stanowisko odezwało się później.
+            with db.transaction() as c:
+                c.execute("UPDATE attempts SET summary=? WHERE id=?", (dump(body.summary), attempt_id))
         run = require_row(db, "runs", record["run_id"])
         if run["status"] in ("completed", "interrupted"):
             app.state.server_manager.stop(run["id"])

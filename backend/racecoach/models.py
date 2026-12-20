@@ -71,11 +71,42 @@ class PlanUpdate(Model):
     title: str = Field(min_length=2, max_length=150)
 
 
+class LapSpread(Model):
+    kind: Literal["consistent"]
+    laps: int = Field(ge=2, le=50)
+    ms: int = Field(ge=50, le=60000)
+
+
+class CleanLaps(Model):
+    kind: Literal["clean"]
+    laps: int = Field(ge=1, le=100)
+
+
+class LapTime(Model):
+    kind: Literal["time"]
+    ms: int = Field(ge=5000, le=3600000)
+
+
+class ReferenceGap(Model):
+    kind: Literal["gap"]
+    ms: int = Field(ge=0, le=60000)
+
+
+class IncidentLimit(Model):
+    kind: Literal["offtracks", "contacts"]
+    max: int = Field(ge=0, le=100)
+
+
+Target = Annotated[LapSpread | CleanLaps | LapTime | ReferenceGap | IncidentLimit, Field(discriminator="kind")]
+
+
 class PlanItemCreate(Model):
     exercise_id: str
     title: str = Field(min_length=2, max_length=150)
     goal: str = Field(min_length=3, max_length=2000)
     criteria: str = Field(default="Ocena instruktora", max_length=2000)
+    # Kryteria z liczb; wszystkie muszą być spełnione w jednej jeździe. Zalicza i tak instruktor.
+    targets: list[Target] = Field(default_factory=list, max_length=6)
     mode: Literal["individual", "multiplayer", "either"] = "either"
     scheduled: str | None = None
 
@@ -146,6 +177,19 @@ class ExerciseReference(Model):
     lap: int = Field(ge=0)
 
 
+class Drill(Model):
+    """Ćwiczony odcinek toru (część okrążenia od 0 do 1): auto wraca przed niego po każdej próbie."""
+    name: str = Field(min_length=1, max_length=100)
+    start: float = Field(ge=0, lt=1)
+    end: float = Field(gt=0, le=1)
+
+    @model_validator(mode="after")
+    def interval(self):
+        if not .005 <= self.end - self.start <= .6:
+            raise ValueError("Ćwiczony odcinek musi mieć od 0,5% do 60% długości toru")
+        return self
+
+
 class ExerciseCreate(Model):
     title: str = Field(min_length=2, max_length=150)
     track_id: str
@@ -156,6 +200,13 @@ class ExerciseCreate(Model):
     hardware_profile: HardwareProfile | None = None
     # Brak = auto zostaje z ustawieniami gry na stanowisku (jak przed wprowadzeniem tej opcji).
     car_settings: CarSettings | None = None
+    drill: Drill | None = None
+
+    @model_validator(mode="after")
+    def drill_is_solo(self):
+        if self.drill and self.mode != "individual":
+            raise ValueError("Ćwiczenie odcinka działa tylko w jeździe indywidualnej")
+        return self
 
 
 class ExerciseUpdate(ExerciseCreate):
@@ -294,11 +345,14 @@ class AttemptFinish(AgentModel):
     status: Literal["completed", "interrupted", "failed"]
     config: dict = Field(default_factory=dict)
     note: str = Field(default="", max_length=4000)
+    summary: dict | None = None
 
 
 class AttemptReview(Model):
     note: str = Field(max_length=4000)
     decision: Literal["none", "passed", "repeat"] = "none"
+    # Cel na następną jazdę; pusty = z podsumowania jazdy, brak pola = bez zmian.
+    goal: str | None = Field(default=None, max_length=500)
 
 
 class Section(Model):

@@ -24,7 +24,7 @@ FILES = {"/": "overlay.html", "/index.html": "overlay.html", "/overlay.html": "o
 TYPES = {".html": "text/html; charset=utf-8", ".js": "text/javascript; charset=utf-8", ".css": "text/css; charset=utf-8"}
 
 # Zapytania ekranu stanowiska → odpowiadające im ścieżki centrali (wyłącznie te; reszta 404).
-ATTEMPT = re.compile(r"^/api/attempts/([0-9a-f]{32}|seed-attempt-\d+)/(laps|analysis|incidents|coach|export)$")
+ATTEMPT = re.compile(r"^/api/attempts/([0-9a-f]{32}|seed-attempt-\d+)/(laps|analysis|incidents|coach|export|summary)$")
 API_GET = {"/api/station/data": "/api/agent/station/data", "/api/review": "/api/agent/station/review",
            "/api/overlay-layout": "/api/agent/station/overlay"}
 API_POST = {**{"/api/station/" + name: "/api/agent/station/" + name for name in ("login", "logout", "activity")},

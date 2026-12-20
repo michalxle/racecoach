@@ -175,6 +175,10 @@ def lap_phrase(tips):
     """Co powiedzieć po okrążeniu (albo None, gdy nie ma nic wartego przerwania jazdy)."""
     if not tips or tips.get("insufficient") or tips.get("outlap"):
         return None
+    if tips.get("drill"):
+        rep = tips["drill"]
+        text = rep["text"].replace("ok. ", "około ").replace(" km/h", " kilometrów na godzinę").replace(" m ", " metrów ")
+        return (f"Ocena {rep['score']}. " if rep["score"] else "") + text
     variant = int(tips.get("lap_no") or 0)
     summary = str(tips.get("summary", ""))
     if tips.get("valid") is False or "Okrążenie nieważne" in summary:
@@ -304,7 +308,7 @@ def pack_phrases():
 
 def session_phrases(corners=range(1, 9)):
     """Typowe frazy sesji – nagrywane z wyprzedzeniem, żeby w trakcie jazdy nie czekać na sieć."""
-    phrases = [FIRST_LAP, *INVALID_LAP, START_PHRASE, FINISH_PHRASE, GO_PHRASE, LAST_MINUTE_PHRASE, TIME_OVER_PHRASE, END_PHRASE, PIT_REMIND_PHRASE,
+    phrases = [FIRST_LAP, *INVALID_LAP, START_PHRASE, FINISH_PHRASE, TARGETS_PHRASE, GO_PHRASE, LAST_MINUTE_PHRASE, TIME_OVER_PHRASE, END_PHRASE, PIT_REMIND_PHRASE,
                PIT_DRIVE_THROUGH_PHRASE, PIT_STOPPED_PHRASE, PIT_DONE_PHRASE, PIT_MISMATCH_PHRASE,
                PIT_SERVICE_PHRASE, PIT_SERVICED_PHRASE, MANUAL_PIT_PHRASE]
     phrases += [assist_phrase(a, action, "applied") for a in ASSIST_WORDS for action in ("off", "up", "down")]
@@ -318,6 +322,7 @@ def session_phrases(corners=range(1, 9)):
 
 START_PHRASE = "Cześć! Nagrywanie ruszyło. Powodzenia na torze."
 FINISH_PHRASE = "Meta! Dobra robota."
+TARGETS_PHRASE = "Brawo! Wszystkie kryteria tej sesji są spełnione."
 LAST_MINUTE_PHRASE = "Została ostatnia minuta jazdy."
 TIME_OVER_PHRASE = "Czas minął. Dokończ to okrążenie, potem zakończymy sesję."
 END_PHRASE = "Koniec jazdy. Dobra robota!"

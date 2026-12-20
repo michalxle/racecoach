@@ -8,6 +8,7 @@ local carmodel = require('carmodel')
 local pitguide = require('pitguide')
 local replay = require('replay')
 local session = require('session')
+local drill = require('drill')
 
 local base = ac.getFolder(ac.FolderID.ACAppsPython) .. '/RaceCoach/'
 session.init(base, function () return replay.active end)
@@ -36,6 +37,7 @@ local function reload()
   end
   enabled = overlay.ghost ~= false
   session.set(overlay.ride or nil)
+  drill.set(overlay.drill or nil)
   pitStatus = overlay.pit and overlay.pit.active and overlay.pit.status or nil
   local lane = readJson('pitlane.json')
   if not lane or lane.none or not lane.x then
@@ -244,6 +246,7 @@ function script.update(dt)
   updateGhost(ac.getCar(0), dt)
   replay.update(dt)
   session.update()
+  drill.update()
   watchKerbs()
   if enterUntil > 0 then
     if os.clock() > enterUntil or not ac.getSim().isInMainMenu then enterUntil = 0 else ac.tryToStart() end
@@ -264,6 +267,7 @@ end
 
 function script.windowMain(dt)
   ui.text(session.status())
+  ui.text(drill.status())
   ui.text(ref and enabled and ('Duch: ' .. (ghost and (ghost.failed or 'aktywny') or 'czeka na okrążenie')) or 'Duch: brak wzorca albo wyłączony')
   ui.text(events and 'Zapis kontaktów: aktywny' or 'Zapis kontaktów: niedostępny')
   ui.text(carInfo and carInfo.count > 0 and ('Mieszanki opon: ' .. carInfo.count) or 'Mieszanki opon: brak odczytu')

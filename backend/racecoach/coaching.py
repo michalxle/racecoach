@@ -69,7 +69,7 @@ def personal_best(db, trainee_id, exercise_id):
 def coach_payload(db, attempt, run, exercise):
     """Dane trenera do polecenia start_session: wzorzec, rekord, opis sesji do nakładek."""
     trainee = db.one(f"SELECT {PUBLIC_NAME} AS name FROM users u WHERE u.id=?", (attempt["trainee_id"],))
-    item = db.one("SELECT title,goal FROM plan_items WHERE id=?", (attempt["plan_item_id"],)) if attempt["plan_item_id"] else None
+    item = db.one("SELECT title,goal,targets FROM plan_items WHERE id=?", (attempt["plan_item_id"],)) if attempt["plan_item_id"] else None
     scenario = json.loads(run["scenario"])
     pb = personal_best(db, attempt["trainee_id"], exercise["id"])
     from .references import choice
@@ -85,9 +85,11 @@ def coach_payload(db, attempt, run, exercise):
     car = next((c["name"] for c in content.get("cars", []) if c["id"] == scenario["car"]), scenario["car"])
     track = next((t["name"] for t in content.get("tracks", []) if t["id"] == scenario["track_id"] and t.get("layout", "") == scenario["layout"]),
                  scenario["track"]["name"])
-    return {"reference": reference, "pb_ms": pb["time_ms"] if pb else None, "lap_rules": get_rules(db), "race_laps": scenario.get("race_laps"),
+    from .summary import next_goal
+    goal = next_goal(db, attempt["trainee_id"], scenario) or (item["goal"] if item else "")
+    return {"reference": reference, "targets": json.loads(item["targets"]) if item else [], "pb_ms": pb["time_ms"] if pb else None, "lap_rules": get_rules(db), "race_laps": scenario.get("race_laps"),
             "info": {"trainee": trainee["name"] if trainee else "", "exercise": exercise["title"], "car": car, "track": track,
-                     "goal": item["goal"] if item else "", "plan_item": item["title"] if item else "",
+                     "goal": goal, "plan_item": item["title"] if item else "",
                      "duration": scenario["duration"], "race_laps": scenario.get("race_laps")}}
 
 
