@@ -186,6 +186,21 @@ te same ustawienia, co w Content Managerze.
 - **Wybór kursanta:** przy „Rozpocznij jazdę” i w Analizie jest „W następnej jeździe porównuj mnie z”: wzorzec scenariusza
   (domyślnie), mój rekord albo okrążenie instruktora. Dotyczy delty, ducha i wskazówek na tym torze w tym aucie.
 
+## Cele, kryteria i postęp
+
+- **Kryteria z liczb** dodasz w sesji planu (ołówek przy sesji): powtarzalne okrążenia, czas, zaliczone okrążenia z rzędu,
+  strata do wzorca, limit wyjazdów i kontaktów. Wszystkie muszą być spełnione w jednej jeździe. Kursant widzi je
+  w okienku Instruktor, a po spełnieniu wszystkich słyszy komunikat. Na Pulpicie taki przejazd ma przycisk **Zalicz**.
+- **Podsumowanie jazdy** liczy stanowisko, bez internetu: trzy zakręty ze średnio największą stratą do wzorca z początku
+  jazdy (bez wzorca: do najlepszego okrążenia tej jazdy) i cel na następną. Instruktor zmieni cel w **Oceń przejazd**.
+  Cel pojawia się przy starcie i w grze w następnej jeździe tym samym autem na tym samym torze.
+- **Ćwiczenie jednego zakrętu:** w scenariuszu wybierz „Co ćwiczymy” i odcinek toru. Pierwszy najazd zapisuje auto w ruchu
+  ok. 250 m przed odcinkiem, a po każdej próbie, wyjeździe w żwir albo postoju auto wraca w to miejsce z tą samą
+  prędkością. Nowy najazd: wróć do boksu. Ocena 1–5: czas (40%), punkt hamowania, najniższa prędkość i miejsce pełnego
+  gazu (po 20%); wyjazd poza tor daje najwyżej 2. Takie okrążenia nie trafiają do rankingu. Wymaga CSP i jazdy solo;
+  gdy gra nie pozwoli cofnąć auta, jedzie się całe okrążenia, a oceniany jest tylko ten odcinek.
+- **Postęp** jest pod rankingiem: wybierz auto, tor i kursanta. Kliknięcie punktu otwiera przejazd.
+
 ## Kopie danych
 
 **Więcej → Integracje i dziennik → Kopie danych** (instruktor).
@@ -215,7 +230,7 @@ te same ustawienia, co w Content Managerze.
 | Czasy | bieżące okrążenie (w wyścigu „3/10”), ostatnie (czerwone, gdy nieważne), najlepsze w sesji, rekord kursanta |
 | Minimapa | mapa toru z gry (`map.png`) obrócona w kierunku jazdy, z numerami zakrętów |
 | Wskazówki | po każdym okrążeniu 1–2 zakręty z największą stratą i przyczyna, np. „Zakręt 3, strata 0,26 s – hamujesz ok. 25 m za wcześnie” |
-| Instruktor | cel z planu szkolenia i wiadomości z panelu |
+| Instruktor | cel jazdy, kryteria zaliczenia z postępem i wiadomości z panelu |
 
 **Wzorzec do delty i wskazówek:** wzorzec ćwiczenia ustawiony w Analizie → rekord kursanta w tym
 ćwiczeniu → najlepsze okrążenie bieżącej sesji. W trakcie jazdy wzorzec przesuwa się na każde szybsze

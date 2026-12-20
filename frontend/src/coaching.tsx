@@ -4,6 +4,7 @@ import { api, date } from "./api";
 import { SearchSelect } from "./content";
 import { LapRulesPanel, reasonText } from "./laprules";
 import { Tip } from "./dialogs";
+import { ProgressPanel } from "./progress";
 import { PageIntro } from "./ui";
 import type { Data } from "./types";
 import { assistValue } from "./livecar";
@@ -424,10 +425,12 @@ export function Rankings({
   privileged,
   selfId,
   notify,
+  onAnalysis,
 }: {
   data: Data;
   privileged: boolean;
   selfId: string;
+  onAnalysis: (id: string) => void;
   notify: (text: string, error?: boolean) => void;
 }) {
   // Zmiana zasad przelicza okrążenia, więc tabele trzeba wczytać od nowa.
@@ -676,6 +679,18 @@ export function Rankings({
           </div>
         </section>
       </div>
+      <ProgressPanel
+        trainee={trainee}
+        name={
+          privileged
+            ? (data.trainees.find((t) => t.id === trainee)?.name ?? "")
+            : ""
+        }
+        combo={combo}
+        comboLabel={options.find((o) => o.value === combo)?.label ?? ""}
+        version={version}
+        onOpen={onAnalysis}
+      />
     </>
   );
 }

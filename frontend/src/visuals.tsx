@@ -2,7 +2,7 @@ import { useEffect, useId, useRef, useState } from "react";
 import type { Analysis, Sample, SectionResult, Track } from "./types";
 import { delta } from "./api";
 
-function useWidth() {
+export function useWidth() {
   const ref = useRef<HTMLDivElement>(null);
   const [width, setWidth] = useState(700);
   useEffect(() => {
@@ -67,6 +67,7 @@ export function TrackMap({
   cars = [],
   markers = [],
   caption,
+  className = "",
 }: {
   track: Track;
   sections?: SectionResult[];
@@ -79,6 +80,7 @@ export function TrackMap({
   cars?: MapCar[];
   markers?: MapMarker[];
   caption?: string;
+  className?: string;
 }) {
   const { ref, width } = useWidth();
   const height = compact ? 250 : width < 400 ? 270 : 360;
@@ -101,7 +103,7 @@ export function TrackMap({
   const position =
     current.length && progress != null ? nearest(current, progress) : null;
   return (
-    <div className="track-map" ref={ref}>
+    <div className={`track-map ${className}`} ref={ref}>
       <div className="map-caption">
         <span className="eyebrow">
           {track.source === "demo" ? "TOR DEMONSTRACYJNY" : "MAPA TORU"}

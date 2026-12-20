@@ -5235,3 +5235,267 @@ textarea {
     grid-template-columns: 1fr;
   }
 }
+
+/* ---------------------------------------------------------------- Kryteria, podsumowanie jazdy i postęp */
+.sr-only {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+}
+.notice.pass-hint {
+  background: #e9f6ef;
+  color: var(--green);
+}
+.targets-edit {
+  margin: 0 0 16px;
+  padding: 14px 16px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+}
+.targets-edit legend {
+  padding: 0 6px;
+  font-weight: 500;
+}
+.targets-edit > p {
+  margin: 0 0 10px;
+}
+.target-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 6px 0;
+}
+.target-row input {
+  display: inline-block;
+  width: 84px;
+  margin: 0 4px;
+}
+.target-row .target-time {
+  width: 110px;
+}
+.target-add {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 8px;
+}
+.target-add .chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+}
+.target-list {
+  margin: 6px 0 0;
+  padding: 0;
+  list-style: none;
+}
+.target-list li {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 4px 0;
+}
+.target-list svg {
+  flex: none;
+  color: var(--soft);
+}
+.target-list .done svg {
+  color: var(--green);
+}
+.target-list b {
+  margin-left: auto;
+  font-weight: 600;
+}
+.ride-result {
+  display: grid;
+  gap: 20px;
+}
+.ride-summary .ride-result {
+  padding: 0 24px 24px;
+}
+.ride-result h3 {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 4px 12px;
+  margin: 0 0 8px;
+  font-size: 15px;
+}
+.ride-result h3 .muted {
+  font-size: 13px;
+  font-weight: 400;
+}
+.corner-losses {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.corner-losses li {
+  display: grid;
+  grid-template-columns: 84px minmax(0, 1fr) auto;
+  gap: 12px;
+  align-items: baseline;
+  padding: 9px 0;
+  border-top: 1px solid var(--line);
+}
+.corner-losses strong {
+  white-space: nowrap;
+}
+.next-goal {
+  display: flex;
+  gap: 12px;
+  margin-bottom: 16px;
+  padding: 14px 16px;
+  border-radius: 8px;
+  background: var(--blue-soft);
+}
+.ride-result .next-goal {
+  margin: 0;
+}
+.next-goal > svg {
+  flex: none;
+  margin-top: 2px;
+  color: var(--blue);
+}
+.next-goal > div {
+  flex: 1;
+}
+.next-goal small {
+  display: block;
+  color: var(--soft);
+}
+.drill-map {
+  margin-bottom: 16px;
+}
+.drill-reps {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(118px, 1fr));
+  gap: 8px;
+  max-height: 260px;
+  margin: 0;
+  padding: 0;
+  overflow: auto;
+  list-style: none;
+}
+.drill-reps li {
+  display: grid;
+  padding: 8px 12px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+}
+.drill-reps small,
+.drill-reps span {
+  color: var(--soft);
+  font-size: 12px;
+}
+.drill-reps b {
+  font-size: 22px;
+}
+.pass-hint {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 18px 0;
+}
+.review .ride-result {
+  margin-bottom: 20px;
+}
+.nl-todo > span.met {
+  color: var(--green);
+  font-weight: 500;
+}
+.progress-panel {
+  margin-top: 20px;
+}
+.progress-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 28px;
+}
+.progress-chart {
+  min-width: 0;
+  margin: 0;
+}
+.progress-chart figcaption {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 2px 10px;
+  min-height: 48px;
+  color: var(--soft);
+  font-size: 13px;
+}
+.progress-chart figcaption strong {
+  color: var(--text);
+  font-size: 15px;
+}
+.progress-legend {
+  display: flex;
+  gap: 14px;
+}
+.progress-legend i,
+.progress-tip i {
+  display: inline-block;
+  width: 14px;
+  height: 2px;
+  margin-right: 6px;
+  vertical-align: middle;
+}
+.progress-plot {
+  position: relative;
+}
+.progress-plot svg {
+  display: block;
+  width: 100%;
+}
+.progress-plot text {
+  fill: var(--soft);
+  font-size: 11px;
+  font-variant-numeric: tabular-nums;
+}
+.progress-plot .grid {
+  stroke: var(--line);
+}
+.progress-plot .cross {
+  stroke: #9aa4b2;
+}
+.progress-plot .line {
+  fill: none;
+  stroke-width: 2;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+.progress-plot circle {
+  stroke: #fff;
+  stroke-width: 2;
+}
+.progress-plot .hit {
+  cursor: pointer;
+  outline: none;
+}
+.progress-plot .hit:focus-visible {
+  stroke: var(--blue);
+}
+.progress-tip {
+  position: absolute;
+  top: 8px;
+  padding: 8px 12px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: #fff;
+  box-shadow: 0 6px 18px rgb(17 21 28 / 12%);
+  font-size: 13px;
+  pointer-events: none;
+  white-space: nowrap;
+}
+.progress-tip small {
+  color: var(--soft);
+}
+@media (max-width: 1100px) {
+  .progress-grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}

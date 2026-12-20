@@ -19,6 +19,7 @@ import { askText, confirmDialog } from "./dialogs";
 import type { Data, PlanItem } from "./types";
 import { modeName, Badge, Initials, Empty, Button, PageIntro } from "./ui";
 import type { Page, Modal } from "./ui";
+import { TargetList } from "./goals";
 import { StartPlanItem } from "./rides";
 import type { Ride } from "./rides";
 
@@ -393,7 +394,10 @@ export function Plans({
                       </div>
                       <div className="criteria">
                         <Target size={15} />
-                        <span>{item.criteria}</span>
+                        <div>
+                          <span>{item.criteria}</span>
+                          <TargetList targets={item.targets} />
+                        </div>
                       </div>
                       {item.note && (
                         <div className="criteria">

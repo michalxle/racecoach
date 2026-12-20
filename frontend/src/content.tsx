@@ -3,7 +3,14 @@ import type { FormEvent, KeyboardEvent, ReactNode } from "react";
 import { Check, ChevronDown, Search } from "lucide-react";
 import { api, post } from "./api";
 import { Tip } from "./dialogs";
-import type { CarSettings, Data, Exercise } from "./types";
+import type {
+  CarSettings,
+  Data,
+  Drill,
+  Exercise,
+  SectionResult,
+} from "./types";
+import { TrackMap } from "./visuals";
 
 export type ContentCar = {
   id: string;
@@ -214,6 +221,7 @@ export type ScenarioBody = {
   duration: number;
   hardware_profile: { degrees: number; strength: number } | null;
   car_settings: CarSettings | null;
+  drill?: Drill | null;
   conditions: {
     weather: string;
     air_temp: number;
@@ -439,6 +447,124 @@ function trackDetail(t: ContentTrack) {
 /** Wyższe temperatury gra po cichu obcina (backend: TEMP_MAX_C). */
 const TEMP_MAX = 36;
 
+/** Ćwiczenie jednego zakrętu: gotowa sekcja toru albo własny odcinek zaznaczony na mapie. */
+function DrillSection({
+  value,
+  onChange,
+  track,
+}: {
+  value: Drill | null;
+  onChange: (v: Drill | null) => void;
+  track?: Data["tracks"][number];
+}) {
+  const sections = track?.sections ?? [];
+  const same = (s: Drill) =>
+    s.name === value?.name && s.start === value.start && s.end === value.end;
+  const picked = value ? sections.findIndex(same) : -1;
+  const percent = (key: "start" | "end", label: string) => (
+    <label>
+      {label}
+      <input
+        type="number"
+        required
+        min={0}
+        max={100}
+        step={0.1}
+        value={
+          Number.isNaN(value![key]) ? "" : Math.round(value![key] * 1000) / 10
+        }
+        onChange={(e) =>
+          onChange({ ...value!, [key]: e.target.valueAsNumber / 100 })
+        }
+      />
+    </label>
+  );
+  return (
+    <>
+      <label>
+        <span>
+          Co ćwiczymy{" "}
+          <Tip>
+            Przy jednym zakręcie auto po każdej próbie samo wraca przed niego, a
+            kursant dostaje ocenę od 1 do 5. Gdy gra nie pozwoli cofnąć auta,
+            jedzie się całe okrążenia, a oceniany jest tylko ten odcinek. Działa
+            w jeździe indywidualnej.
+          </Tip>
+        </span>
+        <select
+          value={!value ? "" : picked >= 0 ? String(picked) : "own"}
+          onChange={(e) =>
+            onChange(
+              e.target.value === ""
+                ? null
+                : e.target.value === "own"
+                  ? { name: "Zakręt", start: 0.1, end: 0.2 }
+                  : {
+                      name: sections[Number(e.target.value)].name,
+                      start: sections[Number(e.target.value)].start,
+                      end: sections[Number(e.target.value)].end,
+                    },
+            )
+          }
+        >
+          <option value="">Całe okrążenia</option>
+          {sections.map((s, i) =>
+            s.end - s.start <= 0.6 ? (
+              <option key={s.id} value={i}>
+                Odcinek: {s.name}
+              </option>
+            ) : null,
+          )}
+          <option value="own">Własny odcinek (jeden zakręt)</option>
+        </select>
+      </label>
+      {value && picked < 0 && (
+        <div className="form-grid">
+          <label>
+            Nazwa odcinka
+            <input
+              required
+              maxLength={100}
+              value={value.name}
+              onChange={(e) => onChange({ ...value, name: e.target.value })}
+            />
+          </label>
+          {percent("start", "Początek (% okrążenia)")}
+          {percent("end", "Koniec (% okrążenia)")}
+        </div>
+      )}
+      {value &&
+        (track ? (
+          <TrackMap
+            track={track}
+            compact
+            className="drill-map"
+            selected="drill"
+            caption={`Ćwiczony odcinek: ${value.name}`}
+            sections={
+              value.end > value.start
+                ? [
+                    {
+                      id: "drill",
+                      ...value,
+                      current_time: 0,
+                      reference_time: 0,
+                      delta: -1,
+                    } as unknown as SectionResult,
+                  ]
+                : []
+            }
+          />
+        ) : (
+          <p className="muted">
+            Mapa toru pojawi się po zapisaniu scenariusza. Wtedy najłatwiej
+            poprawić granice odcinka.
+          </p>
+        ))}
+    </>
+  );
+}
+
 export function ExerciseForm({
   data,
   onSubmit,
@@ -481,6 +607,7 @@ export function ExerciseForm({
   const [car, setCar] = useState<CarSettings | null>(
     initial?.car_settings ?? null,
   );
+  const [drill, setDrill] = useState<Drill | null>(initial?.drill ?? null);
   // Przy edycji tor jest znany po identyfikatorze; po wczytaniu katalogu gry wybieramy jego wpis z listy.
   useEffect(() => {
     if (!initial || !content) return;
@@ -570,13 +697,14 @@ export function ExerciseForm({
         title: title.trim(),
         track_id: trackId,
         car: v.car,
-        mode: v.mode,
+        mode: drill ? "individual" : v.mode,
         duration: Number(v.duration),
         hardware_profile:
           v.profile === "on"
             ? { degrees: Number(v.degrees), strength: Number(v.strength) }
             : null,
         car_settings: car,
+        ...(quick ? {} : { drill }),
         conditions: {
           weather: v.weather,
           air_temp: Number(v.air_temp),
@@ -628,7 +756,10 @@ export function ExerciseForm({
         label="Tor i wariant"
         value={v.track}
         options={trackOptions}
-        onChange={(value) => set("track", value)}
+        onChange={(value) => {
+          set("track", value);
+          setDrill(null); // odcinek należy do toru
+        }}
         placeholder={content ? "Wybierz tor…" : "Wczytywanie torów…"}
       />
       {fromGame ? (
@@ -712,7 +843,8 @@ export function ExerciseForm({
           <label>
             Tryb
             <select
-              value={v.mode}
+              value={drill ? "individual" : v.mode}
+              disabled={!!drill}
               onChange={(e) => set("mode", e.target.value)}
             >
               <option value="either">Indywidualny i grupowy</option>
@@ -724,6 +856,17 @@ export function ExerciseForm({
       </div>
       {rainBlocked && (
         <p className="muted">Deszcz wyłączony – {rainBlocked}.</p>
+      )}
+      {!quick && (
+        <DrillSection
+          value={drill}
+          onChange={setDrill}
+          track={data.tracks.find(
+            (t) =>
+              `track:${t.id}` === v.track ||
+              `game:${t.game_id}|${t.layout}` === v.track,
+          )}
+        />
       )}
       {!quick && (
         <label>

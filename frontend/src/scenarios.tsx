@@ -161,6 +161,12 @@ export function Exercises({
                       {e.duration} min · {e.conditions.time}
                     </strong>
                   </div>
+                  {e.drill && (
+                    <div>
+                      <span>Ćwiczony odcinek</span>
+                      <strong>{e.drill.name}</strong>
+                    </div>
+                  )}
                   {e.car_settings && (
                     <div>
                       <span>Auto</span>

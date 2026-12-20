@@ -9,6 +9,7 @@ import {
   Flag,
   MapPin,
   Monitor,
+  Check,
   Pencil,
   Plus,
   Timer,
@@ -39,23 +40,29 @@ const count = (n: number, one: string, few: string, many: string) =>
 
 /** Zakończone przejazdy z nagraniem, których instruktor jeszcze nie ocenił. */
 const toReview = (data: Data) =>
-  data.attempts.filter(
-    (a) =>
-      ["completed", "interrupted"].includes(a.status) &&
-      a.sample_count > 0 &&
-      a.trainee_id !== "reference" &&
-      !a.by_instructor &&
-      !a.result?.decision &&
-      a.created > Date.now() / 1000 - 14 * 86400,
-  );
+  data.attempts
+    .filter(
+      (a) =>
+        ["completed", "interrupted"].includes(a.status) &&
+        a.sample_count > 0 &&
+        a.trainee_id !== "reference" &&
+        !a.by_instructor &&
+        !a.result?.decision &&
+        a.created > Date.now() / 1000 - 14 * 86400,
+    )
+    // Gotowe do zaliczenia na początku: wystarczy jedno kliknięcie.
+    .sort((a, b) => Number(!!b.criteria_met) - Number(!!a.criteria_met));
 
 export function DayPlan({
   data,
   onModal,
   onPage,
   onAnalysis,
+  onPass,
 }: {
   data: Data;
+  /** „Zalicz” jednym kliknięciem, gdy wszystkie kryteria z liczb są spełnione. */
+  onPass: (a: Data["attempts"][number]) => Promise<void>;
   onModal: (m: Modal) => void;
   onPage: (p: Page) => void;
   onAnalysis: (id: string) => void;
@@ -270,8 +277,21 @@ export function DayPlan({
               <span className="nl-meta">{date(a.created)}</span>
               <strong>{a.trainee_name}</strong>
               <span>{a.exercise_title}</span>
+              {a.criteria_met != null && (
+                <span className={a.criteria_met ? "met" : ""}>
+                  {a.criteria_met
+                    ? "Wszystkie kryteria spełnione"
+                    : "Nie wszystkie kryteria spełnione"}
+                </span>
+              )}
+              {a.criteria_met && (
+                <button className="button" onClick={() => void onPass(a)}>
+                  <Check size={15} />
+                  Zalicz
+                </button>
+              )}
               <button
-                className={`button ${i ? "secondary" : ""}`}
+                className={`button ${i || a.criteria_met ? "secondary" : ""}`}
                 onClick={() => onModal({ kind: "review", id: a.id })}
               >
                 Oceń przejazd
@@ -488,6 +508,12 @@ export function TraineeHome({
                   ? last.note
                   : "Instruktor jeszcze nie ocenił tego przejazdu."}
               </blockquote>
+              {last.next_goal && (
+                <blockquote className="nl-quote">
+                  <strong>Cel na następną jazdę</strong>
+                  {last.next_goal}
+                </blockquote>
+              )}
             </>
           ) : (
             <p className="nl-empty">

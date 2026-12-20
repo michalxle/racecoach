@@ -10,11 +10,13 @@ import {
   Hourglass,
   RotateCcw,
   Square,
+  Target,
   X,
 } from "lucide-react";
 import { api, date, post, statusNames } from "./api";
 import { carSettingsSummary, ExerciseForm } from "./content";
 import { askText, Tip } from "./dialogs";
+import { hasResult, RideResultView, TargetList, useRideResult } from "./goals";
 import { LapTimes } from "./laprules";
 import { ReferencePick } from "./references";
 import type {
@@ -167,6 +169,17 @@ export function StartPlanItem({
     return <span className="muted">Sesję grupową uruchamia instruktor</span>;
   const exercise = data.exercises.find((e) => e.id === item.exercise_id);
   const track = data.tracks.find((t) => t.id === exercise?.track_id);
+  // Cel z ostatniej jazdy tym autem na tym torze, tak samo jak potem na nakładce w grze.
+  const goal =
+    data.attempts
+      .filter(
+        (a) =>
+          a.next_goal &&
+          a.scenario.track_id === track?.game_id &&
+          a.scenario.layout === track?.layout &&
+          a.scenario.car === exercise?.car,
+      )
+      .sort((a, b) => b.created - a.created)[0]?.next_goal || item.goal;
   return (
     <>
       <button
@@ -207,6 +220,14 @@ export function StartPlanItem({
               }
             }}
           >
+            <div className="next-goal">
+              <Target size={18} />
+              <div>
+                <small>Cel tej jazdy</small>
+                <strong>{goal}</strong>
+                <TargetList targets={item.targets} />
+              </div>
+            </div>
             <StationPick ride={ride} value={station} onChange={setStation} />
             {exercise && track && (
               <ReferencePick
@@ -269,6 +290,10 @@ export function RideSummary({
       current = false;
     };
   }, [attempt.id, attempt.sample_count, attempt.status]);
+  const result = useRideResult(
+    attempt.id,
+    `${attempt.status}${attempt.next_goal ?? ""}${attempt.sample_count}`,
+  );
   const full = laps.filter((l) => l.complete && !l.outlap);
   const counted = full.filter((l) => l.counted).length;
   return (
@@ -324,6 +349,7 @@ export function RideSummary({
           )}
         </div>
       </div>
+      {hasResult(result) && <RideResultView result={result} />}
     </section>
   );
 }

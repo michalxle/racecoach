@@ -62,6 +62,11 @@ potrzebny jest własny reverse proxy HTTPS i `RACECOACH_SECURE_COOKIES=1`.
 - Rejestracja agenta z indywidualnym tokenem, heartbeat, stan gry i sprzętu.
 - Indywidualne i grupowe realizacje: **przygotowanie → gotowość wszystkich → start**.
 - Historia każdej próby, ręczne zaliczenie/powtórzenie i notatka instruktora.
+- Kryteria zaliczenia z liczb (czas, powtarzalność, limit wyjazdów i kontaktów, strata do wzorca): kursant widzi je
+  w trakcie jazdy, a instruktor dostaje podpowiedź i zalicza jednym kliknięciem.
+- Podsumowanie zaraz po jeździe: trzy zakręty z największą stratą i cel na następną jazdę.
+- Ćwiczenie jednego zakrętu z oceną 1–5 po każdej próbie; auto wraca przed zakręt (CSP, jazda solo).
+- Wykresy postępu kursanta: tempo, powtarzalność i incydenty, jeden punkt to jedna jazda.
 - Zapis telemetrii w skompresowanych porcjach; ponowna wysyłka jest idempotentna.
 - Mapa 2D, wersjonowane sekcje, dwie linie jazdy i zsynchronizowane wykresy.
 - Czasy sekcji, lokalna delta, prędkości i punkt hamowania względem wzorca.

@@ -4,11 +4,13 @@ import {
   ArrowRight,
   CalendarDays,
   ChevronLeft,
+  Check,
   MapPin,
   Monitor,
   Timer,
 } from "lucide-react";
 import { date, lapTime, statusNames } from "./api";
+import { hasResult, RideResultView, TargetList, useRideResult } from "./goals";
 import type { Attempt, Data } from "./types";
 import { Badge, Initials } from "./ui";
 
@@ -29,24 +31,35 @@ export function ReviewPage({
   data: Data;
   onBack: () => void;
   onAnalysis: (id: string) => void;
-  onSave: (body: { note: string; decision: string }) => Promise<unknown>;
+  onSave: (body: {
+    note: string;
+    decision: string;
+    goal?: string;
+  }) => Promise<unknown>;
 }) {
   // Przed oceną w tym polu bywa powód zakończenia jazdy („Czas sesji minął”), a nie wskazówka.
   const [note, setNote] = useState(
       attempt.result?.decision ? attempt.note : "",
     ),
     [decision, setDecision] = useState(attempt.result?.decision || ""),
+    // null = instruktor nie ruszał celu, zostaje ten z podsumowania.
+    [goal, setGoal] = useState<string | null>(null),
     [busy, setBusy] = useState(false),
     [error, setError] = useState("");
   const item = data.plans
     .flatMap((p) => p.items)
     .find((i) => i.id === attempt.plan_item_id);
+  const result = useRideResult(attempt.id, attempt.status);
   const first = attempt.trainee_name.split(" ")[0];
   async function save() {
     setBusy(true);
     setError("");
     try {
-      await onSave({ note, decision: decision || "none" });
+      await onSave({
+        note,
+        decision: decision || "none",
+        ...(goal === null ? {} : { goal }),
+      });
     } catch (e) {
       setError((e as Error).message);
       setBusy(false);
@@ -98,6 +111,19 @@ export function ReviewPage({
               <dd>{item.criteria.replace(/^"|"$/g, "")}</dd>
             </dl>
           )}
+          {item && item.targets.length > 0 && !result && (
+            <TargetList targets={item.targets} />
+          )}
+          {hasResult(result) && <RideResultView result={result} goal={false} />}
+          {result?.met && !attempt.result?.decision && (
+            <div className="notice success pass-hint">
+              <Check size={17} />
+              <span>
+                Wszystkie kryteria z liczb są spełnione. Możesz zaliczyć tę
+                sesję.
+              </span>
+            </div>
+          )}
           <span className="nl-meta">Decyzja</span>
           <div className="nl-choices" role="radiogroup" aria-label="Decyzja">
             {decisions.map(([id, label, text]) => (
@@ -146,8 +172,19 @@ export function ReviewPage({
               onChange={(e) => setNote(e.target.value)}
             />
           </label>
+          <label>
+            Cel na następną jazdę
+            <textarea
+              rows={3}
+              maxLength={500}
+              value={goal ?? result?.goal ?? ""}
+              placeholder="Pusty: system ustawi cel z podsumowania jazdy."
+              onChange={(e) => setGoal(e.target.value)}
+            />
+          </label>
           <p className="muted">
-            Po zapisaniu {first} zobaczy ocenę i wskazówkę przy tym przejeździe.
+            Po zapisaniu {first} zobaczy ocenę i wskazówkę przy tym przejeździe,
+            a cel na ekranie stanowiska i w grze.
           </p>
           {error && (
             <div className="notice error" role="alert">
@@ -160,9 +197,9 @@ export function ReviewPage({
             </button>
             <button
               className="button"
-              disabled={busy || (!decision && !note.trim())}
+              disabled={busy || (!decision && !note.trim() && goal === null)}
               title={
-                !decision && !note.trim()
+                !decision && !note.trim() && goal === null
                   ? "Wybierz decyzję albo wpisz wskazówkę"
                   : statusNames[decision]
               }

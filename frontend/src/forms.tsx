@@ -4,7 +4,8 @@ import type { FormEvent } from "react";
 import { Check } from "lucide-react";
 import { ExerciseForm } from "./content";
 import { Tip } from "./dialogs";
-import type { Data } from "./types";
+import { TargetEditor } from "./goals";
+import type { Data, Target } from "./types";
 import { canRain, Dialog, NO_RAIN } from "./ui";
 import type { Modal } from "./ui";
 import { SessionForm } from "./sessions";
@@ -76,6 +77,9 @@ export function FormModal({
     decision: review?.result?.decision || "none",
     json: "",
   });
+  const [targets, setTargets] = useState<Target[]>(
+    () => item?.targets.map(({ text: _text, ...t }) => t as Target) ?? [],
+  );
   const [busy, setBusy] = useState(false),
     [error, setError] = useState("");
   function set(key: string, value: string) {
@@ -118,6 +122,7 @@ export function FormModal({
           title: values.title,
           goal: values.goal,
           criteria: values.criteria,
+          targets,
           mode: values.mode,
           scheduled: values.scheduled || null,
         };
@@ -318,13 +323,14 @@ export function FormModal({
                 />
               </label>
               <label>
-                Kryteria zaliczenia
+                Kryteria zaliczenia (opis dla kursanta)
                 <textarea
                   value={values.criteria}
                   onChange={(e) => set("criteria", e.target.value)}
                   rows={2}
                 />
               </label>
+              <TargetEditor value={targets} onChange={setTargets} />
               <div className="form-grid">
                 {modes}
                 {field("scheduled", "Planowany termin (opcjonalny)", "date")}

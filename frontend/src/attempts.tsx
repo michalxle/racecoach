@@ -18,6 +18,7 @@ import { api, date, lapTime } from "./api";
 import { AttemptCoach } from "./coaching";
 import { confirmDialog, askText, Tip } from "./dialogs";
 import { ReferencePick, ShareLap } from "./references";
+import { RideResultPanel } from "./goals";
 import { GameReplayDialog, ReplayBar } from "./gamereplay";
 import type { ReplayTarget } from "./gamereplay";
 import { LapTimes, reasonText } from "./laprules";
@@ -1186,6 +1187,10 @@ export function Report({
               </ul>
             </section>
           )}
+          <RideResultPanel
+            attemptId={attempt.id}
+            version={`${attempt.status}${attempt.next_goal ?? ""}`}
+          />
           <AttemptCoach attemptId={attempt.id} />
           {analysis && (
             <section className="print-report" aria-hidden="true">

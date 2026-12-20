@@ -379,6 +379,13 @@ export default function App() {
                   onModal={setModal}
                   onPage={(p) => void setPage(p)}
                   onAnalysis={openAnalysis}
+                  onPass={(a) =>
+                    action(
+                      `/attempts/${a.id}/review`,
+                      { note: "", decision: "passed" },
+                      `Sesja zaliczona: ${a.trainee_name}.`,
+                    )
+                  }
                 />
               )}
               {current === "overview" && !privileged && (
@@ -481,6 +488,7 @@ export default function App() {
                   privileged={privileged}
                   selfId={session.id}
                   notify={notify}
+                  onAnalysis={openAnalysis}
                 />
               )}
               {current === "controls" && (

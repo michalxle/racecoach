@@ -38,6 +38,39 @@ export type CarSettings = {
   auto_clutch: boolean;
   tyre_blankets: boolean;
 };
+/** Kryterium zaliczenia z liczb (backend/racecoach/targets.py). */
+export type Target =
+  | { kind: "consistent"; laps: number; ms: number }
+  | { kind: "clean"; laps: number }
+  | { kind: "time"; ms: number }
+  | { kind: "gap"; ms: number }
+  | { kind: "offtracks" | "contacts"; max: number };
+export type TargetResult = { text: string; value: string; done: boolean };
+/** Ćwiczony odcinek toru jako część okrążenia (0–1). */
+export type Drill = { name: string; start: number; end: number };
+/** Podsumowanie jazdy ze stanowiska razem z kryteriami sesji. */
+export type RideResult = {
+  laps: number;
+  vs: string;
+  corners: { corner: number; s: number; loss_ms: number; text: string }[];
+  drill: {
+    name: string;
+    vs_reference: boolean;
+    reps: {
+      n: number;
+      time_ms: number;
+      offtrack: boolean;
+      score: number | null;
+      delta_ms: number | null;
+      text: string;
+    }[];
+  } | null;
+  goal: string;
+  goal_edited: boolean;
+  targets: TargetResult[];
+  met: boolean | null;
+  note: string;
+};
 export type Exercise = {
   id: string;
   title: string;
@@ -50,6 +83,7 @@ export type Exercise = {
   revision: number;
   hardware_profile?: { degrees: number; strength: number } | null;
   car_settings?: CarSettings | null;
+  drill?: Drill | null;
   reference?: { attempt_id: string; lap: number } | null;
   archived?: boolean;
   runs?: number;
@@ -62,6 +96,7 @@ export type PlanItem = {
   title: string;
   goal: string;
   criteria: string;
+  targets: (Target & { text: string })[];
   mode: string;
   sequence: number;
   scheduled: string | null;
@@ -357,6 +392,10 @@ export type Attempt = {
   result: { decision?: string };
   /** Przejazd instruktora – można go udostępnić kursantom. */
   by_instructor?: boolean;
+  /** Cel na następną jazdę: instruktora albo z podsumowania. */
+  next_goal?: string | null;
+  /** Czy spełnione są wszystkie kryteria sesji; null = brak kryteriów albo już oceniony. */
+  criteria_met?: boolean | null;
 };
 export type WeatherValues = { rain: number; wetness: number; water: number };
 export type WeatherRow = {
