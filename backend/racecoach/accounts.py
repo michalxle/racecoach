@@ -16,6 +16,9 @@ from .security import digest, password_hash, password_matches
 
 # Nick (gdy ustawiony) zamiast imienia i nazwiska: rankingi, klasyfikacja, nakładki i nazwa kierowcy w grze.
 PUBLIC_NAME = "COALESCE(NULLIF((SELECT nickname FROM user_settings WHERE user_id=u.id),''),u.name)"
+# Ekrany, które widzi każdy w sali: bez nicku imię i pierwsza litera nazwiska.
+SCREEN_NAME = ("COALESCE(NULLIF((SELECT nickname FROM user_settings WHERE user_id=u.id),''),CASE WHEN instr(u.name,' ')=0 THEN u.name "
+               "ELSE substr(u.name,1,instr(u.name,' ')+1)||'.' END)")
 ARCHIVED = "EXISTS(SELECT 1 FROM user_settings x WHERE x.user_id=u.id AND x.archived=1)"
 ACTIVE_ATTEMPT = "status IN ('preparing','ready','running','stopping','attention')"
 
@@ -127,6 +130,7 @@ def register_accounts(app, db):
             history = c.execute("SELECT id FROM attempts WHERE trainee_id=? LIMIT 1", (trainee_id,)).fetchone()
             c.execute("DELETE FROM auth_sessions WHERE user_id=?", (trainee_id,))
             c.execute("DELETE FROM station_queue WHERE trainee_id=?", (trainee_id,))
+            c.execute("DELETE FROM class_members WHERE trainee_id=?", (trainee_id,))
             c.execute("DELETE FROM station_sessions WHERE trainee_id=?", (trainee_id,))
             if history:
                 c.execute("DELETE FROM wheel_access WHERE trainee_id=?", (trainee_id,))

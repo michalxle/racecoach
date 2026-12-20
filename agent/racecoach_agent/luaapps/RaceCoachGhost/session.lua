@@ -79,6 +79,21 @@ actions.RACECOACH_FINISH = function ()
   paused = not sim.isInMainMenu and (sim.isPaused or ac.tryToPause(true))
 end
 
+-- Rozmowa z instruktorem: gra podaje tylko stan przycisku, mikrofon włącza agent (intercom.py).
+local talk, talking
+
+local function watchTalk()
+  if not talk then
+    talk = ac.ControlButton('RACECOACH_TALK')
+    talk:setAlwaysActive(true)
+  end
+  local down = ride ~= nil and talk:down()
+  if down == talking then return end
+  talking = down
+  io.save(base .. 'talk.json', JSON.stringify({ on = down, at = os.time() }))
+  if down then say('Mówisz do instruktora', 'Puść przycisk, żeby skończyć') end
+end
+
 -- folder: pliki wymiany z agentem, blocked: kiedy przyciski mają nie działać (odtwarzanie przejazdu).
 function M.init(folder, blocked) base, M.blocked = folder, blocked end
 
@@ -94,6 +109,7 @@ function M.update()
     if ready > 60 then connect() end
     return
   end
+  watchTalk()
   if not asked then return end
   local since = os.clock() - asked
   if sent then

@@ -369,6 +369,7 @@ def create_app(data_dir: str | Path | None = None, demo=False, bootstrap_admin=T
                       (time.time(), station_id))
             history = c.execute("SELECT id FROM attempts WHERE station_id=? LIMIT 1", (station_id,)).fetchone()
             c.execute("DELETE FROM station_queue WHERE station_id=?", (station_id,))
+            c.execute("UPDATE class_members SET station_id=NULL WHERE station_id=?", (station_id,))
             c.execute("DELETE FROM station_sessions WHERE station_id=?", (station_id,))
             if history:
                 c.execute("UPDATE commands SET status='rejected',result=? WHERE station_id=? AND status IN ('queued','accepted','running')",
@@ -462,6 +463,12 @@ def create_app(data_dir: str | Path | None = None, demo=False, bootstrap_admin=T
     register_summary(app, db)
     from .progress import register_progress
     register_progress(app, db)
+    from .classes import register_classes
+    register_classes(app, db)
+    from .hall import register_hall
+    register_hall(app, db)
+    from .intercom import register_intercom
+    register_intercom(app, db)
     # Sesje zostawione przez stanowiska usunięte w starszej wersji blokowały kursantów – rozliczamy je przy starcie.
     for row in db.all("SELECT id FROM stations WHERE archived=1"):
         release_station(db, row["id"])

@@ -340,14 +340,15 @@ class Speaker:
         # Ściszanie gry na czas komunikatu (duck = poziom głośności gry, 1 = bez ściszania).
         self.ducker = None
         if runner is None and os.name == "nt" and duck < 1:
-            from .ducking import Ducker
-            self.ducker = Ducker(data_dir, duck)
+            from .ducking import Ducker, SharedDucker
+            self.ducker = SharedDucker(Ducker(data_dir, duck))
         self.enabled = False
         self.voice = voice if voice in VOICES or voice == "system" else DEFAULT_VOICE
         self.cache = Path(data_dir) / "voice-cache" if data_dir else None
         self.neural_failed_at = None
         self.no_polish_voice = False
         self.runner = runner or self._speak
+        self.talking = set()          # kto rozmawia (hold): trener milczy, żeby nie zagłuszać instruktora
         self.generation = {}          # klucz → numer najnowszego komunikatu (nowsza wskazówka zastępuje starszą)
         self.lock = threading.Lock()
         self.engine = "unknown"      # neural / windows / none – do panelu (sygnał życia)
@@ -422,6 +423,16 @@ class Speaker:
         timer.start()
         return timer
 
+    def hold(self, who):
+        self.talking.add(who)
+        if self.ducker is not None:
+            self.ducker.duck(who)
+
+    def release(self, who):
+        self.talking.discard(who)
+        if self.ducker is not None:
+            self.ducker.restore(who)
+
     def current(self, item):
         _, expires, key, number = item
         if expires is not None and time.monotonic() > expires:
@@ -432,6 +443,8 @@ class Speaker:
     def _loop(self):
         while True:
             item = self.queue.get()
+            while self.talking:
+                time.sleep(.1)
             if not self.current(item):
                 log.debug("Komunikat nieaktualny – pomijam: %s", item[0])
                 continue

@@ -19,6 +19,10 @@ class Login(Model):
     password: str = Field(max_length=200)
 
 
+class SeatLogin(Model):
+    password: str = Field(max_length=200)
+
+
 # Nick trafia do race.ini i nakładek: bez znaków sterujących i znaków składni plików INI.
 Nickname = Annotated[str, Field(max_length=30, pattern=r"^[^\x00-\x1f\[\]=;]*$")]
 

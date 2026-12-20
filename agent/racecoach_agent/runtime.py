@@ -32,7 +32,7 @@ from .overlay import window as overlay_window
 from .overlay.server import OverlayServer
 from .shared_memory import ACReader
 from .shared_memory import text as memory_text
-from . import packages, updater, voice
+from . import intercom, packages, updater, voice
 from .ride_clock import RideClock
 from .voice import Speaker, lap_phrase
 
@@ -77,6 +77,7 @@ class Agent:
         # Bez adresu i tokenu agent czeka na dane z formularza http://127.0.0.1:31399/stanowisko.
         self.connection_store = connection_store
         self.client = self.screen_client = None
+        self.intercom_on = False      # rozmowa rusza razem z pętlą agenta (run)
         self.server_url = None
         self.online = False
         self.connection_error = ""
@@ -125,6 +126,8 @@ class Agent:
         self.overlay_proc = None
         self.clock_offset = 0.0  # czas centrali − czas stanowiska (z sygnału życia)
         self.speaker = Speaker(data_dir, voice, duck=duck)
+        self.intercom = intercom.Intercom(self.speaker, lambda: self.active is not None,
+                                          lambda: self.app_files.folder / "talk.json" if self.app_files else None)
         self.open_screen = open_screen
         self.spoken_lap = None
         self.targets_spoken = None
@@ -140,7 +143,9 @@ class Agent:
         self.client = httpx.Client(base_url=server, headers={"Authorization": "Bearer " + token}, timeout=4)
         # Ekran stanowiska: osobny klient (wątki serwera lokalnego nie dzielą połączeń z pętlą agenta).
         self.screen_client = httpx.Client(base_url=server, headers={"Authorization": "Bearer " + token}, timeout=8)
-        self.server_url, self.online, self.connection_error = server, False, ""
+        self.server_url, self.token, self.online, self.connection_error = server, token, False, ""
+        if self.intercom_on:
+            self.intercom.connect(server, token)
         for client in old:
             if client is not None:
                 client.close()
@@ -1257,6 +1262,10 @@ class Agent:
             import webbrowser
             webbrowser.open(f"http://127.0.0.1:{self.overlay_port}/stanowisko")
         threading.Thread(target=self.watch_controllers, daemon=True, name="controllers").start()
+        if os.name == "nt":
+            self.intercom_on = True
+            if self.client is not None:
+                self.intercom.connect(self.server_url, self.token)
         while not self.shutdown.is_set():
             cycle_start = time.monotonic()
             if (self.active or self.replay) and hasattr(self.launcher, "keep_borderless"):
@@ -1304,7 +1313,7 @@ class Agent:
                     "hardware": hardware, "capabilities": capabilities, "catalog": self.catalog,
                     "active_attempt": self.active["attempt_id"] if self.active else None,
                     "telemetry": self.latest, "coach": coach, "error": self.error, "weather": self.weather_report(),
-                    "voice": self.speaker.status(), "packages": self.packages, "install": self.install}
+                    "voice": {**self.speaker.status(), "microphone": intercom.has_microphone()}, "packages": self.packages, "install": self.install}
                 if self.replay:
                     beat["replay"] = self.replay
                 if self.live_car and self.active:
@@ -1369,6 +1378,7 @@ class Agent:
 
     def close(self):
         self.shutdown.set()
+        self.intercom.close()
         if self.screen_client is not None:
             self.screen_client.close()
         self.pool.shutdown(wait=True)

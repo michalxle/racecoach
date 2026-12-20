@@ -17,7 +17,7 @@ def dump(value) -> str:
     return json.dumps(value, ensure_ascii=False, separators=(",", ":"), allow_nan=False)
 
 
-SCHEMA_VERSION = 12
+SCHEMA_VERSION = 13
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS metadata (key TEXT PRIMARY KEY,value TEXT NOT NULL);
 CREATE TABLE IF NOT EXISTS users (
@@ -146,6 +146,16 @@ CREATE TABLE IF NOT EXISTS settings (
 CREATE TABLE IF NOT EXISTS station_sessions (
  station_id TEXT PRIMARY KEY REFERENCES stations(id), trainee_id TEXT NOT NULL REFERENCES trainees(user_id),
  started REAL NOT NULL, seen REAL NOT NULL
+);
+CREATE TABLE IF NOT EXISTS classes (
+ id TEXT PRIMARY KEY, title TEXT NOT NULL, mode TEXT NOT NULL, starts REAL NOT NULL, duration INTEGER NOT NULL,
+ exercises TEXT NOT NULL, capacity INTEGER NOT NULL, open_signup INTEGER NOT NULL DEFAULT 0, note TEXT NOT NULL DEFAULT '',
+ status TEXT NOT NULL DEFAULT 'planned', room INTEGER NOT NULL DEFAULT 0, created REAL NOT NULL
+);
+CREATE TABLE IF NOT EXISTS class_members (
+ class_id TEXT NOT NULL REFERENCES classes(id) ON DELETE CASCADE, trainee_id TEXT NOT NULL REFERENCES trainees(user_id) ON DELETE CASCADE,
+ station_id TEXT REFERENCES stations(id) ON DELETE SET NULL, self_signed INTEGER NOT NULL DEFAULT 0, created REAL NOT NULL,
+ PRIMARY KEY(class_id,trainee_id)
 );
 CREATE TABLE IF NOT EXISTS wheel_access (
  trainee_id TEXT PRIMARY KEY REFERENCES trainees(user_id), status TEXT NOT NULL, until REAL, reason TEXT NOT NULL DEFAULT '',

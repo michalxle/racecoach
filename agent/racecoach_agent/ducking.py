@@ -12,6 +12,8 @@ from __future__ import annotations
 
 import json
 import logging
+import queue
+import threading
 import time
 from pathlib import Path
 
@@ -35,6 +37,13 @@ class Ducker:
     @property
     def enabled(self):
         return self.level < 1.0
+
+    def run(self, calls):
+        """Wątek ściszania: obiekty miksera Windows działają tylko w wątku, który je utworzył."""
+        while True:
+            action, done = calls.get()
+            getattr(self, action)()
+            done.set()
 
     def _sessions(self):
         if self.available is False:
@@ -103,3 +112,32 @@ class Ducker:
                 log.debug("Przywrócenie głośności gry nie powiodło się", exc_info=True)
         if saved and self.file:
             self.file.unlink(missing_ok=True)
+
+
+class SharedDucker:
+    """Jedno ściszanie dla komunikatów trenera i rozmowy z instruktorem: gra wraca do głośności, gdy nikt już nie mówi."""
+
+    def __init__(self, ducker):
+        self.ducker, self.calls, self.holders = ducker, queue.Queue(), set()
+        self.lock = threading.Lock()
+        threading.Thread(target=ducker.run, args=(self.calls,), daemon=True, name="ducking").start()
+
+    def _call(self, action, wait):
+        done = threading.Event()
+        self.calls.put((action, done))
+        if wait:
+            done.wait(1)
+
+    def duck(self, who="voice"):
+        with self.lock:
+            first = not self.holders
+            self.holders.add(who)
+            if first:
+                self._call("duck", True)
+
+    def restore(self, who="voice"):
+        with self.lock:
+            if who in self.holders:
+                self.holders.discard(who)
+                if not self.holders:
+                    self._call("restore", False)

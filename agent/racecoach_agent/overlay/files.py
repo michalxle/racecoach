@@ -178,7 +178,8 @@ class AppFiles:
         return action
 
     def clear_request(self):
-        (self.folder / "session_request.json").unlink(missing_ok=True)
+        for name in ("session_request.json", "talk.json"):
+            (self.folder / name).unlink(missing_ok=True)
 
     def update(self, state, reference, desktop_overlay):
         live = state.get("live") or {}

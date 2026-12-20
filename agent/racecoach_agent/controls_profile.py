@@ -30,6 +30,7 @@ BUTTONS = [
     # Pauza i sesja: obsługuje je nasza aplikacja w grze (session.lua).
     ("RACECOACH_PAUSE", "Pauza i powrót do jazdy"), ("RACECOACH_START", "Wyjazd na tor"), ("RACECOACH_PITS", "Powrót do boksu"),
     ("RACECOACH_RESTART", "Sesja od nowa"), ("RACECOACH_FINISH", "Zakończenie jazdy"),
+    ("RACECOACH_TALK", "Rozmowa z instruktorem (przytrzymaj)"),
 ]
 AXES = [("STEER", "Kierownica"), ("THROTTLE", "Gaz"), ("BRAKES", "Hamulec"), ("CLUTCH", "Sprzęgło"),
         ("HANDBRAKE", "Hamulec ręczny (oś)")]

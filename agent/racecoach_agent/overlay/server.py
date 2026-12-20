@@ -27,7 +27,7 @@ TYPES = {".html": "text/html; charset=utf-8", ".js": "text/javascript; charset=u
 ATTEMPT = re.compile(r"^/api/attempts/([0-9a-f]{32}|seed-attempt-\d+)/(laps|analysis|incidents|coach|export|summary)$")
 API_GET = {"/api/station/data": "/api/agent/station/data", "/api/review": "/api/agent/station/review",
            "/api/overlay-layout": "/api/agent/station/overlay"}
-API_POST = {**{"/api/station/" + name: "/api/agent/station/" + name for name in ("login", "logout", "activity")},
+API_POST = {**{"/api/station/" + name: "/api/agent/station/" + name for name in ("login", "logout", "activity", "seat")},
             "/api/review": "/api/agent/station/review", "/api/overlay-layout": "/api/agent/station/overlay"}
 
 
@@ -42,12 +42,12 @@ SCREEN = allowed({
     "PUT": ("/stations/ID/controls",)})
 # Zwykłe adresy panelu: centrala odpowiada na nie osobie zalogowanej na stanowisku, a bez logowania odmawia (401).
 ACCOUNT = allowed({
-    "GET": ("/plans", "/exercises", "/tracks", "/content", "/ride", "/references", "/runs/ID/replay", "/replay/commands/ID", "/trainees/ID/(controls|wheel-access)"),
-    "POST": ("/content/tracks", "/ride/(plan|stop|requests|now|quick)", "/attempts/ID/replay", "/trainees/ID/wheel-access", "/stations/ID/controls/wheel(/apply)?"),
+    "GET": ("/classes/open", "/plans", "/exercises", "/tracks", "/content", "/ride", "/references", "/runs/ID/replay", "/replay/commands/ID", "/trainees/ID/(controls|wheel-access)"),
+    "POST": ("/classes/ID/signup", "/content/tracks", "/ride/(plan|stop|requests|now|quick)", "/attempts/ID/replay", "/trainees/ID/wheel-access", "/stations/ID/controls/wheel(/apply)?"),
     "PUT": ("/trainees/ID/controls", "/references"),
-    "DELETE": ("/ride/requests/ID",)})
+    "DELETE": ("/ride/requests/ID", "/classes/ID/signup")})
 MAX_BODY = 1_000_000   # profil sterowania z dużego controls.ini ma setki kB
-ASSET = re.compile(r"^/assets/[A-Za-z0-9._-]+\.(js|css|svg|png|woff2?)$")
+ASSET = re.compile(r"^/assets/[A-Za-z0-9._-]+\.(js|css|svg|png|jpg|woff2?)$")
 
 
 def central_path(method, path):

@@ -18,7 +18,8 @@ from fastapi import Depends, HTTPException
 from .app import instructor, require_row, station
 from .db import dump
 from .controls import CaptureIn, ControlsProfile, station_profile
-from .models import Login, OverlayLayout, ReviewUpdate
+from .classes import seat
+from .models import Login, OverlayLayout, ReviewUpdate, SeatLogin
 from .station_session import account, enter, leave, touch
 from .trainee_devices import hardware, new_wheel
 
@@ -78,8 +79,21 @@ def register_station_screen(app, db):
     @app.post("/api/agent/station/login")
     def station_login(body: Login, source=Depends(station)):
         found = app.state.verify_login(body, "station:" + source["id"])
+        place = seat(db, source["id"])
+        if place and place["trainee_id"] != found["id"]:
+            raise HTTPException(403, f"To stanowisko czeka na osobę: {place['nickname']}. Zmieni to instruktor w panelu")
         if found["role"] == "service":
             raise HTTPException(403, "To konto służy do obsługi systemu i nie loguje się na stanowisku")
+        enter(db, source["id"], found["id"])
+        return {"ok": True}
+
+    @app.post("/api/agent/station/seat")
+    def seat_login(body: SeatLogin, source=Depends(station)):
+        """Poczekalnia zajęć: wskazana osoba podaje tylko hasło."""
+        place = seat(db, source["id"])
+        if not place:
+            raise HTTPException(409, "To stanowisko nie jest już zarezerwowane. Zaloguj się e-mailem i hasłem")
+        found = app.state.verify_login(Login(email=place["email"], password=body.password), "station:" + source["id"])
         enter(db, source["id"], found["id"])
         return {"ok": True}
 
@@ -114,7 +128,9 @@ def register_station_screen(app, db):
         active = db.one("SELECT u.name FROM attempts a JOIN users u ON u.id=a.trainee_id WHERE a.station_id=? AND a.status IN "
                         "('preparing','ready','running','stopping') LIMIT 1", (source["id"],))
         from .content import merged_content
-        return {"station": {"id": source["id"], "name": source["name"]},
+        place = seat(db, source["id"])
+        return {"seat": {"nickname": place["nickname"], "title": place["title"], "starts": place["starts"]} if place else None,
+                "station": {"id": source["id"], "name": source["name"]},
                 "user": {k: person[k] for k in ("id", "name", "nickname", "email", "role")} if person else None,
                 # Kierownica, której ta osoba jeszcze nie ustawiała – ekran proponuje przypisanie przycisków.
                 "new_wheel": new_wheel(db, person["id"], station_profile(db, source["id"]), hardware(db, source["id"])[0]) if person else None,
