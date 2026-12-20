@@ -98,6 +98,7 @@ export const statusNames: Record<string, string> = {
   idle: "Gotowe",
   live: "W trakcie jazdy",
   paused: "Pauza",
+  replay: "Analiza przejazdu",
   error: "Wymaga uwagi",
   preparing: "Przygotowanie",
   ready: "Gotowe do startu",

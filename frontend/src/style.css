@@ -6055,3 +6055,87 @@ textarea {
   align-items: center;
   gap: 6px;
 }
+
+.badge-replay {
+  background: #ece9fb;
+  color: #4a3aa8;
+}
+.station-replay {
+  padding: 12px 24px 14px;
+}
+.replay-controls-row,
+.replay-cameras {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+}
+.replay-controls-row {
+  gap: 10px;
+}
+.weather-pick {
+  display: grid;
+  gap: 10px;
+  justify-items: start;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  padding: 12px 14px;
+  margin: 0 0 14px;
+}
+.weather-pick legend {
+  font-weight: 600;
+  padding: 0 4px;
+}
+.weather-pick label {
+  display: flex;
+  flex-direction: row;
+  align-items: flex-start;
+  gap: 10px;
+  margin: 0;
+}
+.weather-pick label span {
+  display: grid;
+  gap: 2px;
+}
+.weather-pick small {
+  color: var(--soft);
+  font-weight: 400;
+}
+.weather-pick input {
+  width: auto;
+  margin: 3px 0 0;
+}
+.game-penalty {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px 14px;
+  margin-top: 12px;
+}
+.open-rooms {
+  margin-bottom: 18px;
+}
+.seat-list {
+  display: grid;
+  gap: 8px;
+}
+.seat-list label {
+  display: grid;
+  grid-template-columns: 1fr minmax(160px, 1fr);
+  align-items: center;
+  gap: 10px;
+  margin: 0;
+}
+.waiting-other {
+  border: 0;
+  background: none;
+  color: inherit;
+  opacity: 0.75;
+  text-decoration: underline;
+  cursor: pointer;
+  padding: 8px 0;
+}
+a.station-link {
+  text-decoration: none;
+}

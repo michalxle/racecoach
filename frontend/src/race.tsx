@@ -134,7 +134,10 @@ function Proposal({
           {penalty.reason ? ` · ${penalty.reason}` : ""}
         </span>
         {penalty.kind === "jump_start" && (
-          <small>Gra mogła już sama nałożyć karę za falstart.</small>
+          <small>
+            Gra sama nakazuje za to przejazd przez aleję. Te sekundy to druga
+            kara.
+          </small>
         )}
       </div>
       {penalty.other_id && (
@@ -252,6 +255,49 @@ function OwnPenalty({
   );
 }
 
+/** Kary nałożone przez samą grę: instruktor wie o nich i może je zdjąć. */
+function GamePenalties({
+  run,
+  action,
+  pending,
+}: {
+  run: Run;
+  action: Action;
+  pending: boolean;
+}) {
+  return (run.race?.game_penalties ?? []).map((p) => (
+    <div className="notice warning game-penalty" key={p.attempt_id}>
+      <span>
+        <strong>{p.name}</strong>: gra nałożyła karę ({p.title}
+        {["pits", "drive"].includes(p.type) && p.param > 0
+          ? `, zostało okrążeń: ${p.param}`
+          : ""}
+        ).
+      </span>
+      {p.liftable ? (
+        <button
+          className="button secondary small"
+          disabled={pending}
+          onClick={() =>
+            action(
+              `/attempts/${p.attempt_id}/game-penalty/clear`,
+              {},
+              "Zlecono zdjęcie kary. Ten komunikat zniknie, gdy gra ją zdejmie.",
+            )
+          }
+        >
+          Zdejmij karę gry
+        </button>
+      ) : (
+        <small>
+          Na tym serwerze nie da się jej zdjąć z panelu (umożliwia to
+          AssettoServer). Weź ją pod uwagę, zanim doliczysz sekundy.
+        </small>
+      )}
+    </div>
+  ));
+}
+
 function Penalties({
   run,
   action,
@@ -347,6 +393,7 @@ export function RaceControl(props: {
   return (
     <>
       <Qualifying run={run} />
+      <GamePenalties {...props} />
       {run.race.stage === "race" && <Penalties {...props} />}
     </>
   );

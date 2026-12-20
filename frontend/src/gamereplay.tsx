@@ -9,6 +9,7 @@ type ReplayStation = {
   name: string;
   blocked: string;
   can_stop: boolean;
+  cameras?: boolean;
   attempt_id: string | null;
 };
 
@@ -34,6 +35,75 @@ const why: Record<string, string> = {
     "brakuje dodatku Custom Shaders Patch – poproś instruktora o instalację",
 };
 
+const CAMERAS = [
+  ["cockpit", "Kokpit"],
+  ["bonnet", "Maska"],
+  ["bumper", "Zderzak"],
+  ["chase", "Za autem"],
+  ["track", "Przy torze"],
+  ["air", "Z powietrza"],
+  ["film", "Film"],
+] as const;
+
+/** Kamera w grze i zakończenie odtwarzania. */
+export function ReplayControls({
+  stationId,
+  cameras,
+  onStopped,
+}: {
+  stationId: string;
+  cameras?: boolean;
+  onStopped?: () => void;
+}) {
+  const [stopping, setStopping] = useState(false),
+    [error, setError] = useState("");
+  return (
+    <div className="replay-controls-row">
+      {cameras && (
+        <div className="replay-cameras" role="group" aria-label="Kamera w grze">
+          {CAMERAS.map(([view, label]) => (
+            <button
+              key={view}
+              type="button"
+              className="button secondary small"
+              onClick={() => {
+                setError("");
+                void post(`/stations/${stationId}/replay/camera`, {
+                  view,
+                }).catch((e: Error) => setError(e.message));
+              }}
+            >
+              {label}
+            </button>
+          ))}
+        </div>
+      )}
+      <button
+        type="button"
+        className="button secondary small"
+        disabled={stopping}
+        onClick={() => {
+          setStopping(true);
+          void post(`/stations/${stationId}/replay/stop`)
+            .catch((e: Error) => {
+              setStopping(false);
+              setError(e.message);
+            })
+            .then(onStopped);
+        }}
+      >
+        <Square size={13} />
+        {stopping ? "Zamykanie gry…" : "Zakończ odtwarzanie"}
+      </button>
+      {error && (
+        <span className="bad" role="alert">
+          {error}
+        </span>
+      )}
+    </div>
+  );
+}
+
 function useStations() {
   const [stations, setStations] = useState<ReplayStation[] | null>(null),
     [error, setError] = useState("");
@@ -58,7 +128,6 @@ function useStations() {
 /** Pasek „stanowisko odtwarza przejazd” z przyciskiem zakończenia – widoczny przy przejazdach i analizie. */
 export function ReplayBar() {
   const { stations, load } = useStations();
-  const [stopping, setStopping] = useState("");
   const playing = stations?.filter((s) => s.can_stop) ?? [];
   return (
     <>
@@ -68,19 +137,11 @@ export function ReplayBar() {
           <span>
             <strong>{s.name}</strong> odtwarza przejazd w grze.
           </span>
-          <button
-            className="button secondary small"
-            disabled={stopping === s.id}
-            onClick={() => {
-              setStopping(s.id);
-              void post(`/stations/${s.id}/replay/stop`)
-                .catch(() => setStopping(""))
-                .then(load);
-            }}
-          >
-            <Square size={13} />
-            {stopping === s.id ? "Zamykanie gry…" : "Zakończ odtwarzanie"}
-          </button>
+          <ReplayControls
+            stationId={s.id}
+            cameras={s.cameras}
+            onStopped={() => void load()}
+          />
         </div>
       ))}
     </>
@@ -170,13 +231,17 @@ export function GameReplayDialog({
               <kbd>C</kbd> następna kamera
             </li>
           </ul>
-          <p className="muted">Klawisze działają na klawiaturze stanowiska.</p>
+          <p className="muted">
+            Klawisze działają na klawiaturze stanowiska. Kamerę zmienisz też
+            przyciskami na pasku odtwarzania.
+          </p>
         </>
       ) : (
         <>
           <p>
             Stanowisko uruchomi grę na tym samym torze, a auto samo przejedzie
-            zapisaną trasę z kamerami jak w filmie.
+            zapisaną trasę. Obraz zaczyna się z kokpitu, a kamerę zmienisz w
+            każdej chwili.
             {target.moment && (
               <>
                 {" "}

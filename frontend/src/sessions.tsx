@@ -26,6 +26,8 @@ import {
 import { api, date, lapTime, post } from "./api";
 import { CarSettingsSection, ExerciseForm } from "./content";
 import { CoachLive } from "./coaching";
+import { OpenRooms, SeatGroupDialog } from "./classes";
+import { ReplayControls } from "./gamereplay";
 import { HallLinkDialog } from "./halllink";
 import { CarLiveControls } from "./livecar";
 import { TalkButton } from "./talk";
@@ -45,6 +47,8 @@ import {
   PageIntro,
   canRain,
   NO_RAIN,
+  SKY_ONLY,
+  skyOnly,
   weatherText,
   changeLabels,
 } from "./ui";
@@ -73,6 +77,7 @@ export function Stations({
   const [managed, setManaged] = useState<string | null>(null);
   const [packages, setPackages] = useState(false);
   const [hall, setHall] = useState(false);
+  const [group, setGroup] = useState(false);
   const managedStation = data.stations.find((s) => s.id === managed);
   return (
     <>
@@ -89,6 +94,10 @@ export function Stations({
           <Package size={16} />
           Pakiety i serwer
         </Button>
+        <Button secondary onClick={() => setGroup(true)}>
+          <Users size={16} />
+          Posadź grupę
+        </Button>
         <Button secondary onClick={() => onModal({ kind: "quick" })}>
           <Gauge size={16} />
           Szybki przejazd
@@ -101,6 +110,14 @@ export function Stations({
       {hall && (
         <HallLinkDialog onClose={() => setHall(false)} notify={notify} />
       )}
+      {group && (
+        <SeatGroupDialog
+          data={data}
+          onClose={() => setGroup(false)}
+          notify={notify}
+        />
+      )}
+      <OpenRooms key={String(group)} data={data} notify={notify} />
       {!!activeRuns.length && (
         <section className="run-list" aria-label="Trwające sesje">
           {activeRuns.map((r) => (
@@ -130,7 +147,7 @@ export function Stations({
           return (
             <section
               key={s.id}
-              className={`panel station-card ${s.state.game === "live" ? "" : "parked"}`}
+              className={`panel station-card ${s.state.game === "live" && !s.state.replay ? "" : "parked"}`}
             >
               <div className="panel-heading">
                 <div className="station-title">
@@ -146,12 +163,31 @@ export function Stations({
                   </div>
                 </div>
                 <Badge
-                  status={s.online ? s.state.game : "error"}
+                  status={
+                    !s.online
+                      ? "error"
+                      : s.state.replay
+                        ? "replay"
+                        : s.state.game
+                  }
                   label={!s.online ? "Offline" : undefined}
                 />
               </div>
               <div className="station-driver">
-                {s.attempt ? (
+                {s.online && s.state.replay ? (
+                  <>
+                    <Initials name={s.state.replay.driver || "?"} />
+                    <div>
+                      <strong>{s.state.replay.driver || "Przejazd"}</strong>
+                      <span>
+                        Odtwarzany przejazd
+                        {s.state.replay.title
+                          ? `: ${s.state.replay.title}`
+                          : ""}
+                      </span>
+                    </div>
+                  </>
+                ) : s.attempt ? (
                   <>
                     <Initials name={s.attempt.trainee_name} />
                     <div>
@@ -184,6 +220,14 @@ export function Stations({
                   </>
                 )}
               </div>
+              {s.online && s.state.replay && (
+                <div className="station-replay">
+                  <ReplayControls
+                    stationId={s.id}
+                    cameras={s.state.replay.cameras}
+                  />
+                </div>
+              )}
               {s.session && (
                 <SignedIn
                   station={s}
@@ -864,7 +908,9 @@ export function Participants({
                           ? " · zajęte"
                           : rain && !canRain(s)
                             ? " · bez deszczu"
-                            : ""}
+                            : rain && skyOnly(s)
+                              ? " · deszcz tylko na niebie"
+                              : ""}
                     </option>
                   ))}
                 </select>
@@ -1620,6 +1666,9 @@ export function QuickRunForm({
   const dry = rows
     .map((r) => data.stations.find((s) => s.id === r.station_id))
     .find((s) => s && !canRain(s));
+  const sky = rows
+    .map((r) => data.stations.find((s) => s.id === r.station_id))
+    .find((s) => s && skyOnly(s));
   return (
     <ExerciseForm
       data={data}
@@ -1640,6 +1689,7 @@ export function QuickRunForm({
         })
       }
       rainBlocked={dry ? `${dry.name}: ${NO_RAIN}` : ""}
+      rainNote={sky ? `${sky.name}: ${SKY_ONLY}` : ""}
       extra={
         <>
           <SessionOptionsFields

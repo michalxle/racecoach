@@ -6,7 +6,7 @@ import { ExerciseForm } from "./content";
 import { Tip } from "./dialogs";
 import { TargetEditor } from "./goals";
 import type { Data, Target } from "./types";
-import { canRain, Dialog, NO_RAIN } from "./ui";
+import { canRain, Dialog, NO_RAIN, SKY_ONLY, skyOnly } from "./ui";
 import type { Modal } from "./ui";
 import { SessionForm } from "./sessions";
 
@@ -39,6 +39,9 @@ export function FormModal({
   const dry = (run?.participants ?? [])
     .map((p) => data.stations.find((s) => s.id === p.station_id))
     .find((s) => s && !canRain(s));
+  const sky = (run?.participants ?? [])
+    .map((p) => data.stations.find((s) => s.id === p.station_id))
+    .find((s) => s && skyOnly(s));
   const plan = data.plans.find((p) => p.id === modal.edit),
     item = data.plans.flatMap((p) => p.items).find((i) => i.id === modal.edit);
   const [values, setValues] = useState<Record<string, string>>({
@@ -383,6 +386,11 @@ export function FormModal({
                 <div className="notice warning">
                   {dry.name}: {NO_RAIN}. Możesz przywrócić suchy tor, ale nie
                   włączysz deszczu.
+                </div>
+              )}
+              {!dry && sky && (
+                <div className="notice warning">
+                  {sky.name}: {SKY_ONLY}.
                 </div>
               )}
               <div className="weather-presets">

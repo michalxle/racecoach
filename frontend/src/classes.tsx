@@ -25,6 +25,8 @@ export type Member = {
   station_id: string | null;
   station_name: string | null;
   self_signed: boolean;
+  /** Zalogowany na swoim stanowisku. */
+  present: boolean;
   /** Miejsce na liście rezerwowej; 0 = ma miejsce na zajęciach. */
   reserve: number;
 };
@@ -309,7 +311,7 @@ function ClassCard({
 }: {
   item: ClassItem;
   data: Data;
-  onEdit: () => void;
+  onEdit?: () => void;
   reload: () => Promise<void>;
   notify: Notify;
 }) {
@@ -342,9 +344,26 @@ function ClassCard({
     run(() =>
       api(`/classes/${item.id}/members/${m.trainee_id}`, { method: "DELETE" }),
     );
-  const chosen =
-    item.exercises.find((e) => e.id === exercise) ?? item.exercises[0];
+  // Grupa posadzona bez planowania nie ma listy scenariuszy: do wyboru są wszystkie pasujące.
+  const scenarios = item.exercises.length
+    ? item.exercises
+    : data.exercises.filter(
+        (e) => !e.archived && [item.mode, "either"].includes(e.mode),
+      );
+  const chosen = scenarios.find((e) => e.id === exercise) ?? scenarios[0];
+  const missing = inside.filter((m) => m.station_id && !m.present);
   async function start() {
+    if (
+      item.room &&
+      missing.length &&
+      !(await confirmDialog({
+        title: "Uruchomić mimo to?",
+        text: `Przy stanowisku nie zalogowali się jeszcze: ${missing.map((m) => m.name).join(", ")}. Gra uruchomi się także u nich.`,
+        confirm: "Uruchom",
+        cancel: "Poczekaj",
+      }))
+    )
+      return;
     const result = await run(() =>
       post<{ started: number; problems: string[] }>(
         `/classes/${item.id}/start`,
@@ -395,7 +414,7 @@ function ClassCard({
             label={item.status === "done" ? "Zakończone" : "Odwołane"}
           />
         )}
-        {planned && (
+        {planned && onEdit && item.exercises.length > 0 && (
           <button
             className="icon-button"
             aria-label={`Edytuj zajęcia ${item.title}`}
@@ -417,6 +436,12 @@ function ClassCard({
         {inside.map((m) => (
           <li key={m.trainee_id}>
             <strong>{m.name}</strong>
+            {planned && item.room && m.station_id && (
+              <Badge
+                status={m.present ? "ready" : "preparing"}
+                label={m.present ? "Na miejscu" : "Czekamy"}
+              />
+            )}
             {planned ? (
               <>
                 <select
@@ -532,13 +557,13 @@ function ClassCard({
             </button>
           )}
           <div className="class-start">
-            {item.exercises.length > 1 && (
+            {scenarios.length > 1 && (
               <select
                 aria-label="Scenariusz do uruchomienia"
                 value={chosen?.id}
                 onChange={(e) => setExercise(e.target.value)}
               >
-                {item.exercises.map((e) => (
+                {scenarios.map((e) => (
                   <option key={e.id} value={e.id}>
                     {e.title}
                   </option>
@@ -755,13 +780,168 @@ export function OpenClasses({ notify }: { notify: Notify }) {
   );
 }
 
+/** Otwarte poczekalnie w zakładce Stanowiska: kto już usiadł i start bez przechodzenia do kalendarza. */
+export function OpenRooms({ data, notify }: { data: Data; notify: Notify }) {
+  const [classes, reload] = useClasses();
+  const open = classes.filter((c) => c.status === "planned" && c.room);
+  if (!open.length) return null;
+  return (
+    <section className="panel nl-classes open-rooms" aria-label="Poczekalnia">
+      {open.map((c) => (
+        <ClassCard
+          key={c.id}
+          item={c}
+          data={data}
+          reload={reload}
+          notify={notify}
+        />
+      ))}
+    </section>
+  );
+}
+
+/** „Posadź grupę”: wybór osób, automatyczne rozsadzenie i od razu otwarta poczekalnia. */
+export function SeatGroupDialog({
+  data,
+  onClose,
+  notify,
+}: {
+  data: Data;
+  onClose: () => void;
+  notify: Notify;
+}) {
+  const stations = data.stations.filter((s) => s.online && !s.attempt);
+  const [mode, setMode] = useState<ClassItem["mode"]>("individual"),
+    [seats, setSeats] = useState<{ trainee_id: string; station_id: string }[]>(
+      [],
+    ),
+    [error, setError] = useState(""),
+    [busy, setBusy] = useState(false);
+  const free = (taken: { station_id: string }[]) =>
+    stations.filter((s) => !taken.some((t) => t.station_id === s.id));
+  function toggle(id: string) {
+    if (seats.some((s) => s.trainee_id === id))
+      return setSeats(seats.filter((s) => s.trainee_id !== id));
+    const left = free(seats);
+    // Kto już się gdzieś zalogował, zostaje na swoim miejscu.
+    const own = left.find((s) => s.session?.trainee_id === id);
+    const next = own ?? left.find((s) => !s.session) ?? left[0];
+    if (next) setSeats([...seats, { trainee_id: id, station_id: next.id }]);
+  }
+  function move(id: string, station: string) {
+    const from = seats.find((s) => s.trainee_id === id)?.station_id ?? "";
+    // Wybór zajętego miejsca zamienia te dwie osoby.
+    setSeats(
+      seats.map((s) =>
+        s.trainee_id === id
+          ? { ...s, station_id: station }
+          : s.station_id === station
+            ? { ...s, station_id: from }
+            : s,
+      ),
+    );
+  }
+  async function submit(e: FormEvent) {
+    e.preventDefault();
+    setBusy(true);
+    setError("");
+    try {
+      await post("/classes/group", { mode, seats });
+      notify("Stanowiska czekają na wybrane osoby.");
+      onClose();
+    } catch (err) {
+      setError((err as Error).message);
+      setBusy(false);
+    }
+  }
+  const name = (id: string) =>
+    data.trainees.find((t) => t.id === id)?.name ?? "";
+  return (
+    <Dialog
+      title="Posadź grupę"
+      subtitle="Na ekranie stanowiska pojawi się nick osoby, która ma przy nim usiąść."
+      onClose={onClose}
+    >
+      <form onSubmit={(e) => void submit(e)}>
+        <fieldset className="pick-list">
+          <legend>
+            Kto czeka · {seats.length} z {stations.length} wolnych stanowisk
+          </legend>
+          {data.trainees.map((t) => {
+            const on = seats.some((s) => s.trainee_id === t.id);
+            return (
+              <label key={t.id}>
+                <input
+                  type="checkbox"
+                  checked={on}
+                  disabled={!on && seats.length >= stations.length}
+                  onChange={() => toggle(t.id)}
+                />
+                {t.name}
+              </label>
+            );
+          })}
+        </fieldset>
+        {seats.length > 0 && (
+          <div className="seat-list">
+            {seats.map((s) => (
+              <label key={s.trainee_id}>
+                {name(s.trainee_id)}
+                <select
+                  value={s.station_id}
+                  onChange={(e) => move(s.trainee_id, e.target.value)}
+                >
+                  {stations.map((x) => (
+                    <option key={x.id} value={x.id}>
+                      {x.name}
+                    </option>
+                  ))}
+                </select>
+              </label>
+            ))}
+          </div>
+        )}
+        <label>
+          Jak jadą
+          <select
+            value={mode}
+            onChange={(e) => setMode(e.target.value as ClassItem["mode"])}
+          >
+            <option value="individual">Każdy osobno</option>
+            <option value="multiplayer">Razem na jednym torze</option>
+          </select>
+        </label>
+        {!stations.length && (
+          <p className="muted">Nie ma teraz wolnego, włączonego stanowiska.</p>
+        )}
+        {error && (
+          <div className="notice error" role="alert">
+            {error}
+          </div>
+        )}
+        <div className="dialog-actions">
+          <button type="button" className="button secondary" onClick={onClose}>
+            Anuluj
+          </button>
+          <button className="button" disabled={busy || !seats.length}>
+            <DoorOpen size={15} />
+            Posadź
+          </button>
+        </div>
+      </form>
+    </Dialog>
+  );
+}
+
 /** Poczekalnia na stanowisku: nick przypisanej osoby, po kliknięciu samo hasło. */
 export function WaitingRoom({
   seat,
   onDone,
+  onInstructor,
 }: {
   seat: { nickname: string; title: string; starts: number };
   onDone: () => Promise<void>;
+  onInstructor: () => void;
 }) {
   const [open, setOpen] = useState(false),
     [password, setPassword] = useState(""),
@@ -812,6 +992,9 @@ export function WaitingRoom({
           Zaloguj
         </button>
       )}
+      <button type="button" className="waiting-other" onClick={onInstructor}>
+        Jestem instruktorem
+      </button>
     </section>
   );
 }

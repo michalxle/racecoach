@@ -12,7 +12,7 @@ import { date, post } from "./api";
 import { Backups } from "./backups";
 import type { Data, User } from "./types";
 import { Logo } from "./nav";
-import { Badge, canRain, Empty, Button, PageIntro } from "./ui";
+import { Badge, canRain, Empty, Button, PageIntro, skyOnly } from "./ui";
 import type { Modal } from "./ui";
 
 export function Login({
@@ -201,7 +201,8 @@ export function Integrations({
             w trakcie sesji grupowej zmienia AssettoServer.
           </p>
           <span className="integration-status">
-            Deszcz w grze: {real.filter((s) => canRain(s)).length} z{" "}
+            Pełny deszcz w grze:{" "}
+            {real.filter((s) => canRain(s) && !skyOnly(s)).length} z{" "}
             {real.length} stanowisk
           </span>
         </div>

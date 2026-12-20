@@ -575,6 +575,7 @@ export function ExerciseForm({
   submitLabel,
   note,
   rainBlocked = "",
+  rainNote = "",
 }: {
   data: Data;
   onSubmit: (body: ScenarioBody) => Promise<unknown>;
@@ -586,6 +587,8 @@ export function ExerciseForm({
   note?: ReactNode;
   /** Powód, dla którego wybrane stanowisko nie pokaże deszczu (pusty = pokaże). */
   rainBlocked?: string;
+  /** Deszcz działa, ale z ograniczeniem. */
+  rainNote?: string;
 }) {
   const { content, error: loadError } = useContent();
   const [v, setV] = useState({
@@ -856,6 +859,9 @@ export function ExerciseForm({
       </div>
       {rainBlocked && (
         <p className="muted">Deszcz wyłączony – {rainBlocked}.</p>
+      )}
+      {!rainBlocked && rainNote && rain > 0 && (
+        <p className="muted">{rainNote}.</p>
       )}
       {!quick && (
         <DrillSection

@@ -119,6 +119,7 @@ async function install(
     csp?: string;
     ddcontrol?: string;
     mods?: string[];
+    weather?: "weatherfx" | "rainfx";
   } = {},
 ) {
   try {
@@ -132,6 +133,7 @@ async function install(
       csp: options.csp ?? null,
       ddcontrol: options.ddcontrol ?? null,
       mods: options.mods ?? null,
+      weather: options.weather ?? null,
     });
     const what = [...new Set(Object.values(result.items).flat())].join(", ");
     notify(
@@ -508,6 +510,97 @@ function DdVersionPick({
   );
 }
 
+/** Pogoda w grze na wybranych stanowiskach: publiczny WeatherFX albo RainFX z pliku instruktora. */
+function WeatherPick({
+  files,
+  stations,
+  notify,
+}: {
+  files: CspFile[];
+  stations: Station[];
+  notify: Notify;
+}) {
+  const hasRain = (s: Station) =>
+    !!s.state.capabilities?.includes("weather.rain");
+  const same = new Set(
+    stations.map(
+      (s) => s.weather_choice ?? (hasRain(s) ? "rainfx" : "weatherfx"),
+    ),
+  );
+  const [chosen, setChosen] = useState<"weatherfx" | "rainfx">(
+    same.size === 1 ? [...same][0] : "weatherfx",
+  );
+  const file = files.some((f) => f.rain);
+  const ready = stations.filter(idle);
+  async function apply() {
+    const replaced = ready.filter((s) => hasRain(s) !== (chosen === "rainfx"));
+    if (
+      replaced.length &&
+      !(await confirmDialog({
+        title: "Zmienić pogodę w grze?",
+        text: `${replaced.map((s) => s.name).join(", ")}: Custom Shaders Patch zostanie zamieniony na wersję ${
+          chosen === "rainfx"
+            ? "z RainFX"
+            : "z samym WeatherFX, bez kropel i mokrego toru"
+        }. Dodatki dodane ręcznie zostają.`,
+        confirm: "Zmień",
+      }))
+    )
+      return;
+    void install(ready, notify, { weather: chosen });
+  }
+  return (
+    <fieldset className="weather-pick">
+      <legend>Pogoda w grze</legend>
+      <label>
+        <input
+          type="radio"
+          name="weather-pick"
+          checked={chosen === "weatherfx"}
+          onChange={() => setChosen("weatherfx")}
+        />
+        <span>
+          <strong>WeatherFX</strong>
+          <small>
+            Publiczna wersja. Przy deszczu zmienia się niebo i światło. Nie ma
+            kropel, a tor zostaje suchy.
+          </small>
+        </span>
+      </label>
+      <label>
+        <input
+          type="radio"
+          name="weather-pick"
+          checked={chosen === "rainfx"}
+          onChange={() => setChosen("rainfx")}
+        />
+        <span>
+          <strong>RainFX</strong>
+          <small>
+            Pełny deszcz: krople, mokry tor i mniejsza przyczepność. Wymaga
+            pliku .zip z Patreona autora dodatku.
+          </small>
+        </span>
+      </label>
+      {chosen === "rainfx" && !file ? (
+        <AddCsp label="Dodaj plik z RainFX" notify={notify} />
+      ) : (
+        <button
+          type="button"
+          className="button secondary small"
+          disabled={!ready.length}
+          title={
+            ready.length ? undefined : "Stanowisko musi być włączone, bez jazdy"
+          }
+          onClick={() => void apply()}
+        >
+          Zainstaluj {chosen === "rainfx" ? "RainFX" : "WeatherFX"}
+        </button>
+      )}
+    </fieldset>
+  );
+}
+
 /** Wybór wersji Custom Shaders Patch: ustalona albo własny plik instruktora. */
 function CspPick({
   files,
@@ -699,10 +792,22 @@ function StationPackages({
       <details className="more-options">
         <summary>
           Wybór wersji
-          <span className="muted">Custom Shaders Patch i baza DD</span>
+          <span className="muted">pogoda, Custom Shaders Patch i baza DD</span>
         </summary>
         {overview && (
-          <CspPick files={overview.csp} stations={[station]} notify={notify} />
+          <>
+            <WeatherPick
+              key={`${station.weather_choice}`}
+              files={overview.csp}
+              stations={[station]}
+              notify={notify}
+            />
+            <CspPick
+              files={overview.csp}
+              stations={[station]}
+              notify={notify}
+            />
+          </>
         )}
         <DdVersionPick stations={[station]} notify={notify} />
         <div className="package-pick">
@@ -912,7 +1017,7 @@ function CustomCsp({
       </h3>
       <p>
         {rain
-          ? "Wersja z deszczem jest w centrali. „Przygotuj zaznaczone” wgra ją wszędzie, gdzie deszczu brakuje."
+          ? "Wersja z deszczem jest w centrali. „Przygotuj zaznaczone” wgra ją wszędzie, gdzie deszczu brakuje, oprócz stanowisk z wybranym WeatherFX."
           : "Pobierz plik .zip z Patreona autora i dodaj go tu raz. Centrala wgra go na każde stanowisko i nie zamieni na wersję bez deszczu."}
       </p>
       {own.map((f) => (
@@ -1022,8 +1127,16 @@ export function PackagesDialog({
           <details className="more-options">
             <summary>
               Wybór wersji dla zaznaczonych
-              <span className="muted">Custom Shaders Patch i baza DD</span>
+              <span className="muted">
+                pogoda, Custom Shaders Patch i baza DD
+              </span>
             </summary>
+            <WeatherPick
+              key={selected.map((s) => s.id).join()}
+              files={overview.csp}
+              stations={selected}
+              notify={notify}
+            />
             <CspPick files={overview.csp} stations={selected} notify={notify} />
             <DdVersionPick stations={selected} notify={notify} />
           </details>

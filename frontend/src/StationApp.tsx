@@ -128,6 +128,8 @@ export default function StationApp() {
     [plans, setPlans] = useState<Plan[]>([]),
     [exercises, setExercises] = useState<Exercise[]>([]),
     [finished, setFinished] = useState(""),
+    // Poczekalnia: instruktor loguje się e-mailem mimo rezerwacji miejsca.
+    [byEmail, setByEmail] = useState(false),
     [mapReplay, setMapReplay] = useState<Attempt | null>(null),
     [gameReplay, setGameReplay] = useState<ReplayTarget | null>(null),
     [toast, setToast] = useState<{ text: string; error?: boolean } | null>(
@@ -250,6 +252,7 @@ export default function StationApp() {
   }, [user?.id]);
   // Otwarta poczekalnia: stanowisko od razu pokazuje, kto ma przy nim usiąść.
   const awaited = !user && !!info?.seat;
+  useEffect(() => setByEmail(false), [user?.id, info?.seat?.nickname]);
   useEffect(() => {
     if (awaited && !dirty.current && !shared) setTab("drive");
   }, [awaited]);
@@ -293,18 +296,24 @@ export default function StationApp() {
     ["overlay", "Nakładki", Layers],
     ["live", "Na żywo", MonitorPlay],
   ];
-  const login = info?.seat ? (
-    <WaitingRoom key={info.seat.nickname} seat={info.seat} onDone={load} />
-  ) : (
-    <Login
-      text={
-        tab === "controls"
-          ? "Ustawienia kierownicy należą do Twojego konta. Po zalogowaniu poprosisz instruktora o ich odblokowanie."
-          : "Po zalogowaniu uruchomisz sesję z planu albo szybki przejazd i obejrzysz swoje jazdy."
-      }
-      onDone={load}
-    />
-  );
+  const login =
+    info?.seat && !byEmail ? (
+      <WaitingRoom
+        key={info.seat.nickname}
+        seat={info.seat}
+        onDone={load}
+        onInstructor={() => setByEmail(true)}
+      />
+    ) : (
+      <Login
+        text={
+          tab === "controls"
+            ? "Ustawienia kierownicy należą do Twojego konta. Po zalogowaniu poprosisz instruktora o ich odblokowanie."
+            : "Po zalogowaniu uruchomisz sesję z planu albo szybki przejazd i obejrzysz swoje jazdy."
+        }
+        onDone={load}
+      />
+    );
   return (
     <div className="station-app">
       <header className="station-top">
@@ -347,10 +356,21 @@ export default function StationApp() {
             </button>
           )
         )}
-        <span className={`station-link ${error ? "off" : ""}`}>
-          <Radio size={14} />
-          {error ? "Brak centrali" : "Połączono"}
-        </span>
+        {user?.role === "trainee" ? (
+          <span className={`station-link ${error ? "off" : ""}`}>
+            <Radio size={14} />
+            {error ? "Brak centrali" : "Połączono"}
+          </span>
+        ) : (
+          <a
+            href="/ustawienia"
+            className={`station-link ${error ? "off" : ""}`}
+            title="Zmień centralę albo odłącz to stanowisko"
+          >
+            <Radio size={14} />
+            {error ? "Brak centrali" : "Połączono"} · zmień
+          </a>
+        )}
       </header>
       <main className="station-main">
         {error && <div className="notice error">{error}</div>}

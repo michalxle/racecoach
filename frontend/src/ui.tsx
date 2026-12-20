@@ -191,11 +191,21 @@ export function PageIntro({
   );
 }
 
-/** Czy gra na stanowisku pokaże deszcz (publiczny Custom Shaders Patch go nie ma). */
+/** Czy deszczem na stanowisku da się sterować: WeatherFX zmienia samo niebo, RainFX także tor. */
 export const canRain = (station: Station) =>
-  !!station.simulated || !!station.state.capabilities?.includes("weather.rain");
+  !!station.simulated ||
+  !!station.state.capabilities?.some((c) =>
+    ["weather.rain", "weather.csp"].includes(c),
+  );
 export const NO_RAIN =
-  "to stanowisko nie obsługuje deszczu (w grze brakuje modułu RainFX)";
+  "to stanowisko nie zmienia pogody (w grze brakuje Custom Shaders Patch)";
+/** Stanowisko z samym WeatherFX. */
+export const skyOnly = (station: Station) =>
+  !station.simulated &&
+  canRain(station) &&
+  !station.state.capabilities?.includes("weather.rain");
+export const SKY_ONLY =
+  "deszcz zmieni tylko niebo i światło, bez kropel i mokrego toru (WeatherFX)";
 
 export const weatherText = (v?: WeatherValues | null) =>
   v

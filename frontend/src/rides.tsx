@@ -27,7 +27,7 @@ import type {
   Lap,
   PlanItem,
 } from "./types";
-import { Badge, Button, Dialog, NO_RAIN, weatherName } from "./ui";
+import { Badge, Button, Dialog, NO_RAIN, SKY_ONLY, weatherName } from "./ui";
 import type { Page } from "./ui";
 
 type Notify = (text: string, error?: boolean) => void;
@@ -51,8 +51,9 @@ type RideStation = {
   name: string;
   description: string;
   blocked: string;
-  /** Czy gra na stanowisku pokaże deszcz */
+  /** Czy deszczem da się sterować; sky_only = zmienia się samo niebo */
   rain: boolean;
+  sky_only?: boolean;
   /** Co na tym stanowisku nie zadziała – zwykłymi słowami */
   notes: string[];
 };
@@ -526,6 +527,7 @@ export function TraineeRide({
             rainBlocked={
               chosen && !chosen.rain ? `${chosen.name}: ${NO_RAIN}` : ""
             }
+            rainNote={chosen?.sky_only ? `${chosen.name}: ${SKY_ONLY}` : ""}
             extra={
               <StationPick ride={ride} value={station} onChange={setStation} />
             }
@@ -685,6 +687,7 @@ export function InstructorRide({
             onClose={() => setQuick(false)}
             submitLabel="Uruchom grę"
             rainBlocked={here.rain ? "" : `${here.name}: ${NO_RAIN}`}
+            rainNote={here.sky_only ? `${here.name}: ${SKY_ONLY}` : ""}
             onSubmit={async (body) => {
               await post("/ride/quick", {
                 station_id: stationId,

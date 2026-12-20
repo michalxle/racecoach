@@ -1,6 +1,6 @@
 /** Zarządzanie stanowiskiem: nazwa i opis, podgląd i zmiana tokenu, usunięcie. */
 import { useState } from "react";
-import { Copy, Eye, EyeOff, KeyRound, Trash2 } from "lucide-react";
+import { Copy, Eye, EyeOff, KeyRound, Trash2, Unplug } from "lucide-react";
 import { api } from "./api";
 import { confirmDialog } from "./dialogs";
 import type { Action } from "./runs";
@@ -66,6 +66,38 @@ export function StationManage({
       setVisible(true);
       setNote(
         "Nowy token zapisany. Wpisz go na stanowisku – stary już nie działa.",
+      );
+    } catch (e) {
+      setError((e as Error).message);
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function disconnect() {
+    if (
+      !(await confirmDialog({
+        title: `Odłączyć ${station.name}?`,
+        text: station.online
+          ? "Komputer zapomni adres i token tej centrali. Przejazdy zostają w historii. Ponowne połączenie wymaga wpisania tokenu na stanowisku."
+          : "Stanowisko jest wyłączone, więc unieważnimy jego token. Po włączeniu poprosi o adres i nowy token. Przejazdy zostają w historii.",
+        confirm: "Odłącz",
+        danger: true,
+      }))
+    )
+      return;
+    setError("");
+    setBusy(true);
+    try {
+      const { online } = await api<{ online: boolean }>(`${base}/disconnect`, {
+        method: "POST",
+        body: "{}",
+      });
+      setToken(null);
+      setNote(
+        online
+          ? "Stanowisko się odłącza. Za chwilę pokaże ekran połączenia."
+          : "Token unieważniony. Stanowisko po włączeniu poprosi o nowy.",
       );
     } catch (e) {
       setError((e as Error).message);
@@ -228,6 +260,14 @@ export function StationManage({
                 onClick={() => void rotate()}
               >
                 <KeyRound size={14} /> Wygeneruj nowy token
+              </button>
+              <button
+                type="button"
+                className="button secondary small"
+                disabled={busy}
+                onClick={() => void disconnect()}
+              >
+                <Unplug size={14} /> Odłącz od tej centrali
               </button>
             </div>
             <p className="muted small">

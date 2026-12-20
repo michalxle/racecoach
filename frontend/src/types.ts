@@ -264,8 +264,17 @@ export type Station = {
   version?: "" | "current" | "different";
   simulated: number;
   last_seen: number | null;
+  /** Pogoda wybrana dla stanowiska: sam WeatherFX albo wersja z RainFX; null = bez wyboru. */
+  weather_choice?: "weatherfx" | "rainfx" | null;
   state: {
     game: string;
+    /** Przejazd odtwarzany teraz w grze. */
+    replay?: {
+      attempt_id: string;
+      title: string;
+      driver: string;
+      cameras?: boolean;
+    } | null;
     hardware: Hardware;
     telemetry?: Sample;
     error?: string;
@@ -351,6 +360,16 @@ export type RaceInfo = {
     gap_ms: number | null;
   }[];
   qualify_ends?: number | null;
+  /** Kary nałożone przez samą grę, które jeszcze trwają. */
+  game_penalties?: {
+    attempt_id: string;
+    name: string;
+    type: string;
+    param: number;
+    /** Czy da się ją zdjąć z panelu (AssettoServer). */
+    liftable: boolean;
+    title: string;
+  }[];
 };
 export type RaceResult = {
   position: number;

@@ -10,7 +10,7 @@ import "./style.css";
 type Tile = {
   id: string;
   name: string;
-  state: "offline" | "free" | "preparing" | "driving";
+  state: "offline" | "free" | "preparing" | "driving" | "replay";
   attempt_id: string | null;
   driver: string | null;
   title: string | null;
@@ -51,6 +51,7 @@ const STATE = {
   free: "Wolne",
   preparing: "Przygotowanie",
   driving: "Jedzie",
+  replay: "Analiza przejazdu",
 };
 
 function Queue({ stations }: { stations: Tile[] }) {
@@ -86,7 +87,12 @@ function StationTile({ s }: { s: Tile }) {
           <em>{s.driver ? STATE[s.state] : "Czeka"}</em>
         )}
       </header>
-      {s.driver ? (
+      {s.state === "replay" ? (
+        <>
+          <h2>{s.driver || "Przejazd"}</h2>
+          <p>Oglądamy przejazd{s.title ? ` · ${s.title}` : ""}</p>
+        </>
+      ) : s.driver ? (
         <>
           <h2>{s.driver}</h2>
           <p>{[s.track, s.title].filter(Boolean).join(" · ")}</p>
