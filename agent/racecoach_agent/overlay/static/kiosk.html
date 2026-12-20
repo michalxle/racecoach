@@ -5,36 +5,50 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>RaceCoach – stanowisko</title>
 <style>
-  :root { --accent: #e77942; --green: #3dd68c; --red: #ff6b6b; --muted: #9aa1ab; --mono: "Cascadia Mono", Consolas, ui-monospace, monospace; }
+  :root { --night: #080c12; --card: #111722; --line: #1f2836; --blue: #0f4ff5; --blue-light: #7da2ff; --brand: #f5283c;
+    --green: #3dd68c; --red: #ff6b78; --muted: #a9b2bf;
+    --display: "Avenir Next Condensed", Bahnschrift, "Roboto Condensed", "Arial Narrow", sans-serif;
+    --digits: "DIN Alternate", Bahnschrift, "Roboto Condensed", sans-serif; }
   * { box-sizing: border-box; }
-  html, body { margin: 0; height: 100%; background: #0e1013; color: #f2f4f6; font-family: "Segoe UI", "DM Sans", system-ui, sans-serif; }
-  body { display: grid; grid-template-rows: auto 1fr auto; gap: 2vh; padding: 3vh 3vw; }
+  html, body { margin: 0; height: 100%; background: var(--night); color: #fff; font-family: "Segoe UI", system-ui, sans-serif; }
+  body { display: grid; grid-template-rows: auto auto 1fr auto; gap: 2vh; padding: 2.5vh 3vw; }
+  .logo { display: flex; align-items: center; gap: 9px; color: #fff; }
+  .logo b { font: 700 23px/1 var(--digits); font-stretch: semi-condensed; letter-spacing: 1.5px; transform: skewX(-12deg); }
+  .slash { display: flex; align-items: center; gap: 12px; font-weight: 600; letter-spacing: 1.6px; text-transform: uppercase; color: #fff; }
+  .slash::before { content: ""; width: 15px; height: 15px; transform: skewX(-18deg);
+    background: linear-gradient(90deg, var(--brand) 0 42%, transparent 42% 58%, var(--brand) 58%); }
+  h1 { font-family: var(--display); font-stretch: condensed; font-style: italic; font-synthesis: style; font-weight: 800; }
+  .top { display: flex; justify-content: space-between; align-items: center; gap: 2vw; }
+  #clock { font: 600 clamp(16px, 2.6vh, 30px)/1 var(--digits); color: var(--muted); }
   header { display: flex; justify-content: space-between; align-items: flex-end; gap: 2vw; flex-wrap: wrap; }
-  .eyebrow { color: var(--accent); font-weight: 700; letter-spacing: .12em; font-size: clamp(12px, 1.4vh, 18px); text-transform: uppercase; }
-  h1 { margin: .4vh 0 0; font-size: clamp(28px, 6vh, 72px); line-height: 1.05; }
+  .slash { font-size: clamp(12px, 1.5vh, 18px); }
+  h1 { margin: 1vh 0 0; font-size: clamp(32px, 7vh, 84px); line-height: 1.05; }
   .sub { color: var(--muted); font-size: clamp(14px, 2.2vh, 26px); margin-top: .6vh; }
-  .state { font-size: clamp(14px, 2.2vh, 26px); padding: .6vh 1.2vw; border-radius: 999px; background: #1f232a; }
+  .state { font-size: clamp(14px, 2vh, 24px); font-weight: 600; padding: .7vh 1.2vw; border-radius: 7px; background: var(--blue); }
+  .idle .state { background: #1b2330; color: var(--muted); }
   main { display: grid; grid-template-columns: 1.3fr 1fr; gap: 2vw; min-height: 0; }
-  .card { background: #171a1f; border-radius: 16px; padding: 2.5vh 2vw; min-height: 0; }
-  .k { color: var(--muted); font-size: clamp(12px, 1.8vh, 20px); text-transform: uppercase; letter-spacing: .08em; }
-  .big { font-family: var(--mono); font-weight: 700; font-size: clamp(48px, 13vh, 170px); line-height: 1; margin: 1vh 0 2vh; }
-  .delta { font-family: var(--mono); font-weight: 700; font-size: clamp(32px, 7vh, 90px); }
+  .card { background: var(--card); border: 1px solid var(--line); border-radius: 12px; padding: 2.5vh 2vw; min-height: 0; }
+  .k { color: var(--muted); font-size: clamp(12px, 1.7vh, 20px); font-weight: 600; text-transform: uppercase; letter-spacing: 1px; }
+  .big, .delta, .grid .v { font-family: var(--digits); font-stretch: semi-condensed; font-variant-numeric: tabular-nums; }
+  .big { font-weight: 700; font-size: clamp(52px, 14vh, 184px); line-height: 1; margin: 1vh 0 2vh; }
+  .delta { font-weight: 700; font-size: clamp(34px, 7.5vh, 96px); line-height: 1.2; }
   .delta.neg { color: var(--green); } .delta.pos { color: var(--red); }
-  .grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 1.5vw; margin-top: 2vh; }
-  .grid .v { font-family: var(--mono); font-size: clamp(20px, 4vh, 52px); font-weight: 600; }
+  .grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 1.5vw; margin-top: 2vh; padding-top: 2vh; border-top: 1px solid var(--line); }
+  .grid .v { font-size: clamp(20px, 4.2vh, 54px); font-weight: 600; }
   .side { display: flex; flex-direction: column; gap: 2vh; min-height: 0; }
-  .msg { font-size: clamp(18px, 3.4vh, 40px); line-height: 1.3; }
-  .msg.fresh { color: var(--accent); }
-  .tips { font-size: clamp(15px, 2.4vh, 28px); line-height: 1.35; display: flex; flex-direction: column; gap: 1.2vh; }
-  .tip { display: flex; gap: 1vw; } .tip b { color: var(--accent); flex: none; }
-  footer { color: var(--muted); font-size: clamp(12px, 1.6vh, 18px); display: flex; justify-content: space-between; }
-  .idle main { opacity: .45; }
+  .msg { font-size: clamp(18px, 3.2vh, 38px); line-height: 1.3; margin-top: .6vh; }
+  .fresh-card { border-color: var(--blue); box-shadow: inset 4px 0 0 var(--blue); }
+  .tips { font-size: clamp(15px, 2.4vh, 28px); line-height: 1.35; display: flex; flex-direction: column; gap: 1.2vh; margin-top: .6vh; }
+  .tip { display: flex; gap: 1vw; } .tip b { color: var(--blue-light); flex: none; font-family: var(--digits); }
+  footer { color: var(--muted); font-size: clamp(12px, 1.6vh, 18px); }
+  .idle main { opacity: .6; }
 </style>
 </head>
 <body class="idle">
+<div class="top"><span class="logo"><svg viewBox="0 0 52 44" width="40" height="34" aria-hidden="true"><path fill="#ff2d43" d="M24 0c14 0 24 9 27 21l1 6H31c-4 0-6-2-6-5s2-5 6-5h13C40 9 33 5 24 5 11 5 4 13 4 24c0 5 1 9 3 12l14 8 22-4 6-9H30c-8 0-13-4-13-9s5-9 13-9h18C44 4 35 0 24 0Z"/><path fill="#ff2d43" d="M24 2C10 2 1 11 1 24c0 5 1 10 4 13l16 6 22-5 5-8H30c-7 0-11-3-11-8s4-8 11-8h17C42 6 34 2 24 2Z"/></svg><b>RACECOACH</b></span><span id="clock"></span></div>
 <header>
   <div>
-    <div class="eyebrow" id="eyebrow">RaceCoach</div>
+    <div class="slash" id="eyebrow">Stanowisko</div>
     <h1 id="driver">Stanowisko gotowe</h1>
     <div class="sub" id="combo">Czekam na sesję od instruktora…</div>
   </div>
@@ -58,7 +72,7 @@
     <div class="card" style="flex:1;overflow:auto"><div class="k" id="tips-k">Wskazówki</div><div class="tips" id="tips">Pojawią się po okrążeniu.</div></div>
   </section>
 </main>
-<footer><span>RaceCoach – ekran stanowiska</span><span id="clock"></span></footer>
+<footer>Ekran stanowiska</footer>
 <script>
 'use strict';
 const $ = (s) => document.querySelector(s);
@@ -73,7 +87,7 @@ async function tick() {
     const s = st.session || {}, lv = st.live || {};
     document.body.classList.toggle('idle', !st.active);
     $('#driver').textContent = st.active ? (s.trainee || 'Kursant') : 'Stanowisko gotowe';
-    $('#eyebrow').textContent = st.active ? (s.exercise || 'Sesja treningowa') : 'RaceCoach';
+    $('#eyebrow').textContent = st.active ? (s.exercise || 'Sesja treningowa') : 'Stanowisko';
     $('#combo').textContent = st.active ? [s.track, s.car].filter(Boolean).join(' · ') : 'Czekam na sesję od instruktora…';
     $('#state').textContent = st.active ? (names[st.state] || st.state) : 'bez sesji';
     const race = st.race;
@@ -91,7 +105,7 @@ async function tick() {
     $('#goal').textContent = s.goal || s.plan_item || '—';
     const m = st.message;
     $('#msg').textContent = m ? m.text : 'Brak wiadomości.';
-    if (m && m.id !== msgId) { msgId = m.id; $('#msg').classList.add('fresh'); setTimeout(() => $('#msg').classList.remove('fresh'), 10000); }
+    if (m && m.id !== msgId) { msgId = m.id; $('#msg').parentNode.classList.add('fresh-card'); setTimeout(() => $('#msg').parentNode.classList.remove('fresh-card'), 10000); }
     const t = st.tips;
     if (t) {
       $('#tips-k').textContent = `Wskazówki po okrążeniu ${t.lap_no}`;

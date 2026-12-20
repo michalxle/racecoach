@@ -71,7 +71,7 @@ def _acUpdate(deltaT):
 def _on_render(deltaT):
     # pasek: środek = 0, pełna szerokość = ±1 s
     x0, y0, w, h = 14, H - 20, W - 28, 10
-    ac.glColor4f(0.16, 0.18, 0.22, 1)
+    ac.glColor4f(0.14, 0.19, 0.26, 1)
     ac.glQuad(x0, y0, w, h)
     if delta is not None:
         frac = min(abs(delta) / 1000.0, 1.0) * (w / 2.0)

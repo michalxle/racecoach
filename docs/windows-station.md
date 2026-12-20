@@ -309,7 +309,7 @@ stanowiska do serwera. Wezwanie można odwołać (poza samym przeładowaniem).
 (od kilkudziesięciu do ponad tysiąca metrów przed zjazdem), dlatego agent liczy prawdziwy zjazd: pierwszy punkt,
 w którym linia wychodzi poza krawędź jezdni zapisaną w `fast_lane.ai`. Od tego punktu jest liczona odległość
 „BOKS → 350 m”, a minimapa pokazuje tylko aleję z podpisami **WJAZD** i **BOKS** (własne stanowisko).
-W grze (CSP) aplikacja RaceCoach Ghost maluje na asfalcie pomarańczowe strzałki: dojazd z toru do alei i aleję
+W grze (CSP) aplikacja RaceCoach Ghost maluje na asfalcie żółte strzałki: dojazd z toru do alei i aleję
 do stanowiska, które ma obrys na ziemi. Tak samo działa w sesji indywidualnej i grupowej. Tor bez osobnej alei
 (np. tory do drag racingu) albo bez `pit_lane.ai` – zostaje komunikat bez strzałek.
 

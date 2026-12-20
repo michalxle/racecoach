@@ -479,7 +479,7 @@ function drawPitPath(px, pz, ini, rot, k, ox, oy) {
     return [ox + (mx * c0 - mz * s0) * k, oy + (mx * s0 + mz * c0) * k];
   };
   ctx.save();
-  ctx.strokeStyle = '#ff8c26';
+  ctx.strokeStyle = '#ffc24d';
   ctx.lineWidth = 4;
   ctx.lineCap = 'round';
   ctx.lineJoin = 'round';
@@ -500,15 +500,15 @@ function drawPitPath(px, pz, ini, rot, k, ox, oy) {
   ctx.restore();
 }
 function pitLabel(x, y, text) {
-  ctx.fillStyle = '#ff8c26';
+  ctx.fillStyle = '#ffc24d';
   ctx.beginPath(); ctx.arc(x, y, 5, 0, Math.PI * 2); ctx.fill();
   ctx.font = 'bold 10px Segoe UI, sans-serif';
   ctx.textAlign = 'left';
   ctx.textBaseline = 'middle';
   const w = ctx.measureText(text).width + 8;
-  ctx.fillStyle = 'rgba(20,22,26,.85)';
+  ctx.fillStyle = 'rgba(8,12,18,.88)';
   ctx.fillRect(x + 8, y - 8, w, 16);
-  ctx.fillStyle = '#ffb16b';
+  ctx.fillStyle = '#ffd68a';
   ctx.fillText(text, x + 12, y);
 }
 // Pozostali uczestnicy sesji grupowej (pozycje z centrali, ok. 1 raz/s).
@@ -527,7 +527,7 @@ function drawRivals(px, pz, ini, rot, k, ox, oy, W, H) {
     // Kierowca poza kadrem: kropka przy krawędzi minimapy w jego kierunku.
     x = Math.min(W - 7, Math.max(7, x));
     y = Math.min(H - 7, Math.max(7, y));
-    ctx.fillStyle = '#5aa9ff';
+    ctx.fillStyle = '#e8f2ff';
     ctx.strokeStyle = '#04121f';
     ctx.lineWidth = 2;
     ctx.beginPath(); ctx.arc(x, y, 6, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
@@ -539,10 +539,10 @@ function drawRivals(px, pz, ini, rot, k, ox, oy, W, H) {
   }
 }
 function drawCornerBadge(x, y, num) {
-  ctx.fillStyle = '#e77942';
+  ctx.fillStyle = '#3f74ff';
   ctx.beginPath(); ctx.arc(x, y, 10, 0, Math.PI * 2); ctx.fill();
-  ctx.fillStyle = '#1d0f07';
-  ctx.font = 'bold 12px Segoe UI, sans-serif';
+  ctx.fillStyle = '#ffffff';
+  ctx.font = 'bold 12px Bahnschrift, Segoe UI, sans-serif';
   ctx.textAlign = 'center';
   ctx.textBaseline = 'middle';
   ctx.fillText(String(num), x, y + 0.5);
@@ -568,7 +568,7 @@ function drawRefMap(s) {
   const W = 240, H = 240;
   ctx.clearRect(0, 0, W, H);
   if (!ref || s == null) {
-    ctx.fillStyle = '#9aa1ab';
+    ctx.fillStyle = '#a9b2bf';
     ctx.font = '13px Segoe UI, sans-serif';
     ctx.textAlign = 'center';
     ctx.fillText(CENTRAL ? 'Minimapa widoczna' : 'Mapa pojawi się po', W / 2, H / 2 - 8);
@@ -602,7 +602,7 @@ function drawRefMap(s) {
     const a = at(k), b = at(k + 1);
     const edge = Math.min(k - from, to - k) / 12;
     ctx.globalAlpha = Math.max(0.1, Math.min(1, edge));
-    ctx.strokeStyle = '#4a515c';
+    ctx.strokeStyle = '#4a5568';
     ctx.lineWidth = Math.max(12, 14 * scale);
     ctx.beginPath(); ctx.moveTo(a[0], a[1]); ctx.lineTo(b[0], b[1]); ctx.stroke();
   }
@@ -631,7 +631,7 @@ function drawRefMap(s) {
   }
   const pitPath = st && st.pit && st.pit.path;
   if (pitPath && pitPath.x && pitPath.x.length > 1) {
-    ctx.strokeStyle = '#ff8c26';
+    ctx.strokeStyle = '#ffc24d';
     ctx.lineWidth = 4;
     ctx.setLineDash([8, 6]);
     ctx.beginPath();

@@ -20,7 +20,7 @@ SIZE = 256
 PAD = 8
 BACK_M, AHEAD_M = 120.0, 380.0
 ROAD_M = 12.0
-PIT = (1.0, 0.55, 0.15, 1)
+PIT = (1.0, 0.76, 0.30, 1)
 
 window = 0
 info_label = 0

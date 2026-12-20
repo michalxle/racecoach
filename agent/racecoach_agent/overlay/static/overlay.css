@@ -1,17 +1,21 @@
 /* Nakładki RaceCoach: okno nad grą, podgląd i edytor układu w panelu, drugi monitor / OBS. */
 :root {
-  --accent: #e77942;
-  --accent-ink: #1d0f07;
+  --accent: #3f74ff;
+  --accent-text: #8fb0ff;
+  --accent-ink: #fff;
+  --brand: #f5283c;
+  --warn: #ffc24d;
   --green: #3dd68c;
-  --red: #ff6b6b;
-  --muted: #9aa1ab;
-  --border: #2a2f37;
+  --red: #ff6b78;
+  --muted: #a9b2bf;
+  --border: #243043;
   --font: "Segoe UI", "DM Sans", system-ui, -apple-system, sans-serif;
-  --font-mono: "Cascadia Mono", Consolas, "JetBrains Mono", ui-monospace, monospace;
+  --digits: "DIN Alternate", Bahnschrift, "Roboto Condensed", sans-serif;
+  --display: "Avenir Next Condensed", Bahnschrift, "Roboto Condensed", "Arial Narrow", sans-serif;
 }
-html, body { margin: 0; height: 100%; overflow: hidden; background: #20252c; color: #f2f4f6; font-family: var(--font); font-size: 14px; }
+html, body { margin: 0; height: 100%; overflow: hidden; background: #080c12; color: #fff; font-family: var(--font); font-size: 14px; }
 body.transparent, html.transparent { background: transparent; }
-.mono { font-family: var(--font-mono); }
+.mono, .delta-num { font-family: var(--digits); font-stretch: semi-condensed; font-variant-numeric: tabular-nums; }
 .muted { color: var(--muted); }
 .small { font-size: 12px; }
 #scene { position: fixed; inset: 0; }
@@ -21,38 +25,43 @@ body:not(.scene) #scene { display: none; }
 
 #bar { position: fixed; bottom: 12px; left: 50%; transform: translateX(-50%); z-index: 20; display: flex; flex-wrap: wrap;
   gap: 10px 16px; align-items: center; max-width: calc(100% - 32px); padding: 10px 14px; border-radius: 12px;
-  background: rgba(19, 22, 26, .94); border: 1px solid var(--border); transition: opacity .3s; }
+  background: rgba(8, 12, 18, .95); border: 1px solid var(--border); transition: opacity .3s; }
 #bar.hidden { opacity: 0; pointer-events: none; }
 .bar-group { display: flex; flex-wrap: wrap; gap: 8px 12px; align-items: center; }
 .tgl { display: inline-flex; align-items: center; gap: 6px; cursor: pointer; font-size: 13px; min-height: 32px; }
 .tgl input { width: 16px; height: 16px; accent-color: var(--accent); }
-.btn { min-height: 32px; padding: 0 12px; border-radius: 8px; border: 1px solid #3a404a; background: #262b33; color: #f2f4f6; cursor: pointer; font: inherit; }
+.btn { min-height: 32px; padding: 0 14px; border-radius: 7px; border: 1px solid #33415a; background: #151d2a; color: #fff; font-weight: 600; cursor: pointer; font: inherit; }
 .btn:hover { border-color: var(--accent); }
 
-.widget { position: absolute; transform: scale(var(--k, 1)); transform-origin: 0 0; background: rgba(10, 12, 15, .84);
-  border-radius: 12px; padding: 12px 14px; color: #f2f4f6; cursor: grab; user-select: none; touch-action: none;
+.widget { position: absolute; transform: scale(var(--k, 1)); transform-origin: 0 0; background: rgba(8, 12, 18, .86);
+  border-radius: 10px; padding: 12px 14px; color: #fff; cursor: grab; user-select: none; touch-action: none;
   box-shadow: 0 6px 24px rgba(0, 0, 0, .35); }
 body.game #bar { display: none; }
 body.game .widget { cursor: default; pointer-events: none; }
 .widget.dragging { cursor: grabbing; outline: 2px solid var(--accent); }
 .widget[hidden] { display: none; }
-.w-title { display: flex; justify-content: space-between; gap: 10px; font-size: 11px; letter-spacing: .8px;
-  color: #aeb4bd; font-weight: 600; margin-bottom: 6px; text-transform: uppercase; }
-.w-title.accent { color: var(--accent); }
+.w-title { display: flex; gap: 10px; font-size: 11px; letter-spacing: 1.2px;
+  color: var(--muted); font-weight: 600; margin-bottom: 6px; text-transform: uppercase; }
+/* Znak nowego wyglądu: dwa czerwone ukośniki przed nagłówkiem okienka. */
+.w-title::before { content: ""; flex: none; align-self: center; width: 10px; height: 10px; transform: skewX(-18deg);
+  background: linear-gradient(90deg, var(--brand) 0 42%, transparent 42% 58%, var(--brand) 58%); }
+.w-title > :last-child:not(:first-child), .w-title > span.muted { margin-left: auto; }
+.w-title.accent { color: #fff; }
 
 #w-delta { width: 230px; }
-.delta-num { font-family: var(--font-mono); font-weight: 700; font-size: 40px; line-height: 1.1; text-align: center; }
+.delta-num { font-weight: 700; font-size: 40px; line-height: 1.1; text-align: center; }
 .delta-num.neg { color: var(--green); }
 .delta-num.pos { color: var(--red); }
-.delta-bar { position: relative; height: 10px; border-radius: 5px; background: #2a2f37; margin-top: 8px; overflow: hidden; }
+.delta-bar { position: relative; height: 10px; border-radius: 5px; background: #243043; margin-top: 8px; overflow: hidden; }
 .delta-bar i { position: absolute; top: 0; bottom: 0; }
-.delta-bar .mid { position: absolute; left: 50%; top: -2px; bottom: -2px; width: 2px; background: #c4c9d0; }
+.delta-bar .mid { position: absolute; left: 50%; top: -2px; bottom: -2px; width: 2px; background: #c9d2de; }
 
 #w-times { width: 250px; }
 .t-cur { font-weight: 700; font-size: 32px; }
 .t-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 6px; margin-top: 6px; font-size: 13px; }
-.t-grid .k { color: #aeb4bd; font-size: 11px; }
-.t-grid .best { color: #c792ff; }
+.t-grid .k { color: var(--muted); font-size: 11px; }
+.t-grid .mono { font-size: 15px; }
+.t-grid .best { color: #c9a2ff; }
 
 #w-map { padding: 8px; }
 #w-map canvas { display: block; width: 240px; height: 240px; }
@@ -60,29 +69,29 @@ body.game .widget { cursor: default; pointer-events: none; }
 #w-tips { width: 340px; }
 #w-tips.fresh, #w-msg.fresh { outline: 2px solid var(--accent); }
 .tips-body { display: flex; flex-direction: column; gap: 8px; font-size: 14px; line-height: 1.4; }
-.tips-sum { color: #c4c9d0; font-size: 13px; }
+.tips-sum { color: #c9d2de; font-size: 13px; }
 .tip { display: flex; gap: 10px; align-items: flex-start; }
 .tip .num { flex: none; width: 26px; height: 26px; border-radius: 50%; background: var(--accent); color: var(--accent-ink);
   font-weight: 700; display: flex; align-items: center; justify-content: center; font-size: 13px; }
 
 #w-msg { width: 320px; }
-.msg-goal { font-size: 13px; color: #c4c9d0; }
+.msg-goal { font-size: 13px; color: #c9d2de; }
 .msg-text { font-size: 17px; line-height: 1.4; margin-top: 4px; }
 .msg-text:empty, .msg-goal:empty, .msg-pit:empty { display: none; }
-.msg-pit { font-size: 24px; font-weight: 800; color: var(--accent); letter-spacing: .04em; margin: 2px 0 6px; }
+.msg-pit { font-size: 24px; font-weight: 800; color: var(--warn); letter-spacing: .04em; margin: 2px 0 6px; }
 
 .t-void { margin-top: 8px; padding-top: 6px; border-top: 1px solid var(--border); display: grid; grid-template-columns: 1fr auto;
-  gap: 0 8px; font-size: 12px; color: #ffb16b; }
+  gap: 0 8px; font-size: 12px; color: var(--warn); }
 .t-void[hidden] { display: none; }
-.t-void small { grid-column: 1 / -1; color: #aeb4bd; }
+.t-void small { grid-column: 1 / -1; color: var(--muted); }
 
 /* Zasłona na czas przeładowania gry w boksie: zamiast pulpitu zdjęcie toru i odliczanie */
-#curtain { position: fixed; inset: 0; z-index: 50; background: #0c0f13 center / cover no-repeat; display: flex; align-items: flex-end; }
+#curtain { position: fixed; inset: 0; z-index: 50; background: #080c12 center / cover no-repeat; display: flex; align-items: flex-end; }
 #curtain[hidden] { display: none; }
 .curtain-shade { position: absolute; inset: 0; background: linear-gradient(90deg, rgba(8,10,13,.94) 0%, rgba(8,10,13,.72) 45%, rgba(8,10,13,.35) 100%); }
 .curtain-box { position: relative; width: calc(560px * var(--k, 1)); max-width: 80vw; padding: 0 0 12vh 7vw; font-size: calc(18px * var(--k, 1)); }
-.curtain-brand { color: var(--accent); font-weight: 800; letter-spacing: .08em; text-transform: uppercase; font-size: .8em; }
-.curtain-box h1 { margin: .2em 0; font-size: 2.6em; line-height: 1.1; }
+.curtain-brand { color: #fff; font: 700 1.2em/1 var(--digits); letter-spacing: 1.5px; text-transform: uppercase; transform: skewX(-12deg); }
+.curtain-box h1 { margin: .2em 0; font: italic 800 3em/1.1 var(--display); font-stretch: condensed; font-synthesis: style; }
 .curtain-box p { margin: 0 0 1em; color: #d5dae0; line-height: 1.5; }
 .curtain-count { font-size: 6em; font-weight: 800; line-height: 1; }
 .curtain-count:empty { display: none; }
@@ -96,7 +105,7 @@ body.game .widget { cursor: default; pointer-events: none; }
 
 /* Odliczanie startu wyścigu */
 .countdown { position: fixed; left: 50%; top: 28%; transform: translate(-50%, -50%); pointer-events: none;
-  font: 800 0/1 'Segoe UI', sans-serif; color: #fff; text-shadow: 0 4px 18px rgba(0,0,0,.7); text-align: center; }
-.countdown.wait { font-size: 30px; padding: 10px 22px; border-radius: 12px; background: rgba(10,20,30,.65); }
-.countdown.count { font-size: 140px; color: #ffcf4d; }
+  font: italic 800 0/1 var(--display); font-stretch: condensed; color: #fff; text-shadow: 0 4px 18px rgba(0,0,0,.7); text-align: center; }
+.countdown.wait { font-size: 30px; padding: 10px 22px; border-radius: 12px; background: rgba(8,12,18,.8); }
+.countdown.count { font-size: 140px; color: var(--warn); }
 .countdown.go { font-size: 110px; color: #3dd68c; }

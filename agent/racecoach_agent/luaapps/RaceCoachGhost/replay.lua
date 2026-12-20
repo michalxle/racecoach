@@ -178,7 +178,7 @@ function M.hud()
   if not M.active then return false end
   local size = ui.windowSize()
   local y = size.y - 84
-  ui.drawRectFilled(vec2(0, y), size, rgbm(0, 0, 0, 0.55))
+  ui.drawRectFilled(vec2(0, y), size, rgbm(0.031, 0.047, 0.071, 0.82))
   if not M.state then
     ui.dwriteDrawText('RaceCoach: ' .. (M.status ~= '' and M.status or 'wczytywanie') .. '…', 22, vec2(24, y + 24), rgbm.colors.white)
     return true
@@ -186,15 +186,15 @@ function M.hud()
   local s, from, last = M.state, data.t[1], data.t[#data.t]
   ui.dwriteDrawText((data.driver or 'Kursant') .. '  ·  okrążenie ' .. (s.lap + 1), 20, vec2(24, y + 12), rgbm.colors.white)
   ui.dwriteDrawText(string.format('%s / %s   %s%s', clockText(clock - from), clockText(last - from), modes[mode],
-    speed ~= 1 and string.format('   ×%g', speed) or ''), 15, vec2(24, y + 42), rgbm(0.8, 0.85, 0.9, 1))
+    speed ~= 1 and string.format('   ×%g', speed) or ''), 15, vec2(24, y + 42), rgbm(0.66, 0.7, 0.75, 1))
   local gear = s.gear < 0 and 'R' or s.gear == 0 and 'N' or tostring(s.gear)
   ui.dwriteDrawText(string.format('%d km/h', s.speed), 26, vec2(size.x / 2 - 120, y + 18), rgbm.colors.white)
-  ui.dwriteDrawText(gear, 34, vec2(size.x / 2 + 20, y + 12), rgbm(1, 0.6, 0.2, 1))
+  ui.dwriteDrawText(gear, 34, vec2(size.x / 2 + 20, y + 12), rgbm(0.49, 0.64, 1, 1))
   local bar = size.x / 2 + 70
-  ui.drawRectFilled(vec2(bar, y + 22), vec2(bar + 140 * s.gas, y + 32), rgbm(0.2, 0.85, 0.4, 1))
-  ui.drawRectFilled(vec2(bar, y + 38), vec2(bar + 140 * s.brake, y + 48), rgbm(0.95, 0.25, 0.2, 1))
-  ui.dwriteDrawText('spacja pauza · ←→ 5 s · ↑↓ tempo · C kamera', 14, vec2(size.x - 330, y + 32), rgbm(0.8, 0.85, 0.9, 1))
-  ui.drawRectFilled(vec2(0, size.y - 4), vec2(size.x * (clock - from) / math.max(0.1, last - from), size.y), rgbm(1, 0.55, 0.15, 1))
+  ui.drawRectFilled(vec2(bar, y + 22), vec2(bar + 140 * s.gas, y + 32), rgbm(0.24, 0.84, 0.55, 1))
+  ui.drawRectFilled(vec2(bar, y + 38), vec2(bar + 140 * s.brake, y + 48), rgbm(0.96, 0.16, 0.24, 1))
+  ui.dwriteDrawText('spacja pauza · ←→ 5 s · ↑↓ tempo · C kamera', 14, vec2(size.x - 330, y + 32), rgbm(0.66, 0.7, 0.75, 1))
+  ui.drawRectFilled(vec2(0, size.y - 4), vec2(size.x * (clock - from) / math.max(0.1, last - from), size.y), rgbm(0.06, 0.31, 0.96, 1))
   return true
 end
 

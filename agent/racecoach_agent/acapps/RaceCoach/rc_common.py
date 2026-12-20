@@ -11,11 +11,11 @@ import os
 
 BASE = os.path.join("apps", "python", "RaceCoach")
 
-ACCENT = (0.91, 0.47, 0.26, 1.0)
+ACCENT = (0.56, 0.69, 1.0, 1.0)
 GREEN = (0.24, 0.84, 0.55, 1.0)
-RED = (1.0, 0.42, 0.42, 1.0)
-WHITE = (0.95, 0.96, 0.97, 1.0)
-GREY = (0.68, 0.71, 0.74, 1.0)
+RED = (1.0, 0.42, 0.47, 1.0)
+WHITE = (1.0, 1.0, 1.0, 1.0)
+GREY = (0.66, 0.70, 0.75, 1.0)
 
 
 class JsonFile:
@@ -177,10 +177,10 @@ def style_window(window, w, h):
     ac_mod.setTitle(window, "")
     ac_mod.drawBorder(window, 0)
     try:
-        ac_mod.setBackgroundColor(window, 0.04, 0.05, 0.06)
+        ac_mod.setBackgroundColor(window, 0.031, 0.047, 0.071)
     except Exception:
         pass
-    ac_mod.setBackgroundOpacity(window, 0.84)
+    ac_mod.setBackgroundOpacity(window, 0.86)
 
 
 def label(window, text, x, y, size, color=WHITE, w=None, align=None, bold=False):

@@ -2,8 +2,8 @@
 
 local M = {}
 
-local color = rgbm(1, 0.45, 0.05, 0.85)
-local boxFill = rgbm(1, 0.45, 0.05, 0.25)
+local color = rgbm(1, 0.72, 0.2, 0.85)
+local boxFill = rgbm(1, 0.72, 0.2, 0.25)
 local SPACING, BEHIND, AHEAD, APPROACH = 9, 3, 130, 250
 local LIFT = 0.035          -- tyle nad asfaltem, żeby strzałka nie migotała z nawierzchnią
 local lane, arrows = nil, {}

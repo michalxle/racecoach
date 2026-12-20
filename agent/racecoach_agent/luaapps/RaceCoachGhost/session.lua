@@ -4,7 +4,10 @@ local M = {}
 
 local CONFIRM_AFTER = 0.5  -- s: podwójne kliknięcie nie może od razu zakończyć jazdy
 local MENU_TIMEOUT = 15    -- s: pytanie bez pauzy (menu gry) znika samo
-local ORANGE, WHITE, GREY = rgbm(1, 0.55, 0.15, 1), rgbm(1, 1, 1, 1), rgbm(0.78, 0.83, 0.9, 1)
+-- Kolory i czcionka jak w panelu.
+local BLUE, SLATE, RED = rgbm(0.06, 0.31, 0.96, 1), rgbm(0.106, 0.149, 0.22, 1), rgbm(0.96, 0.16, 0.24, 1)
+local WHITE, GREY = rgbm(1, 1, 1, 1), rgbm(0.66, 0.7, 0.75, 1)
+local TITLE = 'Bahnschrift:@System;Weight=Bold;Style=Italic;Stretch=Condensed'
 
 local base, ride
 local asked, paused, sent = nil, false, nil
@@ -109,7 +112,7 @@ end
 local function choice(x, y, w, h, text, color)
   local from, to = vec2(x, y), vec2(x + w, y + h)
   local hovered = ui.rectHovered(from, to, false)
-  ui.drawRectFilled(from, to, rgbm(color.r, color.g, color.b, hovered and 0.95 or 0.75), 6)
+  ui.drawRectFilled(from, to, hovered and rgbm(color.r + 0.08, color.g + 0.08, math.min(1, color.b + 0.08), 1) or color, 7)
   ui.dwriteDrawTextClipped(text, h * 0.36, from, to, ui.Alignment.Center, ui.Alignment.Center, false, WHITE)
   return hovered and ui.mouseClicked()
 end
@@ -121,24 +124,34 @@ function M.hud()
   ui.drawRectFilled(vec2(0, 0), size, rgbm(0, 0, 0, 0.6))
   local w, h = math.min(660 * k, size.x - 40), 260 * k
   local x, y = (size.x - w) / 2, (size.y - h) / 2
-  local function line(text, font, top, color)
+  local function line(text, font, top, color, face)
+    if face then ui.pushDWriteFont(face) end
     ui.dwriteDrawTextClipped(text, font * k, vec2(x + 16, y + top * k), vec2(x + w - 16, y + (top + font * 1.6) * k),
       ui.Alignment.Center, ui.Alignment.Center, false, color)
+    if face then ui.popDWriteFont() end
   end
-  ui.drawRectFilled(vec2(x, y), vec2(x + w, y + h), rgbm(0.07, 0.1, 0.14, 0.97), 10)
-  ui.drawRectFilled(vec2(x, y), vec2(x + w, y + 5 * k), ORANGE)
+  ui.drawRectFilled(vec2(x, y), vec2(x + w, y + h), rgbm(0.031, 0.047, 0.071, 0.97), 12)
+  ui.drawRect(vec2(x, y), vec2(x + w, y + h), rgbm(0.14, 0.19, 0.26, 1), 12)
+  for i = 0, 1 do   -- dwa czerwone ukośniki ze znaku RaceCoach
+    local left, top = size.x / 2 + (i * 12 - 11) * k, y + 18 * k
+    ui.pathLineTo(vec2(left + 4 * k, top))
+    ui.pathLineTo(vec2(left + 11 * k, top))
+    ui.pathLineTo(vec2(left + 7 * k, top + 14 * k))
+    ui.pathLineTo(vec2(left, top + 14 * k))
+    ui.pathFillConvex(RED)
+  end
   if sent then
-    line('Kończymy jazdę', 32, 76, WHITE)
+    line('Kończymy jazdę', 38, 70, WHITE, TITLE)
     line('Zapisujemy przejazd, gra zaraz się zamknie.', 18, 138, GREY)
     return true
   end
-  line('Zakończyć jazdę?', 32, 26, WHITE)
-  line('Przejechane okrążenia są zapisane.', 18, 84, GREY)
+  line('Zakończyć jazdę?', 38, 32, WHITE, TITLE)
+  line('Przejechane okrążenia są zapisane.', 17, 92, GREY)
   local back = buttons.RACECOACH_PAUSE:configured() and 'przycisk pauzy' or 'Esc'
-  line('Jeszcze raz ten sam przycisk kończy, ' .. back .. ' wraca do jazdy.', 18, 118, GREY)
+  line('Jeszcze raz ten sam przycisk kończy, ' .. back .. ' wraca do jazdy.', 17, 121, GREY)
   local half, top = (w - 60 * k) / 2, y + h - 80 * k
-  if choice(x + 20 * k, top, half, 56 * k, 'Zakończ', ORANGE) then finish() end
-  if choice(x + 40 * k + half, top, half, 56 * k, 'Wróć do jazdy', rgbm(0.3, 0.38, 0.47, 1)) then close(true) end
+  if choice(x + 20 * k, top, half, 56 * k, 'Zakończ', BLUE) then finish() end
+  if choice(x + 40 * k + half, top, half, 56 * k, 'Wróć do jazdy', SLATE) then close(true) end
   if not paused and ui.keyboardButtonPressed(ui.KeyIndex.Escape, false) then close(false) end
   return true
 end

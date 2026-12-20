@@ -2971,7 +2971,7 @@ label.toggle-archived input {
   height: min(72vh, 820px);
   border: 0;
   border-radius: 0 0 10px 10px;
-  background: #0d161d;
+  background: var(--night);
 }
 @media (max-width: 720px) {
   .station-main {
