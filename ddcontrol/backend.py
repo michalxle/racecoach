@@ -70,6 +70,7 @@ class Backend(QObject):
         self._active: BaseLink | None = None
         self._info: DeviceInfo | None = None
         self._settings: dict[str, int] = {}
+        self._ride = ""   # program, który prowadzi jazdę na tej samej bazie
         self._dirty = False
         self._position = 0.0
         self._torque = 0.0
@@ -172,6 +173,7 @@ class Backend(QObject):
     def _on_connected(self, link: BaseLink, info: DeviceInfo) -> None:
         firmware_changed = self.firmwareId != link.spec.id
         self._active, self._info = link, info
+        self._ride = getattr(link, "ride_by", None) or ""   # zdarzenie "shared" bywa przed "connected"
         self._store.set("lastFirmware", link.spec.id)
         self._dirty = False
         self.dirtyChanged.emit()
@@ -184,6 +186,7 @@ class Backend(QObject):
 
     def _on_disconnected(self, silent: bool = False) -> None:
         self._active, self._info = None, None
+        self._ride = ""
         self._settings = {}
         self._position = self._torque = 0.0
         self._clip_hist.clear()
@@ -201,6 +204,9 @@ class Backend(QObject):
             self._settings = dict(ev.data)
             self.settingsChanged.emit()
             self.profileStatusChanged.emit()
+        elif ev.kind == "shared":
+            self._ride = ev.data["ride"] or ""
+            self.baseChanged.emit()
         elif ev.kind == "saved":
             self._dirty = False
             self.dirtyChanged.emit()
@@ -274,6 +280,11 @@ class Backend(QObject):
     @Property(bool, notify=baseChanged)
     def baseConnected(self) -> bool:
         return self._info is not None
+
+    @Property(str, notify=baseChanged)
+    def baseRide(self) -> str:
+        """Program, który prowadzi teraz jazdę na tej bazie (pusty = brak jazdy)."""
+        return self._ride
 
     @Property(bool, notify=baseChanged)
     def baseSimulated(self) -> bool:
@@ -462,7 +473,7 @@ class Backend(QObject):
         if self._active is None or self.spec.action(action_id) is None:
             return
         self._active.run_action(action_id)
-        if self.spec.action(action_id).ends_session:
+        if self.spec.action(action_id).ends_session and not self._ride:   # w czasie jazdy sterownik odmówi i poda powód
             message, kind = ACTION_TOASTS.get(action_id, ("Wykonano", "info"))
             self.toast.emit(message, kind)
 

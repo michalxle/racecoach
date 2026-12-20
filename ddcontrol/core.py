@@ -219,6 +219,10 @@ class BaseLink:
     def _do_action(self, dev, action_id: str) -> None:
         raise NotImplementedError
 
+    def _blocked(self, dev, action_id: str) -> str:
+        """Powód, dla którego akcji nie można teraz wykonać (pusty = można)."""
+        return ""
+
     def _close(self, dev) -> None:
         try:
             dev.close()
@@ -282,6 +286,10 @@ class BaseLink:
                 resync_at = time.monotonic() + RESYNC_DELAY
 
             for action_id in actions:
+                reason = self._blocked(dev, action_id)
+                if reason:
+                    self.events.put(Event("error", reason))
+                    continue
                 self._do_action(dev, action_id)
                 action = self.spec.action(action_id)
                 if action_id == "save":

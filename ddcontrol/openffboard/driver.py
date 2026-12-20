@@ -11,7 +11,7 @@ import logging
 import time
 
 from ..core import Action, BaseLink, DeviceInfo, Event, Field, FirmwareSpec, LiveState, Section
-from . import protocol as p
+from . import protocol as p, share
 from .simulator import SimulatedOpenFFBoard
 
 log = logging.getLogger(__name__)
@@ -304,6 +304,7 @@ def find_port() -> str | None:
 
 class OpenFFBoardLink(BaseLink):
     spec = SPEC
+    client_name = "DD Control"   # tak widzą ten program inne programy korzystające z tej samej bazy
 
     def __init__(self, simulate: bool = False, port_factory=None) -> None:
         super().__init__(simulate)
@@ -321,6 +322,9 @@ class OpenFFBoardLink(BaseLink):
         self._live_keys = [k for k, f in self._fields.items() if f.live]
         self._port_name = ""
         self._estop = False
+        self._ride: dict | None = None       # jazda zgłoszona przez ten program (set_ride)
+        self._ride_sent: dict | None = None
+        self._shared_state: tuple = ()
 
     # --- wejście/wyjście ----------------------------------------------------------------
 
@@ -339,7 +343,34 @@ class OpenFFBoardLink(BaseLink):
         if port is None:
             return None
         self._port_name = port
-        return serial.Serial(port, 115200, timeout=0, write_timeout=0.5)
+        return share.open_base(lambda: serial.Serial(port, 115200, timeout=0, write_timeout=0.5),
+                               self.client_name, self._fields)
+
+    # --- wspólna baza ---------------------------------------------------------------------
+
+    def set_ride(self, policy: dict | None) -> None:
+        """Jazda: do odwołania inne programy zmienią tylko komendy z policy["set"], nie wyżej niż policy["max"]."""
+        self._ride = policy
+
+    @property
+    def ride_by(self) -> str | None:
+        """Program, który zgłosił trwającą jazdę (None, gdy nikt albo ten program)."""
+        return self._shared_state[1] if self._shared_state else None
+
+    def _sync_shared(self, dev) -> None:
+        if not isinstance(dev, (share.Host, share.Guest)):
+            return
+        if self._ride is not self._ride_sent:
+            self._ride_sent = self._ride
+            dev.set_ride(self._ride)
+        state = (tuple(dev.names), dev.ride)
+        if state != self._shared_state:
+            self._shared_state = state
+            self.events.put(Event("shared", {"names": list(state[0]), "ride": state[1]}))
+
+    def _blocked(self, dev, action_id: str) -> str:
+        ride = getattr(dev, "ride", None)
+        return f"Trwa jazda w programie {ride} – ta czynność będzie możliwa po jej zakończeniu" if ride else ""
 
     def _send(self, dev, commands: list[str]) -> None:
         for chunk in p.batches(commands):
@@ -398,6 +429,10 @@ class OpenFFBoardLink(BaseLink):
         if self._capture is not None:
             self._capture.append(reply)
         key = reply.key
+        if reply.value == share.BLOCKED:
+            if reply.is_set:
+                self.events.put(Event("error", "Trwa jazda – tego ustawienia nie można teraz zmienić"))
+            return
         if reply.is_set:
             if not reply.ok:
                 self.events.put(Event("error", f"Płytka odrzuciła {reply.command}"))
@@ -408,10 +443,10 @@ class OpenFFBoardLink(BaseLink):
             self._pos = reply.int_value()
         elif key == "axis.0.curtorque":
             self._torque = reply.int_value()
-        elif key in self._fields and not self._awaiting:
+        elif key in self._fields and not (self._awaiting and key in self._awaiting[0]):
             # niezamówiona odpowiedź: firmware rozgłasza zmianę zrobioną innym interfejsem (np. HID)
             value = reply.int_value()
-            if value is not None and self._settings.get(key) != value:
+            if value is not None and key in self._settings and self._settings[key] != value:
                 self._settings[key] = value
                 self.events.put(Event("settings", dict(self._settings)))
         if key == "axis.0.power":
@@ -426,6 +461,9 @@ class OpenFFBoardLink(BaseLink):
     # --- BaseLink ---------------------------------------------------------------------
 
     def _handshake(self, dev):
+        self._ride_sent, self._shared_state = None, ()
+        self._settings = {}
+        self._sync_shared(dev)
         if hasattr(dev, "reset_input_buffer"):
             dev.reset_input_buffer()
         sysinfo = self._query(dev, ["sys.0.swver", "sys.0.hwtype", "sys.0.main", "sys.0.lsactive"], 1.5)
@@ -454,7 +492,8 @@ class OpenFFBoardLink(BaseLink):
                 ("Tryb (main)", _MAIN_CLASSES.get(main, str(main))),
                 ("Sterownik silnika", f"MotorXDrive (wersja {fwrev or 'sprzed 2026-10-23'})" if "xdrive.0" in active
                  else f"nieaktywny (axis.drvtype = {settings.get('axis.0.drvtype', '?')})"),
-                ("Połączenie", "Symulacja" if simulated else f"USB CDC ({self._port_name})"),
+                ("Połączenie", "Symulacja" if simulated else f"przez program {dev.via}" if getattr(dev, "via", "")
+                 else f"USB CDC ({self._port_name})"),
             ])
         return info, settings
 
@@ -520,6 +559,7 @@ class OpenFFBoardLink(BaseLink):
         return dict(settings)
 
     def _poll(self, dev) -> LiveState | None:
+        self._sync_shared(dev)
         if self._console:
             self._run_console(dev)
         now = time.monotonic()

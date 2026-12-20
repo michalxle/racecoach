@@ -6,6 +6,7 @@ PageBase {
     id: page
 
     NoBaseBanner {}
+    RideBanner {}
 
     ForceBudgetCard {
         Layout.fillWidth: true

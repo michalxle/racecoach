@@ -62,6 +62,12 @@ sys.0.lsactive?          ->  [sys.0.lsactive?|Axis:axis:0:2561:0\n...]
 - Pozycja i moment są odpytywane ~60 razy na sekundę (`axis.0.curpos?`, `axis.0.curtorque?`).
 - **Windows pozwala otworzyć port COM tylko jednemu programowi**, więc DD Control i OpenFFBoard
   Configurator nie mogą działać jednocześnie. Oba programy dalej obsługują ten sam firmware.
+- **DD Control i program stanowiska RaceCoach mogą działać naraz** (`openffboard/share.py`). Program, który
+  pierwszy otworzy port, udostępnia bazę drugiemu przez `127.0.0.1:31397`. Zmiana w jednym od razu
+  pojawia się w drugim, a po zamknięciu pierwszego drugi przejmuje port w ok. 1 s. Firmware bez zmian.
+- **W czasie jazdy w RaceCoach** DD Control zmienia tylko pola Force Feedback, a moc do limitu stanowiska.
+  Zapis w bazie, kalibracja, test, środek, restart, DFU, kasowanie zatrzymania awaryjnego i ustawienia
+  silnika są zablokowane. Po jeździe RaceCoach przywraca wartości sprzed niej.
 
 ### Kontrakt komend `xdrive` (do zaimplementowania w firmware)
 
@@ -103,6 +109,7 @@ ddcontrol/
 ├─ openffboard/
 │  ├─ protocol.py    komendy tekstowe i parser odpowiedzi [cmd|wartość]
 │  ├─ driver.py      opis ustawień OpenFFBoard + połączenie przez port COM
+│  ├─ share.py       wspólne połączenie z bazą dla DD Control i RaceCoach
 │  └─ simulator.py   wirtualna płytka udająca port szeregowy
 ├─ ffbeast/
 │  ├─ protocol.py    struktury i raporty HID FFBeast
