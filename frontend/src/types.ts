@@ -240,7 +240,12 @@ export type Station = {
     voice?: { engine: string; problem: string } | null;
   };
   /** Kursant zalogowany na ekranie stanowiska. */
-  session?: { trainee_id: string; trainee_name: string; since: number } | null;
+  session?: {
+    trainee_id: string;
+    trainee_name: string;
+    role: User["role"];
+    since: number;
+  } | null;
   queue?: QueueEntry[];
   attempt: null | {
     id: string;
@@ -350,6 +355,8 @@ export type Attempt = {
   note: string;
   config: Record<string, unknown>;
   result: { decision?: string };
+  /** Przejazd instruktora – można go udostępnić kursantom. */
+  by_instructor?: boolean;
 };
 export type WeatherValues = { rain: number; wetness: number; water: number };
 export type WeatherRow = {

@@ -17,6 +17,7 @@ import {
 import { api, date, lapTime } from "./api";
 import { AttemptCoach } from "./coaching";
 import { confirmDialog, askText, Tip } from "./dialogs";
+import { ReferencePick, ShareLap } from "./references";
 import { GameReplayDialog, ReplayBar } from "./gamereplay";
 import type { ReplayTarget } from "./gamereplay";
 import { LapTimes, reasonText } from "./laprules";
@@ -279,6 +280,7 @@ export function Report({
   action,
   sync,
   toolbar,
+  notify = () => {},
 }: {
   data: Data;
   selectedId: string;
@@ -292,9 +294,14 @@ export function Report({
   sync?: ReviewSync | null;
   /** Dodatkowy pasek nad wyborem przejazdu (np. wspólna analiza w panelu instruktora). */
   toolbar?: ReactNode;
+  notify?: (text: string, error?: boolean) => void;
 }) {
   const candidates = data.attempts.filter((a) => a.sample_count > 10),
-    attempt = candidates.find((a) => a.id === selectedId) || candidates[0];
+    // Udostępnione okrążenie instruktora kursant wybiera sam; na początek widzi własny przejazd.
+    attempt =
+      candidates.find((a) => a.id === selectedId) ||
+      candidates.find((a) => a.trainee_id !== "reference") ||
+      candidates[0];
   const [referenceId, setReferenceId] = useState(""),
     [lap, setLap] = useState(""),
     [referenceLap, setReferenceLap] = useState(""),
@@ -564,6 +571,17 @@ export function Report({
           </Button>
         )}
         {privileged &&
+          attempt?.by_instructor &&
+          analysis &&
+          ["completed", "interrupted"].includes(attempt.status) && (
+            <ShareLap
+              attempt={attempt}
+              lap={analysis.lap}
+              trainees={data.trainees}
+              notify={notify}
+            />
+          )}
+        {privileged &&
           attempt &&
           analysis &&
           ["completed", "interrupted"].includes(attempt.status) && (
@@ -659,7 +677,9 @@ export function Report({
               </select>
             </label>
             <label>
-              Porównaj z (wzorzec lub inny kursant)
+              {privileged
+                ? "Porównaj z (wzorzec lub inny kursant)"
+                : "Porównaj z"}
               <select
                 value={ref?.id || ""}
                 onChange={(e) => {
@@ -712,6 +732,14 @@ export function Report({
                 ))}
               </select>
             </label>
+            {!privileged && !sync && !attempt.by_instructor && (
+              <ReferencePick
+                track={attempt.scenario.track_id}
+                layout={attempt.scenario.layout}
+                car={attempt.scenario.car}
+                notify={notify}
+              />
+            )}
           </div>
           {error && (
             <div className="notice error" role="alert">

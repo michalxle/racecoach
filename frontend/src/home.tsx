@@ -9,6 +9,7 @@ import {
   SlidersHorizontal,
 } from "lucide-react";
 import { date, post } from "./api";
+import { Backups } from "./backups";
 import type { Data, User } from "./types";
 import { Logo } from "./nav";
 import { Badge, canRain, Empty, Button, PageIntro } from "./ui";
@@ -152,14 +153,16 @@ const commandNames: Record<string, string> = {
 export function Integrations({
   data,
   onModal,
+  notify,
 }: {
   data: Data;
   onModal: (m: Modal) => void;
+  notify: (text: string, error?: boolean) => void;
 }) {
   const real = data.stations.filter((s) => !s.simulated);
   return (
     <>
-      <PageIntro title="Integracje i dziennik">
+      <PageIntro title="Integracje, kopie i dziennik">
         <Button secondary onClick={() => onModal({ kind: "pair" })}>
           <Plus size={16} />
           Dodaj stanowisko
@@ -203,6 +206,7 @@ export function Integrations({
           </span>
         </div>
       </div>
+      <Backups notify={notify} />
       <section className="panel">
         <div className="panel-heading">
           <h2>Dziennik poleceń</h2>

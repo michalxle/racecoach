@@ -44,6 +44,7 @@ const toReview = (data: Data) =>
       ["completed", "interrupted"].includes(a.status) &&
       a.sample_count > 0 &&
       a.trainee_id !== "reference" &&
+      !a.by_instructor &&
       !a.result?.decision &&
       a.created > Date.now() / 1000 - 14 * 86400,
   );

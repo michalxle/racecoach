@@ -1,5 +1,6 @@
 /** Sterowanie Assetto Corsa: osie, przyciski i siła zwrotna jak w Content Managerze.
- *  Instruktor edytuje profil stanowiska (sprzęt), kursant – swoje ustawienia nakładane na profil stanowiska. */
+ *  Instruktor edytuje profil stanowiska albo konfigurację wspólną dla wielu stanowisk, kursant – swoje ustawienia, zapamiętane
+ *  osobno dla każdego modelu kierownicy i pedałów i nakładane na profil stanowiska. */
 import { useEffect, useMemo, useRef, useState } from "react";
 import type { ReactNode } from "react";
 import {
@@ -30,9 +31,16 @@ import type { Data } from "./types";
 import { WheelBase } from "./wheelbase";
 import type { Wheel } from "./wheelbase";
 import { WheelGate } from "./wheelaccess";
+import { NewWheelWizard } from "./newwheel";
+import { ConfigManager, useStationConfigs } from "./stationconfigs";
 import { Button, Empty, PageIntro } from "./ui";
 
-type Device = { name: string; product_guid: string };
+type Device = {
+  name: string;
+  product_guid: string;
+  buttons?: number;
+  axes?: number;
+};
 type Profile = { devices: Device[]; sections: Sections; wheel?: Wheel };
 type StationItem = {
   id: string;
@@ -318,16 +326,33 @@ export function ControlsPage({
   notify: (text: string, error?: boolean) => void;
   onDirty: (dirty: boolean) => void;
   /** Ekran stanowiska: sterowanie w grze tego stanowiska bez logowania, a własne i baza DD po zalogowaniu. */
-  screen?: { user: { id: string; name: string } | null; login: ReactNode };
+  screen?: {
+    user: { id: string; name: string; role: string } | null;
+    login: ReactNode;
+    /** Podłączona kierownica jest dla tej osoby nowa. */
+    newWheel: boolean;
+    /** Po zapisaniu ustawień nowej kierownicy. */
+    changed: () => Promise<void>;
+  };
 }) {
   // Sterowanie w grze na stanowisku jest otwarte; tylko baza DD czeka na zgodę instruktora.
   const choosing = privileged || !!screen;
+  // Instruktor na stanowisku zmienia także bazę DD, bez prośby o zgodę.
+  const teacher = privileged || screen?.user?.role === "instructor";
   const [hardware, setHardware] = useState(false);
   const [stations, setStations] = useState<StationItem[]>([]);
   const [stationId, setStationId] = useState("");
-  const [mode, setMode] = useState<"station" | "trainee">(
-    choosing ? "station" : "trainee",
+  const [mode, setMode] = useState<"station" | "trainee" | "config">(
+    choosing && !screen?.newWheel ? "station" : "trainee",
   );
+  const [configs, reloadConfigs] = useStationConfigs(privileged);
+  const [configId, setConfigId] = useState("");
+  /** Konfiguracja, z której korzysta wybrane stanowisko – wtedy jego własnych ustawień nie edytujemy. */
+  const [assigned, setAssigned] = useState<{ id: string; name: string } | null>(
+    null,
+  );
+  const [newWheel, setNewWheel] = useState<string | null>(null);
+  const [wizard, setWizard] = useState(false);
   const [traineeId, setTraineeId] = useState(
     screen ? (screen.user?.id ?? "") : privileged ? "" : selfId,
   );
@@ -365,11 +390,13 @@ export function ControlsPage({
   };
   useEffect(() => {
     if (!stationId) return setBase(null);
-    api<{ profile: Profile | null }>(
-      `/stations/${encodeURIComponent(stationId)}/controls`,
-    )
+    api<{
+      profile: Profile | null;
+      config: { id: string; name: string } | null;
+    }>(`/stations/${encodeURIComponent(stationId)}/controls`)
       .then((r) => {
         setBase(r.profile);
+        setAssigned(r.config);
         if (mode === "station")
           setOwn(r.profile ?? { devices: [], sections: {} });
         setDirty(false);
@@ -377,21 +404,54 @@ export function ControlsPage({
       .catch(() => setBase(null));
     setLive(null);
     setPreview(false);
-  }, [stationId, mode]);
+  }, [stationId, mode, configs]);
   useEffect(() => {
-    if (mode !== "trainee" || !traineeId) return;
-    api<{ overrides: Profile | null }>(
-      `/trainees/${encodeURIComponent(traineeId)}/controls`,
-    )
+    if (mode !== "config") return;
+    setOwn({ devices: [], sections: {} });
+    setDirty(false);
+    if (!configId) return;
+    let current = true;
+    api<{ profile: Profile }>(`/station-configs/${configId}`)
+      .then((r) => current && setOwn(r.profile))
+      .catch((e: Error) => notify(e.message, true));
+    return () => {
+      current = false;
+    };
+  }, [mode, configId, notify]);
+  const station = stations.find((s) => s.id === stationId);
+  // Ustawienia kursanta zależą od podłączonego sprzętu, więc po jego zmianie wczytują się inne.
+  const hardwareKey = (station?.controllers ?? [])
+    .map((c) => `${c.product_guid}/${c.buttons}/${c.axes}`)
+    .join();
+  const traineePath = `/trainees/${encodeURIComponent(traineeId)}/controls?station_id=${encodeURIComponent(stationId)}`;
+  const unsaved = useRef(false);
+  unsaved.current = dirty;
+  const loadedFor = useRef("");
+  useEffect(() => {
+    if (mode !== "trainee" || !traineeId) {
+      setNewWheel(null);
+      loadedFor.current = "";
+      return;
+    }
+    // Zmiana sprzętu w trakcie edycji nie może skasować niezapisanych zmian tej samej osoby.
+    if (unsaved.current && loadedFor.current === traineePath) return;
+    let current = true;
+    api<{ overrides: Profile | null; new_wheel: string | null }>(traineePath)
       .then((r) => {
+        if (!current) return;
+        loadedFor.current = traineePath;
         setOwn(r.overrides ?? { devices: [], sections: {} });
+        setNewWheel(r.new_wheel);
         setDirty(false);
       })
-      .catch(() => setOwn({ devices: [], sections: {} }));
-  }, [mode, traineeId]);
+      .catch(() => current && setOwn({ devices: [], sections: {} }));
+    return () => {
+      current = false;
+    };
+  }, [mode, traineePath, traineeId, hardwareKey]);
 
   const shown = useMemo(
-    () => (mode === "station" ? own : merge(base, own)),
+    () => (mode === "trainee" ? merge(base, own) : own),
     [mode, own, base],
   );
   const latest = useRef(shown);
@@ -524,7 +584,7 @@ export function ControlsPage({
   // Kursant odpowiada za swoje przypisania, nie za powtórzenia w profilu stanowiska.
   const repeated = duplicates(shown.sections).filter(
     (group) =>
-      mode === "station" ||
+      mode !== "trainee" ||
       group.some((u) => own.sections[u.section]?.[u.field] !== undefined),
   );
   const repeatedText = repeated
@@ -534,8 +594,8 @@ export function ControlsPage({
     )
     .join("; ");
 
-  async function save() {
-    if (repeated.length)
+  async function save(profile = own) {
+    if (profile === own && repeated.length)
       return notify(
         `Nie zapisano. Jeden przycisk lub klawisz może mieć tylko jedną funkcję. ${repeatedText}`,
         true,
@@ -544,19 +604,52 @@ export function ControlsPage({
       const path =
         mode === "station"
           ? `/stations/${encodeURIComponent(stationId)}/controls`
-          : `/trainees/${encodeURIComponent(traineeId)}/controls`;
-      await api(path, { method: "PUT", body: JSON.stringify(own) });
+          : mode === "config"
+            ? `/station-configs/${configId}`
+            : traineePath;
+      await api(path, { method: "PUT", body: JSON.stringify(profile) });
       setDirty(false);
-      if (mode === "station") setBase(own);
+      if (mode === "station") setBase(profile);
+      if (mode === "trainee") {
+        setOwn(profile);
+        setNewWheel(null);
+        void screen?.changed();
+      }
       notify(
-        "Zapisano. Sterowanie trafi do gry przy następnym uruchomieniu sesji.",
+        mode === "config"
+          ? `Zapisano konfigurację. Stanowiska, które z niej korzystają: ${configs.find((c) => c.id === configId)?.stations.length ?? 0}.`
+          : "Zapisano. Sterowanie trafi do gry przy następnym uruchomieniu sesji.",
       );
     } catch (e) {
       notify((e as Error).message, true);
     }
   }
 
-  const station = stations.find((s) => s.id === stationId);
+  /** Przyciski z kreatora nowej kierownicy dołączone do własnych ustawień; zajęte zwalniamy we wcześniejszych. */
+  async function saveWizard(sections: Sections, devices: Device[]) {
+    let next = own.sections;
+    for (const [section, values] of Object.entries(sections)) {
+      const result = assign(next, section, values);
+      next = result.sections;
+      for (const o of result.others)
+        next = {
+          ...next,
+          [o.section]: { ...next[o.section], [o.field]: "-1" },
+        };
+    }
+    setWizard(false);
+    await save({
+      ...own,
+      sections: next,
+      devices: [
+        ...own.devices.filter(
+          (d) => !devices.some((x) => x.product_guid === d.product_guid),
+        ),
+        ...devices,
+      ],
+    });
+  }
+
   const boundAxis = (id: string) => {
     const s = shown.sections[id] ?? {};
     return s.JOY && s.JOY !== "-1" && s.AXLE && s.AXLE !== "-1"
@@ -609,7 +702,7 @@ export function ControlsPage({
 
   /** Baza DD: instruktor bez ograniczeń, kursant po zgodzie instruktora. */
   const wheelBase = (settings: ReactNode) =>
-    privileged ? (
+    teacher ? (
       settings
     ) : (
       <WheelGate key={traineeId} traineeId={traineeId} notify={notify}>
@@ -621,10 +714,15 @@ export function ControlsPage({
   useEffect(() => {
     if (!screen) return;
     setTraineeId(account ?? "");
-    if (!account) setMode("station");
+    setMode(account && screen.newWheel ? "trainee" : "station");
   }, [account]);
 
-  const canEdit = mode === "station" ? choosing && !!stationId : !!traineeId;
+  const canEdit =
+    mode === "station"
+      ? choosing && !!stationId && !assigned
+      : mode === "config"
+        ? !!configId
+        : !!traineeId;
   return (
     <>
       <PageIntro
@@ -632,11 +730,13 @@ export function ControlsPage({
         description={
           screen
             ? hardware
-              ? "Moc, kąt obrotu i efekty samej kierownicy. Ustawienia należą do Twojego konta i działają na każdym stanowisku z taką bazą."
+              ? teacher
+                ? "Moc, kąt obrotu i efekty samej kierownicy. Wybierz, czy ustawiasz całe stanowisko, czy swoje konto."
+                : "Moc, kąt obrotu i efekty samej kierownicy. Ustawienia należą do Twojego konta i działają na każdym stanowisku z taką bazą."
               : "Kierownica, pedały i przyciski w grze. Trafiają do gry przy następnym uruchomieniu jazdy."
             : privileged
-              ? "Przypisz osie i przyciski stanowiska albo popraw ustawienia kursanta. Trafiają do gry przed każdą jazdą, a po niej wraca poprzedni stan."
-              : "Ustaw kierownicę pod siebie. Twoje ustawienia działają na każdym stanowisku i włączają się same przy Twojej jeździe."
+              ? "Ustaw stanowisko, konfigurację wspólną dla wielu stanowisk albo kursanta. Ustawienia trafiają do gry przed każdą jazdą, a po niej wraca poprzedni stan."
+              : "Ustaw kierownicę pod siebie. Pamiętamy ustawienia każdej Twojej kierownicy i włączamy je same na stanowisku, które taką ma."
         }
       >
         <Button disabled={!dirty || !canEdit} onClick={() => void save()}>
@@ -662,7 +762,8 @@ export function ControlsPage({
                 leave(() => {
                   setHardware(id);
                   // Baza DD zapisuje się na koncie, nie w profilu stanowiska.
-                  if (screen.user) setMode(id ? "trainee" : "station");
+                  if (screen.user && !teacher)
+                    setMode(id ? "trainee" : "station");
                 })
               }
             >
@@ -672,7 +773,46 @@ export function ControlsPage({
         </div>
       )}
       {screen && hardware && !screen.user && screen.login}
-      {!hardware && (
+      {newWheel && !hardware && (
+        <div className="notice new-wheel">
+          <span>
+            <strong>Nowa kierownica: {newWheel}.</strong>{" "}
+            {privileged
+              ? "Ten kursant nie ma dla niej własnych ustawień, więc działa konfiguracja stanowiska."
+              : "Działa konfiguracja stanowiska. Możesz jechać od razu albo ustawić przyciski pod siebie; klawisze zostają Twoje."}
+          </span>
+          <button
+            type="button"
+            className="button small"
+            disabled={!station?.online || !!busy}
+            onClick={() => setWizard(true)}
+          >
+            <Gamepad2 size={14} />
+            Ustaw przyciski
+          </button>
+          <button
+            type="button"
+            className="text-button"
+            onClick={() => void save()}
+          >
+            Zostaw jak na stanowisku
+          </button>
+        </div>
+      )}
+      {wizard && (
+        <NewWheelWizard
+          name={newWheel ?? "Kierownica"}
+          capture={async () =>
+            (await runCommand(
+              `/stations/${encodeURIComponent(stationId)}/controls/capture`,
+              { kind: "button" },
+            )) as { device: Device; button: number }
+          }
+          onDone={saveWizard}
+          onClose={() => setWizard(false)}
+        />
+      )}
+      {(!hardware || teacher) && (
         <section className="panel controls-head">
           <div className="form-grid">
             {choosing && (
@@ -681,19 +821,24 @@ export function ControlsPage({
                 <select
                   value={mode}
                   onChange={(e) => {
-                    const next = e.target.value as "station" | "trainee";
+                    const next = e.target.value as typeof mode;
                     leave(() => setMode(next));
                   }}
                 >
                   <option value="station">
                     {screen
                       ? "To stanowisko (dla wszystkich)"
-                      : "Profil stanowiska (sprzęt, wspólny)"}
+                      : "Jedno stanowisko"}
                   </option>
+                  {privileged && (
+                    <option value="config">
+                      Konfiguracja (wspólna dla wielu stanowisk)
+                    </option>
+                  )}
                   {(!screen || screen.user) && (
                     <option value="trainee">
                       {screen
-                        ? `Moje ustawienia: ${screen.user?.name} (na każdym stanowisku)`
+                        ? `Moje ustawienia: ${screen.user?.name} (dla tej kierownicy)`
                         : "Ustawienia kursanta (nakładane przy jego jeździe)"}
                     </option>
                   )}
@@ -722,7 +867,7 @@ export function ControlsPage({
             {!screen && (
               <label>
                 Stanowisko{" "}
-                {mode === "trainee" ? "(do mapowania i podglądu)" : ""}
+                {mode !== "station" ? "(do mapowania i podglądu)" : ""}
                 <select
                   value={stationId}
                   onChange={(e) => {
@@ -740,11 +885,45 @@ export function ControlsPage({
               </label>
             )}
           </div>
+          {mode === "config" && (
+            <ConfigManager
+              configs={configs}
+              selected={configId}
+              onSelect={(id) => leave(() => setConfigId(id))}
+              stations={stations}
+              stationId={stationId}
+              reload={reloadConfigs}
+              notify={notify}
+            />
+          )}
+          {mode === "station" && assigned && (
+            <div className="notice new-wheel">
+              <span>
+                To stanowisko korzysta z konfiguracji{" "}
+                <strong>„{assigned.name}”</strong>.{" "}
+                {privileged
+                  ? "Zmiana w niej dotyczy wszystkich stanowisk, które jej używają."
+                  : "Zmienia ją instruktor w panelu. Swoje ustawienia zapiszesz po zalogowaniu."}
+              </span>
+              {privileged && (
+                <button
+                  type="button"
+                  className="button small"
+                  onClick={() => {
+                    setConfigId(assigned.id);
+                    setMode("config");
+                  }}
+                >
+                  Edytuj konfigurację
+                </button>
+              )}
+            </div>
+          )}
           <div className="controls-actions">
             {choosing && mode === "station" && (
               <Button
                 secondary
-                disabled={!stationId || !!busy}
+                disabled={!stationId || !!busy || !!assigned}
                 onClick={() => void importFromGame()}
               >
                 <Download size={15} />
@@ -763,9 +942,9 @@ export function ControlsPage({
           {mode === "trainee" && (
             <p className="muted">
               {screen
-                ? "Pola zaznaczone kolorem to Twoje ustawienia; pozostałe pochodzą ze stanowiska. Zapisane wczytają się same na każdym stanowisku, na którym pojedziesz."
+                ? "Pola zaznaczone kolorem to Twoje ustawienia; pozostałe pochodzą ze stanowiska. Zapamiętamy je osobno dla każdej kierownicy i wczytamy na każdym stanowisku z takim samym sprzętem."
                 : privileged
-                  ? "Pola zaznaczone kolorem to własne ustawienia kursanta; pozostałe pochodzą ze stanowiska."
+                  ? "Pola zaznaczone kolorem to własne ustawienia kursanta dla sprzętu tego stanowiska; pozostałe pochodzą ze stanowiska."
                   : "Pola zaznaczone kolorem to Twoje ustawienia; pozostałe pochodzą ze stanowiska. Żeby przypisać przycisk albo pedał, usiądź przy wybranym stanowisku, kliknij „Ustaw” i poruszaj nim."}
             </p>
           )}
@@ -805,6 +984,13 @@ export function ControlsPage({
         <section className="panel">
           <Empty title="Brak stanowiska">
             Zarejestruj stanowisko z grą, żeby mapować sterowanie.
+          </Empty>
+        </section>
+      ) : mode === "config" && !configId ? (
+        <section className="panel">
+          <Empty title="Wybierz albo utwórz konfigurację">
+            Konfiguracja łączy sterowanie w grze i ustawienia bazy DD. Limit
+            mocy zostaje osobny dla każdego stanowiska.
           </Empty>
         </section>
       ) : (
@@ -940,7 +1126,7 @@ export function ControlsPage({
                 online={!!stations.find((s) => s.id === stationId)?.online}
                 base={base?.wheel}
                 own={own.wheel}
-                mode={mode}
+                mode={mode === "trainee" ? "trainee" : "station"}
                 canEdit={canEdit}
                 run={runCommand}
                 notify={notify}

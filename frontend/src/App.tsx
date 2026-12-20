@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { MyAccount, OtherAccounts } from "./accounts";
+import { BackupWarning } from "./backups";
 import { chime, RideRequests, TraineeRide, useRide } from "./rides";
 import { WheelRequests } from "./wheelaccess";
 import { Activity, CheckCircle2, X } from "lucide-react";
@@ -352,6 +353,9 @@ export default function App() {
                 notify={notify}
               />
               <WheelRequests notify={notify} onNew={chime} />
+              {current !== "settings" && (
+                <BackupWarning onOpen={() => void setPage("settings")} />
+              )}
             </>
           )}
           {reviewed && (
@@ -461,6 +465,7 @@ export default function App() {
                   onModal={setModal}
                   pending={pending}
                   action={action}
+                  notify={notify}
                   onReference={(attempt, lap) =>
                     action(
                       `/exercises/${attempt.scenario.exercise_id}/reference`,
@@ -488,7 +493,7 @@ export default function App() {
                 />
               )}
               {current === "settings" && privileged && (
-                <Integrations data={data} onModal={setModal} />
+                <Integrations data={data} onModal={setModal} notify={notify} />
               )}
             </>
           )}

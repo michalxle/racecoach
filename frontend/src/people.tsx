@@ -407,6 +407,7 @@ export function Plans({
                         </span>
                         {!privileged && (
                           <StartPlanItem
+                            data={data}
                             item={item}
                             ride={ride}
                             reload={async () => {

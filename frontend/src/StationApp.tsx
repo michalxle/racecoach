@@ -1,4 +1,5 @@
 /** Ekran stanowiska (u agenta pod http://127.0.0.1:31399/stanowisko). Bez logowania: sterowanie w grze, nakładki i podgląd na żywo.
+ *  Instruktor po zalogowaniu jeździ bez próśb o zgodę i ustawia całe stanowisko.
  *  Po zalogowaniu kursanta: jazda z planu i szybki przejazd, jego przejazdy, analiza i ustawienia kierownicy za zgodą instruktora. */
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
@@ -25,15 +26,17 @@ import type { ReplayTarget } from "./gamereplay";
 import { Logo } from "./nav";
 import { LapTimes } from "./laprules";
 import { Plans } from "./people";
-import { RideSummary, TraineeRide, useRide } from "./rides";
+import { InstructorRide, RideSummary, TraineeRide, useRide } from "./rides";
 import { useReviewSync } from "./review";
 import type { Attempt, Data, Exercise, Plan, Track, User } from "./types";
 import { empty, Badge, Empty, modeName } from "./ui";
 
 type StationData = {
   station: { id: string; name: string };
-  /** Kursant zalogowany na tym stanowisku. */
+  /** Kursant albo instruktor zalogowany na tym stanowisku. */
   user: User | null;
+  /** Podłączona kierownica, której zalogowana osoba jeszcze nie ustawiała. */
+  new_wheel: string | null;
   /** Kto teraz jedzie. */
   driving: string | null;
   attempts: Attempt[];
@@ -106,8 +109,8 @@ function Login({
         </button>
       </form>
       <p className="muted">
-        To samo konto co w panelu kursanta. Po 30 minutach bez używania
-        stanowisko wyloguje Cię samo.
+        To samo konto co w panelu. Po 30 minutach bez używania stanowisko
+        wyloguje Cię samo.
       </p>
     </section>
   );
@@ -260,6 +263,7 @@ export default function StationApp() {
     setSelected("");
     await load();
   }
+  const teacher = user?.role === "instructor";
   const mine = (info?.attempts ?? []).filter((a) => a.trainee_id === user?.id);
   const ended = mine.find((a) => a.id === finished);
   const data: Data = useMemo(
@@ -388,28 +392,56 @@ export default function StationApp() {
                 onClose={() => setFinished("")}
               />
             )}
-            <TraineeRide
-              data={data}
-              ride={ride}
-              reload={reloadRide}
-              notify={notify}
-              onPage={(p) =>
-                p === "plans"
-                  ? document
-                      .querySelector(".plans-layout")
-                      ?.scrollIntoView({ behavior: "smooth" })
-                  : void open(p as Tab)
-              }
-            />
-            <Plans
-              data={data}
-              privileged={false}
-              onModal={() => {}}
-              refresh={loadAccount}
-              notify={notify}
-              ride={ride}
-              reloadRide={reloadRide}
-            />
+            {info?.new_wheel && (
+              <div className="notice new-wheel">
+                <span>
+                  <strong>Nowa kierownica – ustaw przyciski.</strong>{" "}
+                  {info.new_wheel}: działa konfiguracja stanowiska, więc możesz
+                  jechać od razu.
+                </span>
+                <button
+                  className="button small"
+                  onClick={() => void open("controls")}
+                >
+                  Ustaw
+                </button>
+              </div>
+            )}
+            {teacher && info && (
+              <InstructorRide
+                data={data}
+                ride={ride}
+                stationId={info.station.id}
+                reload={reloadRide}
+                notify={notify}
+              />
+            )}
+            {!teacher && (
+              <>
+                <TraineeRide
+                  data={data}
+                  ride={ride}
+                  reload={reloadRide}
+                  notify={notify}
+                  onPage={(p) =>
+                    p === "plans"
+                      ? document
+                          .querySelector(".plans-layout")
+                          ?.scrollIntoView({ behavior: "smooth" })
+                      : void open(p as Tab)
+                  }
+                />
+                <Plans
+                  data={data}
+                  privileged={false}
+                  onModal={() => {}}
+                  refresh={loadAccount}
+                  notify={notify}
+                  ride={ride}
+                  reloadRide={reloadRide}
+                />
+              </>
+            )}
           </>
         )}
         {tab === "controls" && info && (
@@ -419,7 +451,7 @@ export default function StationApp() {
             selfId=""
             notify={notify}
             onDirty={onDirty}
-            screen={{ user, login }}
+            screen={{ user, login, newWheel: !!info.new_wheel, changed: load }}
           />
         )}
         {tab === "attempts" && user && <ReplayBar />}
@@ -521,6 +553,7 @@ export default function StationApp() {
             onModal={() => {}}
             onReference={async () => {}}
             pending={false}
+            notify={notify}
             sync={
               shared
                 ? { incoming: review.incoming, publish: review.publish }

@@ -67,7 +67,7 @@ potrzebny jest własny reverse proxy HTTPS i `RACECOACH_SECURE_COOKIES=1`.
 - Czasy sekcji, lokalna delta, prędkości i punkt hamowania względem wzorca.
 - Trwałe wskazanie okrążenia wzorcowego ćwiczenia; kursant widzi zatwierdzony wzorzec
   bez prywatnej historii i notatek innego kursanta.
-- Eksport nagrania JSON i spójna kopia SQLite również przy aktywnym WAL.
+- Eksport nagrania JSON; codzienne kopie danych i odtwarzanie z panelu.
 - Adapter Windows: konfiguracja/start `acs.exe`, odczyt pamięci AC, lokalna kolejka offline.
 - Adapter bazy DD: ponowne wykorzystanie sterowników OpenFFBoard / FFBeast z `wheel-control`.
 - Generowanie konfiguracji i uruchamianie osobnej instalacji serwera AC do sesji grupowych.
@@ -90,6 +90,10 @@ potrzebny jest własny reverse proxy HTTPS i `RACECOACH_SECURE_COOKIES=1`.
 - **Pakiety stanowisk z panelu:** instalacja, naprawa i aktualizacja Custom Shaders Patch, nakładek, głosu i sterownika bazy DD
   na wybranym stanowisku albo na wszystkich, rozsyłanie wersji z deszczem, torów i aut z jednego pliku, instalacja AssettoServer na centrali oraz gotowość każdego stanowiska do sesji
   indywidualnej i grupowej. Opis: [URUCHOMIENIE-LOKALNE.md](URUCHOMIENIE-LOKALNE.md#pakiety-stanowisk-i-gotowość).
+- **Konfiguracje stanowisk:** jeden nazwany zestaw sterowania i ustawień bazy DD dla wielu stanowisk. Ustawienia kursanta są
+  pamiętane osobno dla każdego modelu kierownicy i pedałów.
+- **Instruktor na stanowisku:** loguje się tak jak kursant, jedzie bez próśb o zgodę i udostępnia swoje okrążenia wybranym
+  kursantom, a kursant wybiera, z czym porównuje następną jazdę.
 - **Ekran stanowiska** (`http://127.0.0.1:31399/stanowisko` na komputerze stanowiska): przejazdy osoby
   przy stanowisku, analiza, układ nakładek pod siebie oraz **wspólna analiza z instruktorem** – instruktor
   w Analizie wybiera „Pokaż na stanowisku”, obie strony widzą i zmieniają ten sam przejazd, sekcję i kursor.
@@ -309,7 +313,10 @@ logi i środowiska robocze są wykluczone z Git.
 .venv/bin/python -m racecoach.backup --data .local/live --output .local/backups/szkolenie.sqlite3
 ```
 
-Kopia zawiera dane kursantów i hashe kont. Przywracaj ją przy zatrzymanym serwerze.
+Centrala sama robi kopię raz dziennie i przed pierwszym uruchomieniem po aktualizacji; w panelu (**Więcej → Integracje
+i dziennik → Kopie danych**) zrobisz ją na żądanie, pobierzesz i odtworzysz. Powyższe polecenie służy skryptom.
+
+Kopia zawiera dane kursantów i hashe kont.
 Nie kopiuj samego głównego pliku SQLite w czasie pracy — aktualne dane mogą być w WAL.
 
 ## Testy i rozwój

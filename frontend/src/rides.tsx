@@ -16,6 +16,7 @@ import { api, date, post, statusNames } from "./api";
 import { carSettingsSummary, ExerciseForm } from "./content";
 import { askText, Tip } from "./dialogs";
 import { LapTimes } from "./laprules";
+import { ReferencePick } from "./references";
 import type {
   Attempt,
   CarSettings,
@@ -148,8 +149,10 @@ export function StartPlanItem({
   ride,
   reload,
   notify,
+  data,
 }: {
   item: PlanItem;
+  data: Data;
   ride: Ride | null;
   reload: () => Promise<void>;
   notify: Notify;
@@ -162,6 +165,8 @@ export function StartPlanItem({
     return null;
   if (item.mode === "multiplayer")
     return <span className="muted">Sesję grupową uruchamia instruktor</span>;
+  const exercise = data.exercises.find((e) => e.id === item.exercise_id);
+  const track = data.tracks.find((t) => t.id === exercise?.track_id);
   return (
     <>
       <button
@@ -203,6 +208,14 @@ export function StartPlanItem({
             }}
           >
             <StationPick ride={ride} value={station} onChange={setStation} />
+            {exercise && track && (
+              <ReferencePick
+                track={track.game_id}
+                layout={track.layout}
+                car={exercise.car}
+                notify={notify}
+              />
+            )}
             <p className="muted">
               Auto, tor i warunki pochodzą ze scenariusza instruktora.
               Sterowanie i siłę zwrotną weźmiemy z Twoich ustawień.
@@ -502,6 +515,162 @@ export function TraineeRide({
               await reload();
               setOpen(false);
               notify("Zgłoszenie wysłane do instruktora.");
+            }}
+          />
+        </Dialog>
+      )}
+    </section>
+  );
+}
+
+/** Instruktor zalogowany na stanowisku: scenariusz albo szybki przejazd od razu, bez prośby o zgodę. */
+export function InstructorRide({
+  data,
+  ride,
+  stationId,
+  reload,
+  notify,
+}: {
+  data: Data;
+  ride: Ride | null;
+  stationId: string;
+  reload: () => Promise<void>;
+  notify: Notify;
+}) {
+  const [quick, setQuick] = useState(false),
+    [exercise, setExercise] = useState(""),
+    [busy, setBusy] = useState(false);
+  const here = ride?.stations.find((s) => s.id === stationId);
+  if (!ride || !here) return null;
+  const scenarios = data.exercises.filter((e) => !e.archived);
+  const start = async (action: () => Promise<unknown>, done: string) => {
+    setBusy(true);
+    try {
+      await action();
+      await reload();
+      notify(done);
+    } catch (e) {
+      notify((e as Error).message, true);
+    } finally {
+      setBusy(false);
+    }
+  };
+  return (
+    <section className="panel ride-panel">
+      <div className="panel-heading">
+        <div>
+          <h2>{ride.active ? ride.active.title : "Jazda instruktora"}</h2>
+          <span className="muted">
+            Okrążenia zapisują się na Twoim koncie, poza rankingiem kursantów. W
+            panelu udostępnisz je wybranym osobom.
+          </span>
+        </div>
+        {!ride.active && (
+          <Button
+            secondary
+            disabled={!!here.blocked}
+            onClick={() => setQuick(true)}
+          >
+            <Gauge size={16} />
+            Szybki przejazd
+          </Button>
+        )}
+      </div>
+      <div className="ride-body">
+        {ride.active ? (
+          <div className="ride-row">
+            <Badge status={ride.active.status} />
+            <span>{ride.active.station_name}</span>
+            <button
+              className="button secondary small"
+              disabled={busy || ride.active.status === "stopping"}
+              onClick={() =>
+                void start(
+                  () => post("/ride/stop"),
+                  "Kończymy jazdę i zapisujemy dane.",
+                )
+              }
+            >
+              <Square size={13} /> Zakończ jazdę
+            </button>
+          </div>
+        ) : (
+          <>
+            {here.blocked && (
+              <div className="notice warning">
+                Stanowisko jest teraz niedostępne: {here.blocked}.
+              </div>
+            )}
+            {here.notes.length > 0 && (
+              <div className="notice station-notes">
+                <ul>
+                  {here.notes.map((n) => (
+                    <li key={n}>{n}</li>
+                  ))}
+                </ul>
+              </div>
+            )}
+            <form
+              className="instructor-start"
+              onSubmit={(e) => {
+                e.preventDefault();
+                void start(
+                  () =>
+                    post("/ride/now", {
+                      exercise_id: exercise,
+                      station_id: stationId,
+                    }),
+                  "Gra uruchomi się sama.",
+                );
+              }}
+            >
+              <label>
+                Scenariusz
+                <select
+                  required
+                  value={exercise}
+                  onChange={(e) => setExercise(e.target.value)}
+                >
+                  <option value="">Wybierz scenariusz</option>
+                  {scenarios.map((e) => (
+                    <option key={e.id} value={e.id}>
+                      {e.title} · {e.track_name} ·{" "}
+                      {data.carNames[e.car] ?? e.car}
+                    </option>
+                  ))}
+                </select>
+              </label>
+              <button
+                className="button"
+                disabled={busy || !exercise || !!here.blocked}
+              >
+                <Flag size={15} />
+                Uruchom grę
+              </button>
+            </form>
+          </>
+        )}
+      </div>
+      {quick && (
+        <Dialog title="Szybki przejazd" onClose={() => setQuick(false)}>
+          <ExerciseForm
+            data={data}
+            quick
+            onClose={() => setQuick(false)}
+            submitLabel="Uruchom grę"
+            rainBlocked={here.rain ? "" : `${here.name}: ${NO_RAIN}`}
+            onSubmit={async (body) => {
+              await post("/ride/quick", {
+                station_id: stationId,
+                track_id: body.track_id,
+                car: body.car,
+                duration: body.duration,
+                conditions: body.conditions,
+                car_settings: body.car_settings,
+              });
+              await reload();
+              setQuick(false);
+              notify("Gra uruchomi się sama.");
             }}
           />
         </Dialog>

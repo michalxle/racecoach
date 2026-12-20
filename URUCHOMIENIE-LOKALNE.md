@@ -115,9 +115,15 @@ osie (kierownica, gaz, hamulec, sprzęgło, ręczny), zakres i gamma pedałów, 
 z efektami, przyciski (biegi, ABS/TC, balans, światła, kamery…) z kierownicy albo klawiatury i skrzynia H –
 te same ustawienia, co w Content Managerze.
 
-- **Profil stanowiska** (instruktor): sprzęt danego komputera. „Wczytaj z gry na stanowisku” importuje
+- **Jedno stanowisko** (instruktor): sprzęt danego komputera. „Wczytaj z gry na stanowisku” importuje
   obecne `controls.ini` jako punkt wyjścia. **Ustawienia kursanta** (kursant albo instruktor): np. siła FFB,
   kąt kierownicy, zakres pedałów, przyciski – nakładane na profil stanowiska przy jego jeździe.
+- **Konfiguracja wspólna dla wielu stanowisk** (instruktor): w „Edytujesz” wybierz „Konfiguracja”, utwórz ją z obecnych ustawień
+  stanowiska albo jako kopię innej i zaznacz stanowiska. Obejmuje sterowanie w grze i bazę DD; zmiana działa na wszystkich
+  zaznaczonych. Limit mocy zostaje osobny dla każdego stanowiska. Stanowisko bez konfiguracji ma własne ustawienia.
+- **Ustawienia według sprzętu:** to, co kursant ustawi, pamiętamy osobno dla każdego modelu kierownicy (identyfikator produktu
+  oraz liczba przycisków i osi) i osobno dla pedałów. Klawisze działają wszędzie. Przy nieznanej kierownicy działa konfiguracja
+  stanowiska, a ekran pokazuje „Nowa kierownica – ustaw przyciski” z krótkim kreatorem; jechać można od razu.
 - **Ustaw:** wybierz stanowisko, przy którym siedzi kursant, kliknij i w ciągu 10 s skręć kierownicą, wciśnij pedał do końca
   i go puść albo naciśnij i puść przycisk. Kierunek i zakres pedału wychodzą z pomiaru; „Odwróć” zamienia je ręcznie,
   a „Sprawdź pedały” pokazuje na żywo, co zobaczy gra – agent odczyta urządzenie przez DirectInput (jak gra).
@@ -169,6 +175,27 @@ te same ustawienia, co w Content Managerze.
 - **Koniec czasu:** sesja indywidualna trwa tyle minut jazdy, ile ma scenariusz (bez pauz i bez czekania przed wyjazdem). Lektor
   zapowiada ostatnią minutę, a po czasie kursant kończy okrążenie i gra się zamyka, najpóźniej po 5 minutach (na długich torach
   dłużej). Zegar w grze ma 30 minut zapasu. Wyścig kończą okrążenia, a sesję grupową instruktor.
+
+## Instruktor na stanowisku
+
+- Instruktor loguje się na ekranie stanowiska swoim kontem. Wybiera scenariusz albo szybki przejazd i jedzie od razu, bez
+  prośby o zgodę; zmienia też sterowanie i bazę całego stanowiska. Reszta panelu (kursanci, kopie) działa tylko na centrali.
+- Okrążenia trafiają na jego konto i nie liczą się do rankingu kursantów.
+- **Udostępnianie:** w panelu otwórz Analizę swojego przejazdu, wybierz okrążenie i „Udostępnij kursantom”. Puste
+  zaznaczenie cofa dostęp.
+- **Wybór kursanta:** przy „Rozpocznij jazdę” i w Analizie jest „W następnej jeździe porównuj mnie z”: wzorzec scenariusza
+  (domyślnie), mój rekord albo okrążenie instruktora. Dotyczy delty, ducha i wskazówek na tym torze w tym aucie.
+
+## Kopie danych
+
+**Więcej → Integracje i dziennik → Kopie danych** (instruktor).
+
+- Kopia powstaje raz dziennie i przed pierwszym uruchomieniem po aktualizacji. Zostaje 14 ostatnich dni i po jednej
+  z 8 wcześniejszych tygodni; ręczne usuwasz samodzielnie. Pliki są w `.local\live\backups`.
+- **Drugi folder** (pendrive, dysk sieciowy, OneDrive) chroni dane, gdy zepsuje się dysk centrali. Gdy kopia się nie uda,
+  instruktor widzi ostrzeżenie na każdej stronie.
+- **Odtwórz** pokazuje datę danych oraz co zniknie i co wróci, prosi o hasło i najpierw zapisuje obecny stan w osobnej kopii.
+  Nie działa w czasie jazdy. Potem wszyscy logują się od nowa, a stanowiska łączą się same (tokeny zostają).
 
 ## Limit mocy i zatrzymanie awaryjne bazy
 
@@ -339,7 +366,7 @@ Parametry dopisuje się po nazwie pliku w PowerShell/cmd, np. `.\START-Admin.bat
 - Mapa 2D toru z liniami jazdy dwóch okrążeń, wersjonowane sekcje, zsynchronizowane wykresy.
 - Czasy sekcji, delta względem wzorca, prędkości, punkt hamowania.
 - Okrążenie wzorcowe ćwiczenia, ocena instruktora (zaliczenie / do powtórzenia + notatka), eksport JSON.
-- Kopia bazy: `.venv\Scripts\python.exe -m racecoach.backup --data .local\live --output .local\backups\kopia.sqlite3`.
+- Kopia bazy: w panelu (opis w „Kopie danych”) albo dla skryptów `.venv\Scripts\python.exe -m racecoach.backup --data .local\live --output .local\backups\kopia.sqlite3`.
 
 **Pogoda i deszcz** (wymaga Custom Shaders Patch z włączonym WeatherFX)
 - W scenariuszu wybierasz **niebo** (pakiet pogody z gry, np. `3_clear` = Bezchmurnie,

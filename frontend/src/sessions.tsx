@@ -1145,8 +1145,12 @@ function firstRow(data: Data, station?: string): ParticipantRow[] {
     {
       // Na stanowisku z zalogowanym kursantem sesja jest zwykle dla niego.
       trainee_id:
-        data.stations.find((s) => s.id === (station || freeStation(data)))
-          ?.session?.trainee_id ||
+        data.trainees.find(
+          (t) =>
+            t.id ===
+            data.stations.find((s) => s.id === (station || freeStation(data)))
+              ?.session?.trainee_id,
+        )?.id ||
         data.trainees[0]?.id ||
         "",
       station_id: station || freeStation(data),
@@ -1187,9 +1191,11 @@ function SignedIn({
         <LogIn size={15} />
         Zalogowany: <strong>{session.trainee_name}</strong>
         <small>
-          {next
-            ? `Następna z planu: ${next.title}`
-            : "Brak sesji do zrobienia w planie"}
+          {session.role === "instructor"
+            ? "Instruktor"
+            : next
+              ? `Następna z planu: ${next.title}`
+              : "Brak sesji do zrobienia w planie"}
         </small>
       </span>
       {next && !station.attempt && (
