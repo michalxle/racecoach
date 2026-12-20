@@ -2,8 +2,9 @@
 
 Profil ma format agenta (``racecoach_agent/controls_profile.py``): ``{"devices": [{name, product_guid}],
 "sections": {SEKCJA: {KLUCZ: wartość}}}`` – urządzenia po identyfikatorze produktu, więc profil działa na
-każdym stanowisku z takim samym sprzętem. Instruktor edytuje profil stanowiska, kursant (i instruktor)
-– nadpisania kursanta, nakładane na profil stanowiska przy jego jeździe. Agent zapisuje wynik do
+każdym stanowisku z takim samym sprzętem. Instruktor edytuje profil stanowiska albo konfigurację wspólną dla
+wielu stanowisk (station_configs.py), kursant (i instruktor) – nadpisania kursanta, zapamiętane osobno dla
+każdego modelu sprzętu (trainee_devices.py) i nakładane na profil stanowiska przy jego jeździe. Agent zapisuje wynik do
 ``controls.ini`` przed uruchomieniem gry (AC czyta sterowanie tylko przy starcie) i przywraca plik po sesji.
 """
 from __future__ import annotations
@@ -17,6 +18,8 @@ from pydantic import Field
 from .app import require_row, user
 from .db import dump
 from .models import Model
+from .station_configs import register_station_configs, station_config
+from .trainee_devices import hardware, new_wheel, own_at, store
 
 # Plik z Content Managera i Custom Shaders Patch ma ponad sto sekcji; limit chroni tylko przed śmieciami.
 MAX_SECTIONS, MAX_KEYS, MAX_DEVICES, MAX_CHARS = 1000, 500, 64, 500_000
@@ -177,22 +180,21 @@ def merge(base, overrides):
 
 
 def station_profile(db, station_id):
+    """Sterowanie stanowiska: przypisana konfiguracja, a bez niej własny profil."""
+    shared = station_config(db, station_id)
+    if shared:
+        return shared["profile"]
     row = db.one("SELECT profile FROM station_controls WHERE station_id=?", (station_id,))
     return json.loads(row["profile"]) if row else None
 
 
-def trainee_overrides(db, trainee_id):
-    row = db.one("SELECT overrides FROM trainee_controls WHERE trainee_id=?", (trainee_id,))
-    return json.loads(row["overrides"]) if row else None
-
-
 def effective(db, station_id, trainee_id):
     """Sterowanie dla jazdy kursanta na stanowisku albo None (zostaje controls.ini stanowiska)."""
-    base, extra = station_profile(db, station_id), trainee_overrides(db, trainee_id)
+    attached, firmware = hardware(db, station_id)
+    base, extra = station_profile(db, station_id), own_at(db, trainee_id, attached, firmware)
     if not base and not extra:
         return None
-    station = db.one("SELECT state FROM stations WHERE id=?", (station_id,))
-    extra_here = bindings_for(extra, base, controllers(json.loads(station["state"] or "{}")) if station else None)
+    extra_here = bindings_for(extra, base, attached)
     result = own_bindings_win(merge(base, extra_here), extra_here)
     # Bez profilu stanowiska agent nakłada ustawienia kursanta na obecne controls.ini stanowiska.
     result["partial"] = not (base or {}).get("sections")
@@ -226,6 +228,11 @@ def register_controls(app, db):
             raise HTTPException(403, "Ustawienia bazy całego stanowiska zmienia instruktor. Swoje zapiszesz po zalogowaniu się")
         require_access(db, trainee_id)
 
+    def own_profile(station_id):
+        shared = station_config(db, station_id)
+        if shared:
+            raise HTTPException(409, f"To stanowisko korzysta z konfiguracji „{shared['name']}” – zmienia ją instruktor w panelu")
+
     def can_trainee(current, trainee_id):
         if current["role"] != "instructor" and current["id"] != trainee_id:
             raise HTTPException(403, "Kursant może zmieniać tylko swoje ustawienia sterowania")
@@ -248,15 +255,19 @@ def register_controls(app, db):
     @app.get("/api/stations/{station_id}/controls")
     def get_station_controls(station_id: str, current=Depends(user)):
         require_row(db, "stations", station_id)
+        shared = station_config(db, station_id)
+        if shared:
+            return {"profile": shared["profile"], "source": "config", "updated": shared["updated"], "config": {"id": shared["id"], "name": shared["name"]}}
         row = db.one("SELECT profile,source,updated FROM station_controls WHERE station_id=?", (station_id,))
         return {"profile": json.loads(row["profile"]) if row else None, "source": row["source"] if row else None,
-                "updated": row["updated"] if row else None}
+                "updated": row["updated"] if row else None, "config": None}
 
     @app.put("/api/stations/{station_id}/controls")
     def put_station_controls(station_id: str, body: ControlsProfile, current=Depends(user)):
         if current["role"] not in ("instructor", "station"):
             raise HTTPException(403, "Sterowanie stanowiska zmienia instruktor – kursant zapisuje swoje ustawienia")
         require_row(db, "stations", station_id)
+        own_profile(station_id)
         profile = clean(body)
         reject_duplicates(profile["sections"])
         wheel_locked(station_profile(db, station_id), profile, current)
@@ -266,20 +277,26 @@ def register_controls(app, db):
         return {"ok": True}
 
     @app.get("/api/trainees/{trainee_id}/controls")
-    def get_trainee_controls(trainee_id: str, current=Depends(user)):
+    def get_trainee_controls(trainee_id: str, station_id: str = "", current=Depends(user)):
+        """Ustawienia osoby dla sprzętu tego stanowiska. ``new_wheel``: kierownica, której ta osoba jeszcze nie ustawiała."""
         can_trainee(current, trainee_id)
-        return {"overrides": trainee_overrides(db, trainee_id)}
+        station_id = current.get("station_id") or station_id
+        attached, firmware = hardware(db, station_id)
+        return {"overrides": own_at(db, trainee_id, attached, firmware),
+                "new_wheel": new_wheel(db, trainee_id, station_profile(db, station_id), attached)}
 
     @app.put("/api/trainees/{trainee_id}/controls")
-    def put_trainee_controls(trainee_id: str, body: ControlsProfile, current=Depends(user)):
+    def put_trainee_controls(trainee_id: str, body: ControlsProfile, station_id: str = "", current=Depends(user)):
         can_trainee(current, trainee_id)
         if not db.one("SELECT user_id FROM trainees WHERE user_id=?", (trainee_id,)):
             raise HTTPException(404, "Nie znaleziono kursanta")
         overrides = clean(body)
         reject_duplicates(overrides["sections"])
-        wheel_locked(trainee_overrides(db, trainee_id), overrides, current, trainee_id)
+        station_id = current.get("station_id") or station_id
+        attached, firmware = hardware(db, station_id)
+        wheel_locked(own_at(db, trainee_id, attached, firmware), overrides, current, trainee_id)
         with db.transaction() as c:
-            c.execute("INSERT OR REPLACE INTO trainee_controls VALUES (?,?,?)", (trainee_id, dump(overrides), time.time()))
+            store(c, db, trainee_id, overrides, station_profile(db, station_id), attached, firmware)
             db.audit(current["id"], "controls.trainee", trainee_id, conn=c)
         return {"ok": True}
 
@@ -298,6 +315,7 @@ def register_controls(app, db):
     def import_controls(station_id: str, current=Depends(user)):
         if current["role"] not in ("instructor", "station"):
             raise HTTPException(403, "Import sterowania stanowiska wykonuje instruktor")
+        own_profile(station_id)
         return command(station_id, "controls_import", {}, current)
 
     @app.post("/api/stations/{station_id}/controls/devices", status_code=202)
@@ -331,6 +349,8 @@ def register_controls(app, db):
         if not row or not row["kind"].startswith("controls_"):
             raise HTTPException(404, "Nie znaleziono polecenia")
         return {"kind": row["kind"], "status": row["status"], "result": json.loads(row["result"] or "{}")}
+
+    register_station_configs(app, db, clean, reject_duplicates, station_profile, ControlsProfile)
 
     app.state.control_handlers = {"stations": controls_stations, "get_station": get_station_controls, "put_station": put_station_controls,
                                   "import": import_controls, "devices": list_devices, "capture": capture, "command": command_state}

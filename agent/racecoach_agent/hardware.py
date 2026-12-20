@@ -111,7 +111,7 @@ class Hardware:
                 spec = self.link.spec
                 field = spec.fields()[spec.strength_key]
                 raw = self.settings.get(spec.strength_key)
-                data.update({"estop": self.estopped(), "firmware": spec.name, "degrees": self.settings.get(spec.range_key),
+                data.update({"estop": self.estopped(), "firmware": spec.name, "firmware_id": spec.id, "degrees": self.settings.get(spec.range_key),
                              "strength": round((raw - field.minimum) * 100 / (field.maximum - field.minimum)) if raw is not None else None})
                 live = self.link.latest_state
                 if live:

@@ -27,6 +27,7 @@ MAX_TIPS = 2
 
 SOURCE_LABEL = {
     "exercise": "wzorzec ćwiczenia",
+    "shared": "okrążenie instruktora",
     "pb": "rekord osobisty",
     "record": "rekord grupy",
     "session": "najlepsze w sesji",

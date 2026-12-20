@@ -17,9 +17,10 @@ from fastapi import Depends, HTTPException
 
 from .app import instructor, require_row, station
 from .db import dump
-from .controls import CaptureIn, ControlsProfile
+from .controls import CaptureIn, ControlsProfile, station_profile
 from .models import Login, OverlayLayout, ReviewUpdate
 from .station_session import account, enter, leave, touch
+from .trainee_devices import hardware, new_wheel
 
 PSEUDO = {"id": "station-screen", "role": "instructor"}
 SCREEN = {"id": "station-screen", "role": "station"}
@@ -77,8 +78,8 @@ def register_station_screen(app, db):
     @app.post("/api/agent/station/login")
     def station_login(body: Login, source=Depends(station)):
         found = app.state.verify_login(body, "station:" + source["id"])
-        if found["role"] != "trainee":
-            raise HTTPException(403, "Na stanowisku logują się kursanci. Instruktor pracuje w swoim panelu")
+        if found["role"] == "service":
+            raise HTTPException(403, "To konto służy do obsługi systemu i nie loguje się na stanowisku")
         enter(db, source["id"], found["id"])
         return {"ok": True}
 
@@ -104,6 +105,8 @@ def register_station_screen(app, db):
     def station_data(source=Depends(station)):
         person, shown = account(db, source["id"]), shared(source["id"])
         attempts = handler("list")(actor=person) if person else []
+        if person and person["role"] != "trainee":
+            attempts = [a for a in attempts if a["trainee_id"] == person["id"]]     # przejazdy kursantów są w panelu
         missing = shown - {a["id"] for a in attempts}
         if missing:
             attempts += [a for a in handler("list")(actor=PSEUDO) if a["id"] in missing
@@ -113,6 +116,8 @@ def register_station_screen(app, db):
         from .content import merged_content
         return {"station": {"id": source["id"], "name": source["name"]},
                 "user": {k: person[k] for k in ("id", "name", "nickname", "email", "role")} if person else None,
+                # Kierownica, której ta osoba jeszcze nie ustawiała – ekran proponuje przypisanie przycisków.
+                "new_wheel": new_wheel(db, person["id"], station_profile(db, source["id"]), hardware(db, source["id"])[0]) if person else None,
                 "driving": active["name"] if active else None, "attempts": attempts,
                 "carNames": {c["id"]: c["name"] for c in merged_content(db)["cars"]}}
 
@@ -146,6 +151,11 @@ def register_station_screen(app, db):
     def controls(name, *args):
         return app.state.control_handlers[name](*args, current=SCREEN)
 
+    def editor(source):
+        """Ustawienia całego stanowiska razem z bazą DD zapisuje tylko zalogowany na nim instruktor."""
+        person = account(db, source["id"])
+        return person if person and person["role"] == "instructor" else SCREEN
+
     @app.get("/api/agent/station/replay/stations")
     def station_replay_stations(source=Depends(station)):
         return [s for s in app.state.replay_handlers["stations"](actor=PSEUDO) if s["id"] == source["id"]]
@@ -173,7 +183,7 @@ def register_station_screen(app, db):
     @app.put("/api/agent/station/stations/{station_id}/controls")
     def station_controls_save(station_id: str, body: ControlsProfile, source=Depends(station)):
         same_station(source, station_id)
-        return controls("put_station", station_id, body)
+        return app.state.control_handlers["put_station"](station_id, body, current=editor(source))
 
     @app.post("/api/agent/station/stations/{station_id}/controls/import", status_code=202)
     def station_controls_import(station_id: str, source=Depends(station)):

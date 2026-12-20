@@ -65,6 +65,11 @@ class DIDEVICEINSTANCEW(ctypes.Structure):
                 ("guidFFDriver", GUID), ("wUsagePage", wintypes.WORD), ("wUsage", wintypes.WORD)]
 
 
+class DIDEVCAPS(ctypes.Structure):
+    _fields_ = [(name, wintypes.DWORD) for name in ("dwSize", "dwFlags", "dwDevType", "dwAxes", "dwButtons", "dwPOVs", "dwFFSamplePeriod",
+                                                    "dwFFMinTimeResolution", "dwFirmwareRevision", "dwHardwareRevision", "dwFFDriverVersion")]
+
+
 def _format():
     """Własny format danych (zamiast c_dfDIJoystick2 z dinput8.lib): 8 osi, 4 POV, 128 przycisków."""
     objects = []
@@ -98,11 +103,24 @@ def numbered(guids):
     return result
 
 
+COUNTS = {}   # instancja urządzenia -> {"buttons", "axes"}: stałe, więc pytamy urządzenie tylko raz
+
+
 def attached():
-    """Podłączone kontrolery w kolejności DirectInput, bez otwierania ich. Pozycja na liście = JOY w controls.ini."""
+    """Podłączone kontrolery w kolejności DirectInput, bez odczytu ich stanu. Pozycja na liście = JOY w controls.ini.
+
+    Liczba przycisków i osi odróżnia dwie kierownice na takiej samej bazie (ten sam identyfikator produktu)."""
     di = DirectInput(open_devices=False)
     try:
-        return di.refresh(open_devices=False)
+        found = di.refresh(open_devices=False)
+        for device in found:
+            key = device["instance_guid"]
+            if key not in COUNTS:
+                COUNTS[key] = di.counts(key)
+            device.update(COUNTS[key] or {})
+        for key in set(COUNTS) - {d["instance_guid"] for d in found}:
+            del COUNTS[key]          # po odłączeniu: kierownica mogła dostać inny wieniec
+        return found
     finally:
         di.close()
 
@@ -187,6 +205,17 @@ class DirectInput:
                 self.devices.append(Device(index, ptr, info, ids[index]))
         return [{"index": i, "name": info.tszProductName or info.tszInstanceName, "product_guid": ids[i],
                  "instance_guid": str(info.guidInstance)} for i, info in enumerate(found)]
+
+    def counts(self, instance_guid):
+        """{"buttons", "axes"} urządzenia albo None, gdy sterownik tego nie podaje."""
+        ptr = ctypes.c_void_p()
+        create = _method(self.di, 3, ctypes.c_long, ctypes.POINTER(GUID), ctypes.POINTER(ctypes.c_void_p), ctypes.c_void_p)
+        if create(self.di, ctypes.byref(GUID.of(instance_guid.strip("{}"))), ctypes.byref(ptr), None) < 0:
+            return None
+        caps = DIDEVCAPS(dwSize=ctypes.sizeof(DIDEVCAPS))
+        result = _method(ptr, 3, ctypes.c_long, ctypes.POINTER(DIDEVCAPS))(ptr, ctypes.byref(caps))   # GetCapabilities
+        _method(ptr, 2, wintypes.ULONG)(ptr)                                                         # Release
+        return None if result < 0 else {"buttons": caps.dwButtons, "axes": caps.dwAxes}
 
     def snapshot(self):
         return [{**d.describe(), "state": d.read()} for d in self.devices]

@@ -50,11 +50,14 @@ def trace_from_points(points, n=TRACE_POINTS):
 
 def exercise_reference(db, exercise_id):
     row = db.one("SELECT attempt_id,lap FROM exercise_references WHERE exercise_id=?", (exercise_id,))
-    if not row:
-        return None
+    return lap_reference(db, row, "exercise") if row else None
+
+
+def lap_reference(db, row, source):
+    """Wzorzec z telemetrii okrążenia innej próby."""
     lap = next((l for l in split_laps(load_samples(db, row["attempt_id"])) if l["lap"] == row["lap"] and l["usable"]), None)
     trace = trace_from_points(lap["points"]) if lap else None
-    return {"source": "exercise", "trace": trace} if trace else None
+    return {"source": source, "trace": trace} if trace else None
 
 
 def personal_best(db, trainee_id, exercise_id):
@@ -69,7 +72,11 @@ def coach_payload(db, attempt, run, exercise):
     item = db.one("SELECT title,goal FROM plan_items WHERE id=?", (attempt["plan_item_id"],)) if attempt["plan_item_id"] else None
     scenario = json.loads(run["scenario"])
     pb = personal_best(db, attempt["trainee_id"], exercise["id"])
-    reference = exercise_reference(db, exercise["id"])
+    from .references import choice
+    chosen = choice(db, attempt["trainee_id"], scenario)      # wzorzec wybrany przez kursanta dla tego toru i auta
+    reference = lap_reference(db, chosen, "shared") if chosen["source"] == "shared" else None
+    if reference is None and chosen["source"] != "own":
+        reference = exercise_reference(db, exercise["id"])
     if reference is None and pb and pb["has_trace"]:
         row = db.one("SELECT trace FROM laps WHERE attempt_id=? AND lap_no=?", (pb["attempt_id"], pb["lap_no"]))
         reference = {"source": "pb", "trace": json.loads(row["trace"])}
@@ -114,14 +121,15 @@ COND = ("(CASE WHEN COALESCE(json_extract(r.scenario,'$.conditions.rain'),0)>0 "
 
 
 def leaderboard(db, track, layout, car, cond=None):
-    where = f"l.valid=1 AND {COMBO[0]}=? AND {COMBO[1]}=? AND {COMBO[2]}=?" + (f" AND {COND}=?" if cond else "")
+    # Instruktor jeździ poza rankingiem kursantów.
+    where = f"u.role='trainee' AND l.valid=1 AND {COMBO[0]}=? AND {COMBO[1]}=? AND {COMBO[2]}=?" + (f" AND {COND}=?" if cond else "")
     args = (track, layout, car) + ((cond,) if cond else ())
     rows = db.all(f"SELECT a.trainee_id,{PUBLIC_NAME} AS name,MIN(l.time_ms) AS best_ms,COUNT(*) AS laps FROM laps l JOIN attempts a ON a.id=l.attempt_id "
                   f"JOIN runs r ON r.id=a.run_id JOIN users u ON u.id=a.trainee_id WHERE {where} GROUP BY a.trainee_id ORDER BY best_ms", args)
     leader = rows[0]["best_ms"] if rows else None
     for rank, row in enumerate(rows, 1):
         row.update(rank=rank, gap_ms=row["best_ms"] - leader)
-        lap = db.one(f"SELECT l.created FROM laps l JOIN attempts a ON a.id=l.attempt_id JOIN runs r ON r.id=a.run_id WHERE a.trainee_id=? "
+        lap = db.one(f"SELECT l.created FROM laps l JOIN attempts a ON a.id=l.attempt_id JOIN runs r ON r.id=a.run_id JOIN users u ON u.id=a.trainee_id WHERE a.trainee_id=? "
                      f"AND l.time_ms=? AND {where} LIMIT 1", (row["trainee_id"], row["best_ms"]) + args)
         row["date"] = lap["created"] if lap else None
     return rows
@@ -132,7 +140,7 @@ def combos(db):
                   f"json_extract(r.scenario,'$.track.name') AS track_name,"
                   f"COUNT(*) AS laps,SUM(l.valid) AS valid_laps,MIN(CASE WHEN l.valid=1 THEN l.time_ms END) AS record_ms,"
                   f"COUNT(DISTINCT a.trainee_id) AS drivers FROM laps l JOIN attempts a ON a.id=l.attempt_id JOIN runs r ON r.id=a.run_id "
-                  f"GROUP BY 1,2,3,4 ORDER BY laps DESC")
+                  f"JOIN users u ON u.id=a.trainee_id WHERE u.role='trainee' GROUP BY 1,2,3,4 ORDER BY laps DESC")
     return [r for r in rows if r["record_ms"] is not None]
 
 

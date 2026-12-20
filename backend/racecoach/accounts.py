@@ -31,10 +31,18 @@ def nickname(db, user_id):
 
 def require_trainee(db, trainee_id):
     """Kursant z aktywnym kontem (404, gdy go nie ma; 409, gdy konto jest w archiwum)."""
-    row = db.one("SELECT u.id,u.name,u.email FROM trainees t JOIN users u ON u.id=t.user_id WHERE u.id=?", (trainee_id,))
+    row = require_rider(db, trainee_id)
+    if row["role"] != "trainee":
+        raise HTTPException(404, "Nie znaleziono kursanta")
+    return row
+
+
+def require_rider(db, user_id):
+    """Osoba, która może jechać: kursant albo instruktor, który zalogował się kiedyś na stanowisku (404 i 409 jak wyżej)."""
+    row = db.one("SELECT u.id,u.name,u.email,u.role FROM trainees t JOIN users u ON u.id=t.user_id WHERE u.id=?", (user_id,))
     if not row:
         raise HTTPException(404, "Nie znaleziono kursanta")
-    if is_archived(db, trainee_id):
+    if is_archived(db, user_id):
         raise HTTPException(409, f"Konto „{row['name']}” jest w archiwum; przywróć je w zakładce Kursanci")
     return row
 
@@ -98,7 +106,7 @@ def register_accounts(app, db):
     # ------------------------------------------------------------ kursanci
     @app.get("/api/trainees/archived")
     def archived_trainees(actor=Depends(instructor)):
-        return db.all(f"SELECT u.id,u.name,u.email FROM trainees t JOIN users u ON u.id=t.user_id WHERE {ARCHIVED} ORDER BY u.name")
+        return db.all(f"SELECT u.id,u.name,u.email FROM trainees t JOIN users u ON u.id=t.user_id WHERE u.role='trainee' AND {ARCHIVED} ORDER BY u.name")
 
     @app.patch("/api/trainees/{trainee_id}")
     def update_trainee(trainee_id: str, body: TraineeUpdate, actor=Depends(instructor)):
@@ -128,7 +136,8 @@ def register_accounts(app, db):
             else:
                 c.execute("DELETE FROM ride_requests WHERE trainee_id=?", (trainee_id,))
                 c.execute("DELETE FROM plan_items WHERE plan_id IN (SELECT id FROM plans WHERE trainee_id=?)", (trainee_id,))
-                for table, column in (("plans", "trainee_id"), ("trainee_controls", "trainee_id"), ("wheel_access", "trainee_id"),
+                for table, column in (("plans", "trainee_id"), ("trainee_controls", "trainee_id"), ("trainee_devices", "trainee_id"),
+                                      ("shared_laps", "trainee_id"), ("reference_choices", "trainee_id"), ("wheel_access", "trainee_id"),
                                       ("user_settings", "user_id"),
                                       ("trainees", "user_id"), ("users", "id")):
                     c.execute(f"DELETE FROM {table} WHERE {column}=?", (trainee_id,))

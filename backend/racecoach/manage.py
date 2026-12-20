@@ -72,7 +72,8 @@ def register_manage(app, db):
         with db.transaction() as c:
             if c.execute("SELECT 1 FROM exercise_references WHERE attempt_id=?", (attempt_id,)).fetchone():
                 raise HTTPException(409, "Ten przejazd jest wzorcem scenariusza – ustaw najpierw inny wzorzec")
-            for table in ("telemetry_chunks", "laps", "incidents", "car_events"):
+            c.execute("DELETE FROM reference_choices WHERE attempt_id=?", (attempt_id,))
+            for table in ("telemetry_chunks", "laps", "incidents", "car_events", "shared_laps"):
                 c.execute(f"DELETE FROM {table} WHERE attempt_id=?", (attempt_id,))
             c.execute("DELETE FROM attempts WHERE id=?", (attempt_id,))
             if not c.execute("SELECT id FROM attempts WHERE run_id=? LIMIT 1", (run["id"],)).fetchone():

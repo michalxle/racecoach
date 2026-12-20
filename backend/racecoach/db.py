@@ -17,6 +17,7 @@ def dump(value) -> str:
     return json.dumps(value, ensure_ascii=False, separators=(",", ":"), allow_nan=False)
 
 
+SCHEMA_VERSION = 11
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS metadata (key TEXT PRIMARY KEY,value TEXT NOT NULL);
 CREATE TABLE IF NOT EXISTS users (
@@ -117,6 +118,21 @@ CREATE TABLE IF NOT EXISTS station_controls (
 CREATE TABLE IF NOT EXISTS trainee_controls (
  trainee_id TEXT PRIMARY KEY REFERENCES trainees(user_id), overrides TEXT NOT NULL, updated REAL NOT NULL
 );
+CREATE TABLE IF NOT EXISTS trainee_devices (
+ trainee_id TEXT NOT NULL REFERENCES trainees(user_id), device TEXT NOT NULL, overrides TEXT NOT NULL, updated REAL NOT NULL,
+ PRIMARY KEY(trainee_id,device)
+);
+CREATE TABLE IF NOT EXISTS station_configs (
+ id TEXT PRIMARY KEY, name TEXT UNIQUE NOT NULL COLLATE NOCASE, profile TEXT NOT NULL, updated REAL NOT NULL
+);
+CREATE TABLE IF NOT EXISTS shared_laps (
+ attempt_id TEXT NOT NULL REFERENCES attempts(id), trainee_id TEXT NOT NULL REFERENCES trainees(user_id), lap INTEGER NOT NULL,
+ actor TEXT NOT NULL REFERENCES users(id), created REAL NOT NULL, PRIMARY KEY(attempt_id,trainee_id)
+);
+CREATE TABLE IF NOT EXISTS reference_choices (
+ trainee_id TEXT NOT NULL REFERENCES trainees(user_id), track TEXT NOT NULL, layout TEXT NOT NULL, car TEXT NOT NULL,
+ source TEXT NOT NULL, attempt_id TEXT REFERENCES attempts(id), PRIMARY KEY(trainee_id,track,layout,car)
+);
 CREATE TABLE IF NOT EXISTS exercise_references (
  exercise_id TEXT PRIMARY KEY REFERENCES exercises(id), attempt_id TEXT NOT NULL REFERENCES attempts(id),
  lap INTEGER NOT NULL, actor TEXT NOT NULL REFERENCES users(id), updated REAL NOT NULL
@@ -158,6 +174,10 @@ class Database:
         self.connection.execute("PRAGMA journal_mode=WAL")
         self.connection.execute("PRAGMA busy_timeout=5000")
         self.lock = threading.RLock()
+        self.migrate()
+
+    def migrate(self):
+        """Brakujące tabele i kolumny: po otwarciu starszej bazy i po odtworzeniu starszej kopii."""
         with self.lock:
             self.connection.executescript(SCHEMA)
             if "game_id" not in {row[1] for row in self.connection.execute("PRAGMA table_info(tracks)")}:
@@ -214,7 +234,10 @@ class Database:
             # max_strength: limit mocy bazy ustawiony w panelu (NULL = limit podany przy starcie agenta).
             if "max_strength" not in station_columns:
                 self.connection.execute("ALTER TABLE stations ADD COLUMN max_strength INTEGER")
-            self.connection.execute("PRAGMA user_version=10")
+            # config_id: konfiguracja sterowania i bazy DD wspólna dla wielu stanowisk (station_configs.py).
+            if "config_id" not in station_columns:
+                self.connection.execute("ALTER TABLE stations ADD COLUMN config_id TEXT REFERENCES station_configs(id)")
+            self.connection.execute(f"PRAGMA user_version={SCHEMA_VERSION}")
             self.connection.commit()
 
     @contextmanager

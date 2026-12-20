@@ -7,7 +7,7 @@ import os
 
 from fastapi import Depends, HTTPException
 
-from .accounts import require_trainee
+from .accounts import require_rider
 from .app import instructor, require_row, station, user
 from .db import LIGHT_SCENARIO, dump, uid
 from .models import (AttemptFinish, AttemptReview, CarSettings, Conditions, ExerciseCreate, ExerciseReference, ExerciseUpdate,
@@ -93,16 +93,21 @@ def decode_track(row):
     return {**row, "geometry": json.loads(row["geometry"]), "sections": json.loads(row["sections"])}
 
 
+def open_lap(db, attempt_id, trainee_id):
+    return db.one("SELECT lap FROM shared_laps WHERE attempt_id=? AND trainee_id=?", (attempt_id, trainee_id)) \
+        or db.one("SELECT lap FROM exercise_references WHERE attempt_id=?", (attempt_id,))
+
+
 def shared_lap(db, attempt_id, actor):
     """Okrążenie cudzej próby udostępnione kursantowi jako wzorzec ćwiczenia; None = pełny dostęp.
 
-    Kursant widzi z cudzej próby wyłącznie zatwierdzone okrążenie wzorcowe – nie pozostałe okrążenia,
+    Kursant widzi z cudzej próby wyłącznie zatwierdzone okrążenie wzorcowe albo udostępnione mu okrążenie instruktora – nie pozostałe okrążenia,
     wskazówki, notatki ani eksport całej próby (audyt A13).
     """
     row = require_row(db, "attempts", attempt_id)
     if actor["role"] != "trainee" or row["trainee_id"] == actor["id"]:
         return None
-    shared = db.one("SELECT lap FROM exercise_references WHERE attempt_id=?", (attempt_id,))
+    shared = open_lap(db, attempt_id, actor["id"])
     if not shared:
         raise HTTPException(403, "Brak dostępu do przejazdu innego kursanta")
     return shared["lap"]
@@ -542,7 +547,7 @@ def register_training_routes(app, db):
         sources = []
         for p in body.participants:
             source = require_row(db, "stations", p.station_id)
-            require_trainee(db, p.trainee_id)
+            require_rider(db, p.trainee_id)
             if not source["last_seen"] or time.time() - source["last_seen"] > 12:
                 raise HTTPException(409, "Stanowisko " + source["name"] + " jest offline")
             state = json.loads(source["state"])
@@ -732,21 +737,23 @@ def register_training_routes(app, db):
 
     @app.get("/api/attempts")
     def attempts(actor=Depends(user)):
-        query = "SELECT a.*,u.name AS trainee_name,s.name AS station_name,COALESCE(json_extract(r.scenario,'$.title'),e.title) AS exercise_title,r.mode," + LIGHT_SCENARIO + " FROM attempts a JOIN users u ON u.id=a.trainee_id JOIN stations s ON s.id=a.station_id JOIN runs r ON r.id=a.run_id JOIN exercises e ON e.id=r.exercise_id"
+        query = "SELECT a.*,u.name AS trainee_name,u.role='instructor' AS by_instructor,s.name AS station_name,COALESCE(json_extract(r.scenario,'$.title'),e.title) AS exercise_title,r.mode," + LIGHT_SCENARIO + " FROM attempts a JOIN users u ON u.id=a.trainee_id JOIN stations s ON s.id=a.station_id JOIN runs r ON r.id=a.run_id JOIN exercises e ON e.id=r.exercise_id"
         args = ()
         if actor["role"] == "trainee":
-            query += " WHERE (a.trainee_id=? OR a.id IN (SELECT attempt_id FROM exercise_references))"
-            args = (actor["id"],)
+            query += " WHERE (a.trainee_id=? OR a.id IN (SELECT attempt_id FROM exercise_references) OR a.id IN (SELECT attempt_id FROM shared_laps WHERE trainee_id=?))"
+            args = (actor["id"], actor["id"])
         rows = db.all(query + " ORDER BY a.created DESC LIMIT 200", args)
         for row in rows:
             for key in ("config", "result", "scenario"):
                 row[key] = json.loads(row[key])
+            row["by_instructor"] = bool(row["by_instructor"])
             row["scenario"].pop("connection", None)
             row["sample_count"] = db.one("SELECT COALESCE(SUM(count),0) AS n FROM telemetry_chunks WHERE attempt_id=?", (row["id"],))["n"]
             row["best"], row["void"] = best_times(db, row["id"])
             if actor["role"] == "trainee" and row["trainee_id"] != actor["id"]:
-                shared = db.one("SELECT lap FROM exercise_references WHERE attempt_id=?", (row["id"],))
-                row.update(trainee_id="reference", trainee_name="Wzorzec instruktora", station_name="Stanowisko wzorca", plan_item_id=None,
+                shared = open_lap(db, row["id"], actor["id"])
+                own = db.one("SELECT 1 FROM shared_laps WHERE attempt_id=? AND trainee_id=?", (row["id"], actor["id"]))
+                row.update(trainee_id="reference", trainee_name=f"Instruktor: {row['trainee_name']}" if own else "Wzorzec instruktora", station_name="Stanowisko wzorca", plan_item_id=None,
                            note="", result={}, config={}, shared_lap=shared["lap"] if shared else None)
         return rows
 

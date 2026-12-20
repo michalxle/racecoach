@@ -40,11 +40,11 @@ SCREEN = allowed({
     "GET": ("/controls/stations", "/replay/stations", "/commands/ID", "/stations/ID/controls"),
     "POST": ("/stations/ID/controls/(import|devices|capture)", "/stations/ID/replay/stop"),
     "PUT": ("/stations/ID/controls",)})
-# Zwykłe adresy panelu: centrala odpowiada na nie kursantowi zalogowanemu na stanowisku, a bez logowania odmawia (401).
+# Zwykłe adresy panelu: centrala odpowiada na nie osobie zalogowanej na stanowisku, a bez logowania odmawia (401).
 ACCOUNT = allowed({
-    "GET": ("/plans", "/exercises", "/tracks", "/content", "/ride", "/runs/ID/replay", "/replay/commands/ID", "/trainees/ID/(controls|wheel-access)"),
-    "POST": ("/content/tracks", "/ride/(plan|stop|requests)", "/attempts/ID/replay", "/trainees/ID/wheel-access", "/stations/ID/controls/wheel(/apply)?"),
-    "PUT": ("/trainees/ID/controls",),
+    "GET": ("/plans", "/exercises", "/tracks", "/content", "/ride", "/references", "/runs/ID/replay", "/replay/commands/ID", "/trainees/ID/(controls|wheel-access)"),
+    "POST": ("/content/tracks", "/ride/(plan|stop|requests|now|quick)", "/attempts/ID/replay", "/trainees/ID/wheel-access", "/stations/ID/controls/wheel(/apply)?"),
+    "PUT": ("/trainees/ID/controls", "/references"),
     "DELETE": ("/ride/requests/ID",)})
 MAX_BODY = 1_000_000   # profil sterowania z dużego controls.ini ma setki kB
 ASSET = re.compile(r"^/assets/[A-Za-z0-9._-]+\.(js|css|svg|png|woff2?)$")

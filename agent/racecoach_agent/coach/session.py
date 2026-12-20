@@ -200,7 +200,7 @@ class LiveSession:
             self.session_void = {"time_ms": lap.time_ms, "reason": lap.reason}
         if lap.valid and (self.pb_ms is None or lap.time_ms < self.pb_ms):
             self.pb_ms = lap.time_ms
-        if (trace is not None and lap.valid and self.coach.source != "exercise"
+        if (trace is not None and lap.valid and self.coach.source not in ("exercise", "shared")
                 and self.coach.better_than_reference(lap.time_ms)):
             previous = self.coach.label if self.coach.ref is not None else None
             self.coach.set_reference(trace, "session")

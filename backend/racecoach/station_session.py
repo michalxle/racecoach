@@ -1,7 +1,7 @@
 """Kto jest zalogowany na stanowisku (ekran z START-Stanowisko.bat).
 
-Kursant loguje się tym samym kontem co w panelu. Zapytania ekranu z tokenem stanowiska mają wtedy jego uprawnienia
-(``app.user``), a instruktor widzi go przy stanowisku. Wylogowuje przycisk, instruktor, zalogowanie się tej osoby na innym
+Kursant albo instruktor loguje się tym samym kontem co w panelu. Zapytania ekranu z tokenem stanowiska mają wtedy jego uprawnienia
+(``app.user``; instruktor bez zarządzania, zob. ``app.instructor``), a w panelu widać, kto siedzi przy stanowisku. Wylogowuje przycisk, instruktor, zalogowanie się tej osoby na innym
 stanowisku albo 30 minut bezczynności. Trwająca jazda nie jest bezczynnością.
 """
 from __future__ import annotations
@@ -14,8 +14,8 @@ IDLE_S = 1800
 
 
 def current(db, station_id):
-    """{"trainee_id", "trainee_name", "since"} albo None."""
-    row = db.one(f"SELECT s.trainee_id,s.started AS since,s.seen,u.name AS trainee_name FROM station_sessions s JOIN users u ON u.id=s.trainee_id "
+    """{"trainee_id", "trainee_name", "role", "since"} albo None."""
+    row = db.one(f"SELECT s.trainee_id,s.started AS since,s.seen,u.name AS trainee_name,u.role FROM station_sessions s JOIN users u ON u.id=s.trainee_id "
                  f"WHERE s.station_id=? AND NOT {ARCHIVED}", (station_id,))
     if not row:
         return None
@@ -31,6 +31,8 @@ def current(db, station_id):
 def enter(db, station_id, trainee_id):
     now = time.time()
     with db.transaction() as c:
+        # Jazdy należą do wiersza „trainees”; instruktor dostaje go przy pierwszym logowaniu, ale nie trafia na listy kursantów.
+        c.execute("INSERT OR IGNORE INTO trainees(user_id) VALUES (?)", (trainee_id,))
         c.execute("DELETE FROM station_sessions WHERE trainee_id=?", (trainee_id,))
         c.execute("INSERT OR REPLACE INTO station_sessions VALUES (?,?,?,?)", (station_id, trainee_id, now, now))
         db.audit(trainee_id, "station.login", station_id, conn=c)

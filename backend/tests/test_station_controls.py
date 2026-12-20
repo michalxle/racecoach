@@ -58,8 +58,6 @@ def test_without_login_only_general_functions_work(place):
 def test_login_gives_the_trainee_own_rights_and_shows_them_to_the_instructor(place):
     s = place.screen
     assert place.login(password="zle-haslo").status_code == 401
-    teacher = s.post("/api/agent/station/login", json={"email": "teacher@local", "password": "test-password"})
-    assert teacher.status_code == 403 and place.data()["user"] is None
     assert place.login().status_code == 200
     data = place.data()
     assert data["user"]["id"] == "anna" and {a["trainee_id"] for a in data["attempts"]} == {"anna", "reference"}

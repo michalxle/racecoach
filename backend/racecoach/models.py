@@ -505,6 +505,12 @@ class RideStart(Model):
     station_id: str
 
 
+class RideNow(Model):
+    """Jazda instruktora na stanowisku: wybrany scenariusz."""
+    exercise_id: str
+    station_id: str
+
+
 class RideRequestIn(Model):
     """Szybki przejazd zgłaszany przez kursanta (uruchamia go zgoda instruktora)."""
     station_id: str

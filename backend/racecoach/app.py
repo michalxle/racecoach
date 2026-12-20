@@ -47,7 +47,7 @@ def user(request: Request):
         "SELECT u.id,u.email,u.name,u.role FROM auth_sessions s JOIN users u ON u.id=s.user_id "
         "WHERE s.token_hash=? AND s.expires>?", (digest(token), time.time())) if token else None
     if not row and request.headers.get("authorization", "").startswith("Bearer "):
-        # Ekran stanowiska: kursant zalogowany na tym stanowisku ma te same uprawnienia co w swoim panelu.
+        # Ekran stanowiska: osoba zalogowana na tym stanowisku (kursant albo instruktor).
         from .station_session import account
         source = station(request)
         row = account(request.app.state.db, source["id"])
@@ -61,6 +61,9 @@ def user(request: Request):
 def instructor(current=Depends(user)):
     if current["role"] not in ("instructor", "service"):
         raise HTTPException(403, "Ta operacja wymaga uprawnień instruktora")
+    if current.get("station_id"):
+        # Instruktor zalogowany na stanowisku jeździ i ustawia sprzęt; kontami, planami i innymi stanowiskami zarządza w panelu.
+        raise HTTPException(403, "Tę operację wykonasz w panelu instruktora, nie na ekranie stanowiska")
     return current
 
 
@@ -77,6 +80,11 @@ def station(request: Request):
 def create_app(data_dir: str | Path | None = None, demo=False, bootstrap_admin=True):
     default_dir = ROOT / ".local" if demo else ROOT / ".local/live"
     data_dir = Path(data_dir or os.environ.get("RACECOACH_DATA") or default_dir)
+    from .backups import Backups
+    backups = Backups(data_dir)
+    if backups.database.is_file():
+        # Kopia sprzed zmian nowej wersji. Zajęty folder (druga centrala) rozpozna później blokada instancji.
+        backups.before_update()
     db = Database(data_dir / "racecoach.sqlite3")
     existing_mode = db.one("SELECT value FROM metadata WHERE key='installation_mode'")
     requested_mode = "demo" if demo else "live"
@@ -129,6 +137,14 @@ def create_app(data_dir: str | Path | None = None, demo=False, bootstrap_admin=T
                         logging.getLogger(__name__).exception("Sprawdzanie połączenia stanowisk z serwerem gry")
                     await asyncio.sleep(1)
             tasks.append(asyncio.create_task(monitor_expirations()))
+            async def daily_backup():
+                while True:
+                    await asyncio.sleep(60)
+                    try:
+                        await asyncio.to_thread(backups.daily)
+                    except Exception:
+                        logging.getLogger(__name__).exception("Codzienna kopia bazy")
+            tasks.append(asyncio.create_task(daily_backup()))
             yield
         finally:
             for task in tasks:
@@ -147,6 +163,8 @@ def create_app(data_dir: str | Path | None = None, demo=False, bootstrap_admin=T
     app.state.demo = demo
     app.state.data_dir = data_dir
     app.state.login_limiter = limiter
+    app.state.backups = backups
+    app.state.started = time.time()
     from .server_manager import ServerManager
     from .weather import record_server_status
     app.state.server_manager = ServerManager(data_dir)
@@ -234,7 +252,7 @@ def create_app(data_dir: str | Path | None = None, demo=False, bootstrap_admin=T
     @app.get("/api/trainees")
     def trainees(current=Depends(user)):
         own = current["role"] == "trainee"
-        rows = db.all(f"SELECT u.id,u.name,u.email,t.notes,u.created FROM trainees t JOIN users u ON t.user_id=u.id WHERE NOT {ARCHIVED}"
+        rows = db.all(f"SELECT u.id,u.name,u.email,t.notes,u.created FROM trainees t JOIN users u ON t.user_id=u.id WHERE u.role='trainee' AND NOT {ARCHIVED}"
                       + (" AND u.id=?" if own else "") + " ORDER BY u.name", (current["id"],) if own else ())
         for row in rows:
             row["nickname"] = nickname(db, row["id"])
@@ -433,6 +451,10 @@ def create_app(data_dir: str | Path | None = None, demo=False, bootstrap_admin=T
     register_accounts(app, db)
     register_manage(app, db)
     register_rides(app, db)
+    from .references import register_references
+    register_references(app, db)
+    from .backups import register_backups
+    register_backups(app, db)
     # Sesje zostawione przez stanowiska usunięte w starszej wersji blokowały kursantów – rozliczamy je przy starcie.
     for row in db.all("SELECT id FROM stations WHERE archived=1"):
         release_station(db, row["id"])

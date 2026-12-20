@@ -2,6 +2,7 @@
 
 Pozycję własnego planu kursant uruchamia sam (scenariusz ustalił instruktor). Szybki przejazd z własnym
 autem, torem i warunkami wymaga zgody: instruktor widzi zgłoszenie w panelu i je zatwierdza albo odrzuca.
+Instruktor zalogowany na stanowisku uruchamia dowolny scenariusz i szybki przejazd od razu, na swoim koncie.
 """
 from __future__ import annotations
 
@@ -15,7 +16,7 @@ from .db import dump, uid
 from .controls import station_profile
 from .readiness import trainee_notes
 from .training import NO_RAIN, can_rain
-from .models import QuickRunCreate, RideDecision, RideRequestIn, RideStart, RunCreate
+from .models import QuickRunCreate, RideDecision, RideNow, RideRequestIn, RideStart, RunCreate
 
 REQUEST_TTL = 1800   # zgłoszenie bez decyzji wygasa po 30 min
 
@@ -24,8 +25,13 @@ def register_rides(app, db):
     from .app import instructor, require_row, user
 
     def trainee(current=Depends(user)):
-        if current["role"] != "trainee":
-            raise HTTPException(403, "Instruktor uruchamia jazdę w zakładce Stanowiska")
+        if current["role"] != "trainee" and not current.get("station_id"):
+            raise HTTPException(403, "Instruktor uruchamia jazdę w zakładce Stanowiska albo po zalogowaniu na stanowisku")
+        return current
+
+    def driving_instructor(current=Depends(trainee)):
+        if current["role"] == "trainee":
+            raise HTTPException(403, "Ta operacja wymaga uprawnień instruktora")
         return current
 
     def expire():
@@ -107,6 +113,25 @@ def register_rides(app, db):
             raise HTTPException(409, "Sesję grupową kończy instruktor")
         app.state.stop_run(active["run_id"], current)
         return {"ok": True}
+
+    # ------------------------------------------------------------ jazda instruktora
+    def me_at(station_id, current):
+        free_station(station_id, current["id"])
+        return [{"trainee_id": current["id"], "station_id": station_id}]
+
+    @app.post("/api/ride/now", status_code=201)
+    def start_scenario(body: RideNow, current=Depends(driving_instructor)):
+        exercise = require_row(db, "exercises", body.exercise_id)
+        if exercise["archived"] or exercise["kind"] != "scenario":
+            raise HTTPException(409, "Tego scenariusza już nie ma na liście – wybierz inny")
+        request = RunCreate(exercise_id=exercise["id"], mode="individual", voice=True, participants=me_at(body.station_id, current))
+        return app.state.prepare_run(request, exercise, current, auto_start=True)
+
+    @app.post("/api/ride/quick", status_code=201)
+    def start_quick(body: RideRequestIn, current=Depends(driving_instructor)):
+        quick = QuickRunCreate(**body.model_dump(exclude={"station_id"}), mode="individual", voice=True, auto_start=True,
+                               participants=me_at(body.station_id, current))
+        return app.state.quick_run(quick, current)
 
     # ------------------------------------------------------------ szybki przejazd za zgodą
     @app.post("/api/ride/requests", status_code=201)

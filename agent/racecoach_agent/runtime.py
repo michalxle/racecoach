@@ -886,7 +886,7 @@ class Agent:
         while not self.shutdown.is_set():
             if not self.active and not self.replay and self.game != "starting":
                 found = game_controllers()
-                self.controllers = None if found is None else [{"name": d["name"], "product_guid": d["product_guid"]} for d in found]
+                self.controllers = None if found is None else [{k: d[k] for k in ("name", "product_guid", "buttons", "axes") if k in d} for d in found]
             with self.inputs_lock:
                 if self.inputs is not None and (self.active or self.game == "starting" or time.monotonic() - self.inputs_used > 120):
                     self.inputs.close()
