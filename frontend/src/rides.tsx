@@ -343,7 +343,6 @@ export function TraineeRide({
     <section className="panel ride-panel">
       <div className="panel-heading">
         <div>
-          <span className="eyebrow">TWOJA JAZDA</span>
           <h2>
             {ride.active
               ? ride.active.title

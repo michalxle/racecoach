@@ -81,6 +81,10 @@ export function useLapSummaries(attempts: Attempt[]) {
   return laps;
 }
 
+/** Do czasu oceny notatka zawiera powód zakończenia jazdy zapisany przez program. */
+const noteTitle = (a: Attempt) =>
+  a.result?.decision ? "Notatka instruktora" : "Zakończenie jazdy";
+
 export function Attempts({
   data,
   privileged,
@@ -110,15 +114,7 @@ export function Attempts({
   }
   return (
     <>
-      <PageIntro
-        eyebrow="HISTORIA SZKOLENIA"
-        title="Każda próba zostaje z Tobą."
-        description={
-          privileged
-            ? "Wybierz przejazd, żeby go przeanalizować, ocenić albo odtworzyć w grze."
-            : "Wybierz przejazd, żeby zobaczyć, gdzie zyskujesz czas, albo odtworzyć go w grze."
-        }
-      />
+      <PageIntro title={privileged ? "Przejazdy" : "Twoje przejazdy"} />
       <ReplayBar />
       {replay && (
         <GameReplayDialog target={replay} onClose={() => setReplay(null)} />
@@ -158,8 +154,8 @@ export function Attempts({
                   Najlepsze okrążenie{" "}
                   <Tip>
                     Góra: najszybsze okrążenie zaliczone, liczone do rankingu.
-                    Pomarańczowe: jeszcze szybsze, ale niezaliczone, z powodem.
-                    Zasady ustala instruktor w zakładce Rankingi.
+                    Niżej, z powodem: jeszcze szybsze, ale niezaliczone. Zasady
+                    ustala instruktor w zakładce Rankingi.
                   </Tip>
                 </th>
                 <th>Dane</th>
@@ -527,11 +523,7 @@ export function Report({
     : [];
   return (
     <>
-      <PageIntro
-        eyebrow="ZROZUM SWÓJ PRZEJAZD"
-        title="Postęp w każdym zakręcie."
-        description="Porównaj okrążenie z wzorcem i zobacz, w których miejscach toru zyskujesz, a gdzie tracisz."
-      >
+      <PageIntro title="Analiza przejazdu">
         {canReplay && (
           <Button secondary onClick={() => setMapReplay(true)}>
             <History size={16} />
@@ -794,8 +786,8 @@ export function Report({
                   <span>
                     NAJLEPSZY CZAS{" "}
                     <Tip>
-                      Czas zaliczony trafia do rankingu. Pomarańczowy jest
-                      szybszy, ale okrążenie złamało zasady zaliczania.
+                      Czas zaliczony trafia do rankingu. Niżej bywa szybszy,
+                      który złamał zasady zaliczania.
                     </Tip>
                   </span>
                   <strong>
@@ -856,28 +848,28 @@ export function Report({
                   <div className="map-legend">
                     {analysis.single ? (
                       <span>
-                        <i className="legend-dot gray" />
+                        <i className="legend-dot neutral" />
                         Sekcje przejechane w tym okrążeniu
                       </span>
                     ) : (
                       <>
                         <span>
-                          <i className="legend-dot green" />
+                          <i className="legend-dot gain" />
                           Zysk sekcji
                         </span>
                         <span>
-                          <i className="legend-dot coral" />
+                          <i className="legend-dot loss" />
                           Strata sekcji
                         </span>
                         <span>
-                          <i className="legend-dot gray" />
+                          <i className="legend-dot neutral" />
                           Różnica do 0,03 s
                         </span>
                       </>
                     )}
                     {incidents.length > 0 && (
                       <span>
-                        <i className="legend-dot red" />
+                        <i className="legend-dot incident" />
                         Incydenty ({incidents.length})
                       </span>
                     )}
@@ -1048,12 +1040,12 @@ export function Report({
                   </div>
                   <div className="chart-legend">
                     <span>
-                      <i className="legend-dot orange" />
+                      <i className="legend-dot current" />
                       {attempt.trainee_name}
                     </span>
                     {!analysis.single && (
                       <span>
-                        <i className="legend-dot blue" />
+                        <i className="legend-dot reference" />
                         {refLabel}
                       </span>
                     )}
@@ -1107,7 +1099,7 @@ export function Report({
                 <section className="panel instructor-note">
                   <ClipboardList size={20} />
                   <div>
-                    <h3>Notatka instruktora</h3>
+                    <h3>{noteTitle(attempt)}</h3>
                     <p>{attempt.note}</p>
                   </div>
                 </section>
@@ -1244,7 +1236,7 @@ export function Report({
               </table>
               {attempt.note && (
                 <>
-                  <h2>Notatka instruktora</h2>
+                  <h2>{noteTitle(attempt)}</h2>
                   <p>{attempt.note}</p>
                 </>
               )}

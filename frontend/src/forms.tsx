@@ -72,7 +72,7 @@ export function FormModal({
     criteria:
       item?.criteria ?? "Ocena instruktora i trzy powtarzalne okrążenia.",
     scheduled: item?.scheduled ?? "",
-    note: review?.note || "",
+    note: (review?.result?.decision && review.note) || "",
     decision: review?.result?.decision || "none",
     json: "",
   });

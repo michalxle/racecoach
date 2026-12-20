@@ -157,11 +157,11 @@ te same ustawienia, co w Content Managerze.
 
 - **Sesja z planu:** kursant w zakładce Plany szkolenia klika „Rozpocznij jazdę” i wybiera wolne stanowisko. Zgoda nie
   jest potrzebna, bo scenariusz ustalił instruktor. Sesję grupową uruchamia tylko instruktor.
-- **Szybki przejazd:** kursant wybiera w Przeglądzie auto, tor, warunki i stanowisko. Instruktor widzi zgłoszenie
+- **Szybki przejazd:** kursant wybiera na Pulpicie auto, tor, warunki i stanowisko. Instruktor widzi zgłoszenie
   na górze każdej strony panelu (z sygnałem dźwiękowym) i je zatwierdza albo odrzuca z powodem. Zgłoszenie bez
   decyzji wygasa po 30 minutach.
 - **Koniec jazdy:** przycisk „Zakończenie jazdy” na kierownicy (gra staje i pyta; drugie naciśnięcie kończy, pauza wraca do jazdy),
-  „Zakończ jazdę” na ekranie stanowiska albo w Przeglądzie, albo wyjście z gry. Ekran stanowiska pokazuje potem podsumowanie.
+  „Zakończ jazdę” na ekranie stanowiska albo na Pulpicie, albo wyjście z gry. Ekran stanowiska pokazuje potem podsumowanie.
 - **Koniec czasu:** sesja indywidualna trwa tyle minut jazdy, ile ma scenariusz (bez pauz i bez czekania przed wyjazdem). Lektor
   zapowiada ostatnią minutę, a po czasie kursant kończy okrążenie i gra się zamyka, najpóźniej po 5 minutach (na długich torach
   dłużej). Zegar w grze ma 30 minut zapasu. Wyścig kończą okrążenia, a sesję grupową instruktor.

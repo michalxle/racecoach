@@ -22,6 +22,7 @@ import { ControlsPage } from "./controlspage";
 import { confirmDialog, DialogHost } from "./dialogs";
 import { GameReplayDialog, ReplayBar } from "./gamereplay";
 import type { ReplayTarget } from "./gamereplay";
+import { Logo } from "./nav";
 import { LapTimes } from "./laprules";
 import { Plans } from "./people";
 import { RideSummary, TraineeRide, useRide } from "./rides";
@@ -293,9 +294,7 @@ export default function StationApp() {
   return (
     <div className="station-app">
       <header className="station-top">
-        <div className="brand-mark">
-          R<span>C</span>
-        </div>
+        <Logo />
         <div>
           <strong>{info?.station.name ?? "Stanowisko RaceCoach"}</strong>
           <small>

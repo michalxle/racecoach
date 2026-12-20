@@ -628,8 +628,7 @@ export function ControlsPage({
   return (
     <>
       <PageIntro
-        eyebrow="STEROWANIE ASSETTO CORSA"
-        title="Kierownica, pedały i przyciski."
+        title="Sterowanie i sprzęt"
         description={
           screen
             ? hardware

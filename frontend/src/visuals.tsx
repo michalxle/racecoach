@@ -36,12 +36,12 @@ export type MapCar = {
   color: string;
 };
 export const carColors = [
-  "#ff9a63",
-  "#5aa9ff",
-  "#73d6a3",
-  "#f4d35e",
-  "#d78cf2",
-  "#ff6f91",
+  "#4d80ff",
+  "#ffb020",
+  "#3ddc97",
+  "#ff6b7d",
+  "#c58bff",
+  "#f4e04d",
   "#7fdbda",
   "#c0c7cf",
 ];
@@ -123,14 +123,14 @@ export function TrackMap({
             height="24"
             patternUnits="userSpaceOnUse"
           >
-            <circle cx="1" cy="1" r=".7" fill="#33434e" />
+            <circle cx="1" cy="1" r=".7" fill="#262f3c" />
           </pattern>
         </defs>
         <rect width={width} height={height} fill="url(#track-grid)" />
         <path
           d={path(outline)}
           fill="none"
-          stroke="#25333e"
+          stroke="#232b37"
           strokeWidth="22"
           strokeLinejoin="round"
           strokeLinecap="round"
@@ -156,8 +156,8 @@ export function TrackMap({
               Math.abs(s.delta) < 0.03
                 ? "#aeb9c0"
                 : s.delta > 0
-                  ? "#f08a68"
-                  : "#73bdb1";
+                  ? "#ff5c6c"
+                  : "#3ddc97";
             return (
               <path
                 key={s.id}
@@ -176,7 +176,7 @@ export function TrackMap({
           <path
             d={path(outline)}
             fill="none"
-            stroke="#ef824d"
+            stroke="#4d80ff"
             strokeWidth="5"
             strokeLinejoin="round"
           />
@@ -185,7 +185,7 @@ export function TrackMap({
           <path
             d={path(reference.map((p) => project(p.x, p.z)))}
             fill="none"
-            stroke="#8caac4"
+            stroke="#c7d0dc"
             strokeWidth="2"
             strokeDasharray="5 4"
             opacity=".8"
@@ -195,7 +195,7 @@ export function TrackMap({
           <path
             d={path(current.map((p) => project(p.x, p.z)))}
             fill="none"
-            stroke="#f8d0b0"
+            stroke="#ffffff"
             strokeWidth="1.4"
             opacity=".9"
           />
@@ -218,7 +218,7 @@ export function TrackMap({
                   width="26"
                   height="22"
                   rx="5"
-                  fill="#15212b"
+                  fill="#171d27"
                 />
                 <text
                   textAnchor="middle"
@@ -299,8 +299,8 @@ export function TrackMap({
           <g
             transform={`translate(${project(position.x, position.z).join(",")})`}
           >
-            <circle r="10" fill="#fff1e6" opacity=".18" />
-            <circle r="5" fill="#ff9a63" stroke="#fff1e6" strokeWidth="2" />
+            <circle r="10" fill="#ffffff" opacity=".18" />
+            <circle r="5" fill="#4d80ff" stroke="#ffffff" strokeWidth="2" />
           </g>
         )}
       </svg>
@@ -320,7 +320,7 @@ export function TrackMap({
 export function Meter({
   label,
   value,
-  color = "orange",
+  color = "brake",
 }: {
   label: string;
   value: number;
@@ -397,11 +397,11 @@ export function TelemetryChart({
           {label} <span>{unit}</span>
         </strong>
         <span>
-          <i className="legend-dot orange" />
+          <i className="legend-dot current" />
           {(own[field] * multiplier).toFixed(field === "steer" ? 2 : 0)}
           {target && (
             <>
-              <i className="legend-dot blue" />
+              <i className="legend-dot reference" />
               {(target[field] * multiplier).toFixed(field === "steer" ? 2 : 0)}
             </>
           )}
@@ -445,7 +445,7 @@ export function TelemetryChart({
                 x={L - 9}
                 y={y(value) + 4}
                 textAnchor="end"
-                fill="#77838b"
+                fill="#5b6675"
                 fontSize="11"
               >
                 {value.toFixed(field === "steer" ? 1 : 0)}
@@ -461,7 +461,7 @@ export function TelemetryChart({
               x={x(p)}
               y={height - 10}
               textAnchor={t === 0 ? "start" : t === 1 ? "end" : "middle"}
-              fill="#77838b"
+              fill="#5b6675"
               fontSize="11"
             >
               {Math.round(p * analysis.track.length)} m
@@ -473,7 +473,7 @@ export function TelemetryChart({
             <path
               d={plot(reference)}
               fill="none"
-              stroke="#7b98b2"
+              stroke="#8a95a5"
               strokeWidth="1.6"
               strokeDasharray="4 3"
             />
@@ -481,7 +481,7 @@ export function TelemetryChart({
           <path
             d={plot(current)}
             fill="none"
-            stroke="#e7773e"
+            stroke="#0f4ff5"
             strokeWidth="2"
           />
           {progress >= range[0] && progress <= range[1] && (
@@ -498,7 +498,7 @@ export function TelemetryChart({
                 cx={x(progress)}
                 cy={y(own[field] * multiplier)}
                 r="3.5"
-                fill="#e7773e"
+                fill="#0f4ff5"
               />
             </>
           )}

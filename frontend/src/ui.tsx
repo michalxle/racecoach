@@ -74,7 +74,7 @@ export const empty: Data = {
 };
 
 export const navigation = [
-  { id: "overview", name: "Przegląd", icon: LayoutDashboard },
+  { id: "overview", name: "Pulpit", icon: LayoutDashboard },
   { id: "stations", name: "Stanowiska", icon: Monitor },
   { id: "trainees", name: "Kursanci", icon: Users },
   { id: "plans", name: "Plany szkolenia", icon: ClipboardList },
@@ -172,24 +172,21 @@ export function Button({
 }
 
 export function PageIntro({
-  eyebrow,
   title,
   description,
   children,
 }: {
-  eyebrow: string;
   title: string;
-  description: string;
+  description?: string;
   children?: ReactNode;
 }) {
   return (
     <div className="page-intro">
       <div>
-        <div className="eyebrow">{eyebrow}</div>
         <h1>{title}</h1>
-        <p>{description}</p>
+        {description && <p>{description}</p>}
       </div>
-      <div className="intro-actions">{children}</div>
+      {children && <div className="intro-actions">{children}</div>}
     </div>
   );
 }

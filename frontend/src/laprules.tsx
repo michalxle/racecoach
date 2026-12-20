@@ -139,7 +139,6 @@ export function LapRulesPanel({
     <section className="panel lap-rules">
       <div className="panel-heading">
         <div>
-          <span className="eyebrow">ZASADY</span>
           <h2>
             Kiedy okrążenie się liczy{" "}
             <Tip>

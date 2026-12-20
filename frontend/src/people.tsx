@@ -2,6 +2,7 @@
 import { useState } from "react";
 import {
   Activity,
+  CalendarDays,
   Check,
   ChevronRight,
   Flag,
@@ -40,11 +41,7 @@ export function Trainees({
   const account = data.trainees.find((t) => t.id === managed);
   return (
     <>
-      <PageIntro
-        eyebrow="INDYWIDUALNY ROZWÓJ"
-        title="Kursanci i ich postępy."
-        description="Każde konto zachowuje plan oraz historię niezależnie od stanowiska."
-      >
+      <PageIntro title="Kursanci">
         <Button onClick={() => onModal({ kind: "trainee" })}>
           <Plus size={16} />
           Dodaj kursanta
@@ -262,11 +259,7 @@ export function Plans({
   }
   return (
     <>
-      <PageIntro
-        eyebrow="PLAN → PRÓBA → POSTĘP"
-        title="Szkolenie dopasowane do osoby."
-        description="Zaplanuj cele, wykonaj ćwiczenie i zachowaj każdą próbę do porównania."
-      >
+      <PageIntro title={privileged ? "Plany szkolenia" : "Twój plan"}>
         {privileged && (
           <Button onClick={() => onModal({ kind: "plan" })}>
             <Plus size={16} />
@@ -386,7 +379,17 @@ export function Plans({
                           <Timer size={13} />
                           {exercise?.duration || "—"} min
                         </span>
-                        {item.scheduled && <span>{item.scheduled}</span>}
+                        {item.scheduled && (
+                          <span>
+                            <CalendarDays size={13} />
+                            {new Date(
+                              `${item.scheduled}T12:00`,
+                            ).toLocaleDateString("pl-PL", {
+                              day: "numeric",
+                              month: "long",
+                            })}
+                          </span>
+                        )}
                       </div>
                       <div className="criteria">
                         <Target size={15} />
