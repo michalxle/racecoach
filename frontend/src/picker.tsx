@@ -1,5 +1,12 @@
 /** Listy wyboru z wyszukiwarką: jedno pole do wszystkich list, które rosną razem z ośrodkiem (scenariusze, kursanci, stanowiska…). */
-import { useEffect, useId, useMemo, useRef, useState } from "react";
+import {
+  useEffect,
+  useId,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+} from "react";
 import type { KeyboardEvent, ReactNode } from "react";
 import { Check, ChevronDown, Search, SlidersHorizontal } from "lucide-react";
 import { date } from "./api";
@@ -25,6 +32,30 @@ export type Option = {
 const MAX_SHOWN = 300;
 /** Do tylu pozycji lista nie ma wyszukiwarki: wygląda tak samo, ale nie ma czego szukać. */
 const SHORT = 6;
+/** Otwarta lista jest co najmniej tak szeroka, żeby opisy przy wąskich polach się mieściły. */
+const MIN_WIDTH = 260;
+const EDGE = 8;
+
+/** Widoczny obszar pola: ekran przycięty przez przewijane rodzicielskie bloki (okno, tabela, lista). */
+function visibleArea(el: HTMLElement) {
+  const area = {
+    top: 0,
+    left: 0,
+    bottom: innerHeight,
+    right: document.documentElement.clientWidth,
+  };
+  for (let p = el.parentElement; p; p = p.parentElement) {
+    const style = getComputedStyle(p);
+    if (!/(auto|scroll|hidden)/.test(style.overflowX + style.overflowY))
+      continue;
+    const r = p.getBoundingClientRect();
+    area.top = Math.max(area.top, r.top);
+    area.left = Math.max(area.left, r.left);
+    area.bottom = Math.min(area.bottom, r.bottom);
+    area.right = Math.min(area.right, r.right);
+  }
+  return area;
+}
 
 /** Rozwijana lista z wyszukiwaniem (wiele słów, bez polskich znaków), obsługą klawiatury i ograniczoną wysokością.
  *  ``label`` pusty = samo pole (np. w wierszu tabeli); wtedy podaj ``ariaLabel``. */
@@ -87,10 +118,70 @@ export function SearchSelect({
     return hits;
   }, [options, query, custom]);
   const shown = found.slice(0, MAX_SHOWN);
+  const place = useRef<() => void>(() => {});
+  // Otwarta lista leży na warstwie nad stroną i oknami (popover), przypięta do pola: nie rozpycha okna ani strony.
+  useLayoutEffect(() => {
+    const el = popover.current,
+      field = trigger.current;
+    if (!open || !el || !field) return;
+    place.current = () => {
+      const r = field.getBoundingClientRect(),
+        area = visibleArea(field);
+      if (r.bottom < area.top || r.top > area.bottom) {
+        setOpen(false); // pole zniknęło z widoku po przewinięciu
+        return;
+      }
+      const vw = document.documentElement.clientWidth;
+      const width = Math.min(Math.max(r.width, MIN_WIDTH), vw - 2 * EDGE);
+      el.style.width = `${width}px`;
+      el.style.left = `${Math.min(Math.max(r.left, EDGE), vw - width - EDGE)}px`;
+      el.style.maxHeight = "none";
+      const natural = el.scrollHeight,
+        below = innerHeight - r.bottom - 4 - EDGE,
+        above = r.top - 4 - EDGE;
+      // W dół, chyba że tam brakuje miejsca, a w górze jest go więcej.
+      if (natural <= below || below >= above) {
+        el.style.top = `${r.bottom + 4}px`;
+        el.style.maxHeight = `${below}px`;
+        el.dataset.side = "below";
+      } else {
+        el.style.top = `${r.top - 4 - Math.min(natural, above)}px`;
+        el.style.maxHeight = `${above}px`;
+        el.dataset.side = "above";
+      }
+    };
+    try {
+      el.showPopover();
+    } catch {
+      // przeglądarka bez warstwy popover: lista zostaje w miejscu jak dawniej
+    }
+    place.current();
+    const follow = (e: Event) => {
+      if (e.target instanceof Node && el.contains(e.target)) return; // przewijanie samej listy
+      place.current();
+    };
+    const resize = () => place.current();
+    window.addEventListener("scroll", follow, true);
+    window.addEventListener("resize", resize);
+    return () => {
+      window.removeEventListener("scroll", follow, true);
+      window.removeEventListener("resize", resize);
+      try {
+        if (el.matches(":popover-open")) el.hidePopover();
+      } catch {
+        // już zamknięta
+      }
+    };
+  }, [open]);
+  // Wyszukiwanie zmienia wysokość listy: lista otwarta w górę musi zostać przy polu.
+  useLayoutEffect(() => {
+    if (open) place.current();
+  }, [open, shown.length]);
   useEffect(() => {
     if (!open) return;
     const close = (e: MouseEvent) => {
-      if (root.current && !root.current.contains(e.target as Node))
+      // Ścieżka z chwili kliknięcia: wybrana pozycja zagnieżdżonej listy (filtr) mogła już zniknąć ze strony.
+      if (root.current && !e.composedPath().includes(root.current))
         setOpen(false);
     };
     document.addEventListener("mousedown", close);
@@ -105,11 +196,7 @@ export function SearchSelect({
         options.findIndex((o) => o.value === value),
       ),
     );
-    setTimeout(() => {
-      (input.current ?? list.current)?.focus();
-      // W oknie dialogowym lista nie może uciec poza widoczny obszar.
-      popover.current?.scrollIntoView({ block: "nearest" });
-    }, 0);
+    setTimeout(() => (input.current ?? list.current)?.focus(), 0);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [open]);
   useEffect(() => {
@@ -186,7 +273,7 @@ export function SearchSelect({
       )}
       {hint && <span className="ss-hint">{hint}</span>}
       {open && (
-        <div className="ss-popover" ref={popover}>
+        <div className="ss-popover" ref={popover} popover="manual">
           {searchable && (
             <div className="ss-search">
               <Search size={14} />

@@ -1934,11 +1934,15 @@ input[type="file"] {
   color: var(--soft);
 }
 .ss-popover {
-  position: absolute;
+  /* Warstwa nad stroną i oknami; położenie i szerokość ustawia SearchSelect według pola. */
+  position: fixed;
+  inset: auto;
+  margin: 0;
+  padding: 0;
   z-index: 30;
-  top: calc(100% - 2px);
-  left: 0;
-  right: 0;
+  display: flex;
+  flex-direction: column;
+  color: inherit;
   background: #fff;
   border: 1px solid #d6dce5;
   border-radius: 8px;
@@ -1968,6 +1972,14 @@ input[type="file"] {
   padding: 4px;
   max-height: 280px;
   overflow-y: auto;
+  /* Przy małej ilości miejsca kurczy się sama lista, a wyszukiwarka i licznik zostają. */
+  flex: 1 1 auto;
+  min-height: 0;
+}
+.ss-popover > .ss-search,
+.ss-popover > .ss-toolbar,
+.ss-popover > .ss-count {
+  flex-shrink: 0;
 }
 .search-select li {
   display: flex;
@@ -6170,9 +6182,6 @@ a.station-link {
 }
 
 /* ---------------------------------------------------------------- listy z wyszukiwarką: filtry, wersja kompaktowa */
-.ss-popover {
-  overflow: visible;
-}
 .ss-popover > :first-child {
   border-radius: 8px 8px 0 0;
 }
@@ -6184,9 +6193,6 @@ a.station-link {
 .search-select.compact .ss-trigger {
   min-height: 34px;
   padding: 5px 10px;
-}
-.search-select.compact .ss-popover {
-  min-width: 260px;
 }
 .ss-required {
   position: absolute;
