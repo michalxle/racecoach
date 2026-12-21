@@ -110,6 +110,7 @@ class Agent:
         self.replay = None     # odtwarzany w grze przejazd (polecenie replay_start)
         self.live_car = None   # ABS/TC i wezwanie do boksu z panelu instruktora (tylko w trakcie próby)
         self.drove = False        # czy w tej próbie gra podała choć jedną próbkę jazdy
+        self.time_up = False      # czas sesji minął, kursant tylko dokańcza okrążenie albo próbę
         self.curtain = None       # zasłona na czas przeładowania gry: {"started", "eta_s", "work"}
         self.replay_view = None  # kamera powtórki wybrana w panelu {"view", "id"}
         self.clear_penalty = None  # znacznik dla aplikacji w grze: zdejmij karę nałożoną przez grę
@@ -463,6 +464,7 @@ class Agent:
                     self.app_files.clear_setup()
                     self.app_files.clear_request()
                 self.drove = False
+                self.time_up = False
                 wheel_note = self.begin_wheel(controls, profile)
                 self.install_apps()
                 actual = self.launcher.start(payload["scenario"], self.driver_name)
@@ -493,7 +495,7 @@ class Agent:
                 self.stop_recording()
                 self.launcher.stop()
                 # Zakończenie jazdy z panelu to jej normalny koniec; „przerwana” zostaje dla awarii i jazd, które nie ruszyły.
-                self.finish(*(("completed", "") if self.drove else ("interrupted", "Zakończono przed wyjazdem na tor")))
+                self.finish(*(("completed", self.full_time("")) if self.drove else ("interrupted", "Zakończono przed wyjazdem na tor")))
                 # A prepared session may be cancelled before the game was started.
                 if not had_active:
                     self.store.queue(f"/api/agent/attempts/{payload['attempt_id']}/finish", {"status": "interrupted", "config": {}, "note": "Sesja zatrzymana"})
@@ -1259,7 +1261,7 @@ class Agent:
                 if self.error:
                     self.finish("interrupted", self.error)
                 elif self.drove:
-                    self.finish("completed", ended or "Gra zakończona")
+                    self.finish("completed", self.full_time(ended or "Gra zakończona"))
                 else:
                     self.finish("interrupted", "Zakończono przed wyjazdem na tor")
                 if ended:
@@ -1285,12 +1287,17 @@ class Agent:
             coach.set_message("Została ostatnia minuta jazdy")
             self.speaker.say(voice.LAST_MINUTE_PHRASE, ttl=15, always=True)
         elif stage == "over":
+            self.time_up = True
             coach.set_message(f"Czas minął. Dokończ {'próbę' if coach.drill else 'okrążenie'}, a sesja zakończy się sama")
             self.speaker.say(voice.DRILL_OVER_PHRASE if coach.drill else voice.TIME_OVER_PHRASE, ttl=15, always=True)
         elif stage == "end":
             self.speaker.say(voice.END_PHRASE, ttl=10, always=True)
             return True
         return False
+
+    def full_time(self, note):
+        """Koniec jazdy po upływie czasu (kursant zamknął grę na dokańczanym okrążeniu) to pełna sesja, nie wcześniejszy koniec."""
+        return "Czas sesji minął" if self.time_up and note in ("", "Zakończone przez kursanta", "Gra zakończona") else note
 
     def note_conditions(self, reader):
         """Warunki odczytane z gry: trafiają do próby i na kartę stanowiska. Zwraca False, dopóki gra podaje same zera

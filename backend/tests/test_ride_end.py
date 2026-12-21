@@ -148,3 +148,17 @@ def test_checking_for_overlays_does_not_load_the_window_library():
     code = "import sys; from racecoach_agent.overlay import window; print(window.available(), 'PySide6' in sys.modules)"
     found = subprocess.run([sys.executable, "-c", code], cwd=Path(__file__).resolve().parents[2] / "agent", capture_output=True, text=True)
     assert found.stdout.split()[1:] == ["False"], found.stderr
+
+
+def test_finish_after_time_is_up_counts_as_full_ride(tmp_path, monkeypatch):
+    # Czas minął, kursant dokańcza okrążenie i sam kończy jazdę: to pełna sesja („Zrealizowany”), nie wcześniejszy koniec.
+    def late(agent, state):
+        if state["n"] == 2:
+            agent.time_up = True
+        ask(agent, state)
+    finish, _ = ride(tmp_path, monkeypatch, {"mode": "individual", "duration": 15}, late)
+    assert (finish["status"], finish["note"]) == ("completed", "Czas sesji minął")
+    agent, store = make_agent(tmp_path / "b")
+    agent.time_up = True
+    assert agent.full_time("") == agent.full_time("Gra zakończona") == "Czas sesji minął" and agent.full_time("Wyścig ukończony") == "Wyścig ukończony"
+    close_agent(agent, store)

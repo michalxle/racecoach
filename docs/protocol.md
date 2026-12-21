@@ -111,6 +111,8 @@ wydaje ją instruktor: `POST /api/trainees/{id}/wheel-access/grant|reject|revoke
   (`completed` z pustą notatką, „Zakończone przez kursanta” lub „Gra zakończona”) `cut`. `passed` i `done` zostają.
   `interrupted` przywraca stan sprzed jazdy. Zatrzymanie przez kursanta przed wyjazdem na tor (`interrupted`, „Zakończono
   przed wyjazdem na tor”) też prowadzi kolejkę dalej.
+- Gdy czas sesji minął, a kursant sam zakończy dokańczane okrążenie (przycisk, wyjście z gry, ekran stanowiska), agent
+  zgłasza `completed` z notatką „Czas sesji minął”: to pełna sesja, nie wcześniejszy koniec.
 - `/api/exercises` ma `created`, `runs`, `last_used`; `/api/plans` przy pozycjach `rides` i `last_ride`.
 
 ## Telemetria
