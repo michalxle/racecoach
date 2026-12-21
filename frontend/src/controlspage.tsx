@@ -817,34 +817,37 @@ export function ControlsPage({
         <section className="panel controls-head">
           <div className="form-grid">
             {choosing && (
-              <label>
-                Edytujesz
-                <select
-                  value={mode}
-                  onChange={(e) => {
-                    const next = e.target.value as typeof mode;
-                    leave(() => setMode(next));
-                  }}
-                >
-                  <option value="station">
-                    {screen
+              <SearchSelect
+                label={"Edytujesz"}
+                value={mode}
+                onChange={(next) => leave(() => setMode(next as typeof mode))}
+                options={[
+                  {
+                    value: "station",
+                    label: screen
                       ? "To stanowisko (dla wszystkich)"
-                      : "Jedno stanowisko"}
-                  </option>
-                  {privileged && (
-                    <option value="config">
-                      Konfiguracja (wspólna dla wielu stanowisk)
-                    </option>
-                  )}
-                  {(!screen || screen.user) && (
-                    <option value="trainee">
-                      {screen
-                        ? `Moje ustawienia: ${screen.user?.name} (dla tej kierownicy)`
-                        : "Ustawienia kursanta (nakładane przy jego jeździe)"}
-                    </option>
-                  )}
-                </select>
-              </label>
+                      : "Jedno stanowisko",
+                  },
+                  ...(privileged
+                    ? [
+                        {
+                          value: "config",
+                          label: "Konfiguracja (wspólna dla wielu stanowisk)",
+                        },
+                      ]
+                    : []),
+                  ...(!screen || screen.user
+                    ? [
+                        {
+                          value: "trainee",
+                          label: screen
+                            ? `Moje ustawienia: ${screen.user?.name} (dla tej kierownicy)`
+                            : "Ustawienia kursanta (nakładane przy jego jeździe)",
+                        },
+                      ]
+                    : []),
+                ]}
+              />
             )}
             {privileged && mode === "trainee" && (
               <SearchSelect

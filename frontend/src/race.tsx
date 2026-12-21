@@ -142,14 +142,17 @@ function Proposal({
         )}
       </div>
       {penalty.other_id && (
-        <select
-          aria-label="Kto dostaje karę"
+        <SearchSelect
+          compact
+          label=""
+          ariaLabel="Kto dostaje karę"
           value={who}
-          onChange={(e) => setWho(e.target.value)}
-        >
-          <option value={penalty.attempt_id}>{penalty.name}</option>
-          <option value={penalty.other_id}>{penalty.other_name}</option>
-        </select>
+          onChange={setWho}
+          options={[
+            { value: penalty.attempt_id, label: penalty.name },
+            { value: penalty.other_id ?? "", label: penalty.other_name ?? "" },
+          ]}
+        />
       )}
       <label className="penalty-seconds">
         <input

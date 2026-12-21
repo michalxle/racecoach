@@ -4,6 +4,7 @@ import { Share2 } from "lucide-react";
 import { api, lapTime } from "./api";
 import { Button, Dialog } from "./ui";
 import type { Attempt, Trainee } from "./types";
+import { SearchSelect } from "./picker";
 
 type Notify = (text: string, error?: boolean) => void;
 type Shared = {
@@ -60,21 +61,21 @@ export function ReferencePick({
     }
   }
   return (
-    <label className="reference-pick">
-      W następnej jeździe porównuj mnie z
-      <select value={value} onChange={(e) => void choose(e.target.value)}>
-        <option value="auto">
-          Wzorzec scenariusza, a bez niego mój rekord
-        </option>
-        <option value="own">Mój rekord</option>
-        {state.shared.map((s) => (
-          <option key={s.attempt_id} value={`shared:${s.attempt_id}`}>
-            Instruktor {s.name}
-            {s.time_ms ? ` · ${lapTime(s.time_ms / 1000)}` : ""}
-          </option>
-        ))}
-      </select>
-    </label>
+    <SearchSelect
+      className="reference-pick"
+      label={"W następnej jeździe porównuj mnie z"}
+      value={value}
+      onChange={(v) => void choose(v)}
+      options={[
+        { value: "auto", label: "Wzorzec scenariusza, a bez niego mój rekord" },
+        { value: "own", label: "Mój rekord" },
+        ...state.shared.map((s) => ({
+          value: `shared:${s.attempt_id}`,
+          label: `Instruktor ${s.name}`,
+          detail: s.time_ms ? lapTime(s.time_ms / 1000) : undefined,
+        })),
+      ]}
+    />
   );
 }
 

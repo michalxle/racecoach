@@ -226,16 +226,15 @@ function ClassForm({
               onChange={(e) => setDuration(e.target.value)}
             />
           </label>
-          <label>
-            Rodzaj
-            <select
-              value={mode}
-              onChange={(e) => setMode(e.target.value as ClassItem["mode"])}
-            >
-              <option value="individual">Solo – każdy jedzie osobno</option>
-              <option value="multiplayer">Grupowe – wspólna sesja</option>
-            </select>
-          </label>
+          <SearchSelect
+            label={"Rodzaj"}
+            value={mode}
+            onChange={(v) => setMode(v as ClassItem["mode"])}
+            options={[
+              { value: "individual", label: "Solo – każdy jedzie osobno" },
+              { value: "multiplayer", label: "Grupowe – wspólna sesja" },
+            ]}
+          />
           <label>
             Liczba miejsc
             <input
@@ -1040,16 +1039,15 @@ export function SeatGroupDialog({
             ))}
           </div>
         )}
-        <label>
-          Jak jadą
-          <select
-            value={mode}
-            onChange={(e) => setMode(e.target.value as ClassItem["mode"])}
-          >
-            <option value="individual">Każdy osobno</option>
-            <option value="multiplayer">Razem na jednym torze</option>
-          </select>
-        </label>
+        <SearchSelect
+          label={"Jak jadą"}
+          value={mode}
+          onChange={(v) => setMode(v as ClassItem["mode"])}
+          options={[
+            { value: "individual", label: "Każdy osobno" },
+            { value: "multiplayer", label: "Razem na jednym torze" },
+          ]}
+        />
         {!stations.length && (
           <p className="muted">Nie ma teraz wolnego, włączonego stanowiska.</p>
         )}

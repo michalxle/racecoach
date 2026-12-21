@@ -138,35 +138,27 @@ export function CarSettingsFields({
     </label>
   );
   const assist = (key: "abs" | "tc", label: string) => (
-    <label>
-      {label}
-      <select
-        value={value[key]}
-        onChange={(e) => set(key, e.target.value as CarSettings["abs"])}
-      >
-        {assistOptions.map(([v, text]) => (
-          <option key={v} value={v}>
-            {text}
-          </option>
-        ))}
-      </select>
-    </label>
+    <SearchSelect
+      label={label}
+      value={value[key]}
+      onChange={(v) => set(key, v as CarSettings["abs"])}
+      options={assistOptions.map(([v, text]) => ({ value: v, label: text }))}
+    />
   );
   const toggle = (
     key: "auto_clutch" | "tyre_blankets",
     label: string,
     off: string,
   ) => (
-    <label>
-      {label}
-      <select
-        value={value[key] ? "on" : "off"}
-        onChange={(e) => set(key, e.target.value === "on")}
-      >
-        <option value="off">{off}</option>
-        <option value="on">Włączone</option>
-      </select>
-    </label>
+    <SearchSelect
+      label={label}
+      value={value[key] ? "on" : "off"}
+      onChange={(v) => set(key, v === "on")}
+      options={[
+        { value: "off", label: off },
+        { value: "on", label: "Włączone" },
+      ]}
+    />
   );
   return (
     <div className="form-grid">
@@ -217,22 +209,17 @@ export function CarSettingsSection({
 }) {
   return (
     <>
-      <label>
-        {label}
-        <select
-          value={value ? "on" : "off"}
-          onChange={(e) =>
-            onChange(
-              e.target.value === "on"
-                ? { ...(base ?? defaultCarSettings) }
-                : null,
-            )
-          }
-        >
-          <option value="off">{offLabel}</option>
-          <option value="on">{onLabel}</option>
-        </select>
-      </label>
+      <SearchSelect
+        label={label}
+        value={value ? "on" : "off"}
+        onChange={(v) =>
+          onChange(v === "on" ? { ...(base ?? defaultCarSettings) } : null)
+        }
+        options={[
+          { value: "off", label: offLabel },
+          { value: "on", label: onLabel },
+        ]}
+      />
       {value && (
         <>
           <CarSettingsFields value={value} onChange={onChange} />
@@ -322,43 +309,44 @@ function DrillSection({
   );
   return (
     <>
-      <label>
-        <span>
-          Co ćwiczymy{" "}
-          <Tip>
-            Przy jednym zakręcie auto po każdej próbie samo wraca przed niego, a
-            kursant dostaje ocenę od 1 do 5. Gdy gra nie pozwoli cofnąć auta,
-            jedzie się całe okrążenia, a oceniany jest tylko ten odcinek. Działa
-            w jeździe indywidualnej.
-          </Tip>
-        </span>
-        <select
-          value={!value ? "" : picked >= 0 ? String(picked) : "own"}
-          onChange={(e) =>
-            onChange(
-              e.target.value === ""
-                ? null
-                : e.target.value === "own"
-                  ? { name: "Zakręt", start: 0.1, end: 0.2 }
-                  : {
-                      name: sections[Number(e.target.value)].name,
-                      start: sections[Number(e.target.value)].start,
-                      end: sections[Number(e.target.value)].end,
-                    },
-            )
-          }
-        >
-          <option value="">Całe okrążenia</option>
-          {sections.map((s, i) =>
-            s.end - s.start <= 0.6 ? (
-              <option key={s.id} value={i}>
-                Odcinek: {s.name}
-              </option>
-            ) : null,
-          )}
-          <option value="own">Własny odcinek (jeden zakręt)</option>
-        </select>
-      </label>
+      <SearchSelect
+        label={
+          <>
+            <span>
+              Co ćwiczymy{" "}
+              <Tip>
+                Przy jednym zakręcie auto po każdej próbie samo wraca przed
+                niego, a kursant dostaje ocenę od 1 do 5. Gdy gra nie pozwoli
+                cofnąć auta, jedzie się całe okrążenia, a oceniany jest tylko
+                ten odcinek. Działa w jeździe indywidualnej.
+              </Tip>
+            </span>
+          </>
+        }
+        value={!value ? "" : picked >= 0 ? String(picked) : "own"}
+        onChange={(v) =>
+          onChange(
+            v === ""
+              ? null
+              : v === "own"
+                ? { name: "Zakręt", start: 0.1, end: 0.2 }
+                : {
+                    name: sections[Number(v)].name,
+                    start: sections[Number(v)].start,
+                    end: sections[Number(v)].end,
+                  },
+          )
+        }
+        options={[
+          { value: "", label: "Całe okrążenia" },
+          ...sections.flatMap((s, i) =>
+            s.end - s.start <= 0.6
+              ? [{ value: String(i), label: `Odcinek: ${s.name}` }]
+              : [],
+          ),
+          { value: "own", label: "Własny odcinek (jeden zakręt)" },
+        ]}
+      />
       {value && picked < 0 && (
         <div className="form-grid">
           <label>
@@ -488,6 +476,26 @@ export function ExerciseForm({
     return options;
   }, [content, data.tracks, fromGame]);
   const cars = content?.cars ?? [];
+  // Bez katalogu z gry: auta znane z nazw i dotychczasowych scenariuszy.
+  const knownCars = useMemo(
+    () =>
+      Array.from(
+        new Set([
+          ...Object.keys(data.carNames),
+          ...data.exercises.map((e) => e.car),
+        ]),
+      )
+        .filter(Boolean)
+        .sort((a, b) =>
+          (data.carNames[a] ?? a).localeCompare(data.carNames[b] ?? b, "pl"),
+        )
+        .map((id) => ({
+          value: id,
+          label: data.carNames[id] ?? id,
+          detail: data.carNames[id] ? id : undefined,
+        })),
+    [data.carNames, data.exercises],
+  );
   const weather = (
     content?.weather.length
       ? content.weather
@@ -616,14 +624,18 @@ export function ExerciseForm({
           placeholder="Wybierz samochód…"
         />
       ) : (
-        <label>
-          Identyfikator samochodu w grze
-          <input
-            required
-            value={v.car}
-            onChange={(e) => set("car", e.target.value)}
-          />
-        </label>
+        <SearchSelect
+          key="car-id"
+          label="Samochód"
+          required
+          value={v.car}
+          options={knownCars}
+          onChange={(value) => set("car", value)}
+          placeholder="Wybierz albo wpisz identyfikator auta…"
+          custom="Użyj identyfikatora"
+          emptyText="Wpisz identyfikator auta z gry, np. abarth500"
+          hint="Bez listy z gry: auta z poprzednich scenariuszy albo identyfikator folderu auta w grze."
+        />
       )}
       {!quick && (
         <label>
@@ -684,18 +696,17 @@ export function ExerciseForm({
           "100% to nagumowany, czysty tor. Niższa wartość uczy delikatności.",
         )}
         {!quick && (
-          <label>
-            Tryb
-            <select
-              value={drill ? "individual" : v.mode}
-              disabled={!!drill}
-              onChange={(e) => set("mode", e.target.value)}
-            >
-              <option value="either">Indywidualny i grupowy</option>
-              <option value="individual">Indywidualny</option>
-              <option value="multiplayer">Grupowy</option>
-            </select>
-          </label>
+          <SearchSelect
+            label={"Tryb"}
+            value={drill ? "individual" : v.mode}
+            onChange={(m) => set("mode", m)}
+            options={[
+              { value: "either", label: "Indywidualny i grupowy" },
+              { value: "individual", label: "Indywidualny" },
+              { value: "multiplayer", label: "Grupowy" },
+            ]}
+            disabled={!!drill}
+          />
         )}
       </div>
       {rainBlocked && (
@@ -716,22 +727,25 @@ export function ExerciseForm({
         />
       )}
       {!quick && (
-        <label>
-          <span>
-            Siła i kąt kierownicy{" "}
-            <Tip>
-              Zwykle każdy jeździ na swoich ustawieniach. Wymuś je tylko wtedy,
-              gdy wszyscy mają ćwiczyć na identycznej kierownicy.
-            </Tip>
-          </span>
-          <select
-            value={v.profile}
-            onChange={(e) => set("profile", e.target.value)}
-          >
-            <option value="off">Jak ustawił kursant lub stanowisko</option>
-            <option value="on">Takie same dla wszystkich</option>
-          </select>
-        </label>
+        <SearchSelect
+          label={
+            <>
+              <span>
+                Siła i kąt kierownicy{" "}
+                <Tip>
+                  Zwykle każdy jeździ na swoich ustawieniach. Wymuś je tylko
+                  wtedy, gdy wszyscy mają ćwiczyć na identycznej kierownicy.
+                </Tip>
+              </span>
+            </>
+          }
+          value={v.profile}
+          onChange={(p) => set("profile", p)}
+          options={[
+            { value: "off", label: "Jak ustawił kursant lub stanowisko" },
+            { value: "on", label: "Takie same dla wszystkich" },
+          ]}
+        />
       )}
       {!quick && v.profile === "on" && (
         <div className="form-grid">

@@ -1045,16 +1045,15 @@ export function SessionOptionsFields({
         ))}
       </div>
       <div className="form-grid">
-        <label>
-          Rodzaj
-          <select
-            value={value.race ? "race" : "practice"}
-            onChange={(e) => set({ race: e.target.value === "race" })}
-          >
-            <option value="practice">Trening na czas sesji</option>
-            <option value="race">Wyścig na liczbę okrążeń</option>
-          </select>
-        </label>
+        <SearchSelect
+          label={"Rodzaj"}
+          value={value.race ? "race" : "practice"}
+          onChange={(v) => set({ race: v === "race" })}
+          options={[
+            { value: "practice", label: "Trening na czas sesji" },
+            { value: "race", label: "Wyścig na liczbę okrążeń" },
+          ]}
+        />
         {value.race && (
           <label>
             Liczba okrążeń
@@ -1087,16 +1086,15 @@ export function SessionOptionsFields({
             />
           </label>
         )}
-        <label>
-          Po przygotowaniu
-          <select
-            value={value.autoStart ? "auto" : "wait"}
-            onChange={(e) => set({ autoStart: e.target.value === "auto" })}
-          >
-            <option value="auto">Uruchom grę od razu</option>
-            <option value="wait">Czekaj na mój „Start jazdy”</option>
-          </select>
-        </label>
+        <SearchSelect
+          label={"Po przygotowaniu"}
+          value={value.autoStart ? "auto" : "wait"}
+          onChange={(v) => set({ autoStart: v === "auto" })}
+          options={[
+            { value: "auto", label: "Uruchom grę od razu" },
+            { value: "wait", label: "Czekaj na mój „Start jazdy”" },
+          ]}
+        />
       </div>
       {value.race && (
         <p className="muted">

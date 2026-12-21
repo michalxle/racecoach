@@ -5,6 +5,7 @@ import { api } from "./api";
 import type { Replay as ReplayData, Track } from "./types";
 import { carColors, TrackMap } from "./visuals";
 import type { MapCar, MapMarker } from "./visuals";
+import { SearchSelect } from "./picker";
 
 const incidentNames: Record<string, string> = {
   offtrack: "Wyjazd poza tor",
@@ -149,17 +150,17 @@ export function Replay({ runId, track }: { runId: string; track: Track }) {
           aria-label="Czas powtórki"
           onChange={(e) => setTime(Number(e.target.value) / 10)}
         />
-        <select
-          aria-label="Prędkość odtwarzania"
-          value={speed}
-          onChange={(e) => setSpeed(Number(e.target.value))}
-        >
-          {[1, 2, 4, 8, 16].map((s) => (
-            <option key={s} value={s}>
-              ×{s}
-            </option>
-          ))}
-        </select>
+        <SearchSelect
+          compact
+          label=""
+          ariaLabel="Prędkość odtwarzania"
+          value={String(speed)}
+          onChange={(v) => setSpeed(Number(v))}
+          options={[1, 2, 4, 8, 16].map((s) => ({
+            value: String(s),
+            label: `×${s}`,
+          }))}
+        />
       </div>
       {data.incidents.length > 0 && (
         <div className="replay-incidents">

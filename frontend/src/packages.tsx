@@ -634,25 +634,33 @@ function CspPick({
   }
   return (
     <div className="package-pick">
-      <label>
-        <span>
-          Wersja Custom Shaders Patch{" "}
-          <Tip>
-            Dodatek do gry, dzięki któremu działają: ustawienia auta w boksie,
-            duch, strzałki do boksu, odtwarzanie i zmiana pogody. Działająca
-            wersja na stanowisku zostaje, dopóki jej tu nie zamienisz.
-          </Tip>
-        </span>
-        <select value={chosen.sha256} onChange={(e) => setSha(e.target.value)}>
-          {files.map((f) => (
-            <option key={f.sha256} value={f.sha256}>
-              {f.version}
-              {f.custom ? ` · Twój plik ${f.name}` : " · ustalona"}
-              {f.rain ? " · z deszczem" : ""}
-            </option>
-          ))}
-        </select>
-      </label>
+      <SearchSelect
+        label={
+          <>
+            <span>
+              Wersja Custom Shaders Patch{" "}
+              <Tip>
+                Dodatek do gry, dzięki któremu działają: ustawienia auta w
+                boksie, duch, strzałki do boksu, odtwarzanie i zmiana pogody.
+                Działająca wersja na stanowisku zostaje, dopóki jej tu nie
+                zamienisz.
+              </Tip>
+            </span>
+          </>
+        }
+        value={chosen.sha256}
+        onChange={setSha}
+        options={files.map((f) => ({
+          value: f.sha256,
+          label: f.version,
+          detail: [
+            f.custom ? `Twój plik ${f.name}` : "ustalona",
+            f.rain ? "z deszczem" : "",
+          ]
+            .filter(Boolean)
+            .join(" · "),
+        }))}
+      />
       <button
         className="button secondary small"
         disabled={!stations.some(idle)}

@@ -4,6 +4,7 @@
 import { useEffect, useState } from "react";
 import { RefreshCw, Zap } from "lucide-react";
 import { Button } from "./ui";
+import { SearchSelect } from "./picker";
 
 export type Wheel = { firmware: string; values: Record<string, number> };
 type WheelField = {
@@ -126,20 +127,18 @@ export function WheelBase({
       );
     if (f.options.length)
       return (
-        <label key={f.key} className={changed ? "controls-own" : ""}>
-          {f.label}
-          <select
-            value={raw}
-            disabled={!canEdit}
-            onChange={(e) => set(f.key, Number(e.target.value))}
-          >
-            {f.options.map((o) => (
-              <option key={o.value} value={o.value}>
-                {o.label}
-              </option>
-            ))}
-          </select>
-        </label>
+        <SearchSelect
+          key={f.key}
+          className={changed ? "controls-own" : ""}
+          label={f.label}
+          value={String(raw)}
+          onChange={(v) => set(f.key, Number(v))}
+          options={f.options.map((o) => ({
+            value: String(o.value),
+            label: o.label,
+          }))}
+          disabled={!canEdit}
+        />
       );
     return (
       <label

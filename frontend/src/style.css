@@ -6475,3 +6475,6 @@ b.done {
 .my-trainings .plan-calendar {
   padding: 0 24px;
 }
+.search-select ul:focus {
+  outline: none;
+}

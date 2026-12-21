@@ -22,6 +22,7 @@ import type { Page, Modal } from "./ui";
 import { TargetList } from "./goals";
 import { StartPlanItem } from "./rides";
 import type { Ride } from "./rides";
+import { SearchSelect } from "./picker";
 
 export function Trainees({
   data,
@@ -454,25 +455,26 @@ export function Plans({
                           </button>
                         )}
                         {privileged && (
-                          <select
-                            aria-label={`Status: ${item.title}`}
+                          <SearchSelect
+                            compact
+                            label=""
+                            ariaLabel={`Status: ${item.title}`}
                             value={item.status}
-                            disabled={busy || item.status === "running"}
-                            onChange={(e) => status(item, e.target.value)}
-                          >
-                            {[
-                              "planned",
-                              "ready",
-                              "repeat",
-                              "passed",
-                              "skipped",
+                            onChange={(s) => status(item, s)}
+                            options={[
+                              ...[
+                                "planned",
+                                "ready",
+                                "repeat",
+                                "done",
+                                "cut",
+                                "passed",
+                                "skipped",
+                              ],
                               ...(item.status === "running" ? ["running"] : []),
-                            ].map((s) => (
-                              <option key={s} value={s}>
-                                {statusNames[s]}
-                              </option>
-                            ))}
-                          </select>
+                            ].map((s) => ({ value: s, label: statusNames[s] }))}
+                            disabled={busy || item.status === "running"}
+                          />
                         )}
                       </div>
                     </div>

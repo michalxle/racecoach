@@ -260,17 +260,16 @@ export function GameReplayDialog({
                 options={free.map((s) => ({ value: s.id, label: s.name }))}
               />
               {target.lap != null && target.startS == null && (
-                <label>
-                  Co odtworzyć
-                  <select
-                    value={whole ? "all" : "lap"}
-                    onChange={(e) => setWhole(e.target.value === "all")}
-                    disabled={state === "starting"}
-                  >
-                    <option value="lap">Okrążenie {target.lap + 1}</option>
-                    <option value="all">Cały przejazd</option>
-                  </select>
-                </label>
+                <SearchSelect
+                  label={"Co odtworzyć"}
+                  value={whole ? "all" : "lap"}
+                  onChange={(v) => setWhole(v === "all")}
+                  options={[
+                    { value: "lap", label: `Okrążenie ${target.lap + 1}` },
+                    { value: "all", label: "Cały przejazd" },
+                  ]}
+                  disabled={state === "starting"}
+                />
               )}
             </div>
           ) : stations ? (

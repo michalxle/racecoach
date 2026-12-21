@@ -4,6 +4,7 @@ import { ListChecks } from "lucide-react";
 import { api, lapTime } from "./api";
 import { Tip } from "./dialogs";
 import type { LapTimeRow } from "./types";
+import { SearchSelect } from "./picker";
 
 const reasons: Record<string, string> = {
   "poza torem": "wyjazd poza tor",
@@ -170,20 +171,17 @@ export function LapRulesPanel({
               "Wyjazd mierzy gra: koło, które nie dotyka nawierzchni toru.",
             )}
             {rules.offtrack && (
-              <label className="rule-detail">
-                Poza torem może się znaleźć naraz
-                <select
-                  value={rules.tyres_out}
-                  onChange={(e) => set({ tyres_out: Number(e.target.value) })}
-                >
-                  {wheels.map((w, n) => (
-                    <option key={n} value={n}>
-                      {w}
-                      {n === 2 ? " (zasada gry)" : ""}
-                    </option>
-                  ))}
-                </select>
-              </label>
+              <SearchSelect
+                className="rule-detail"
+                label={"Poza torem może się znaleźć naraz"}
+                value={String(rules.tyres_out)}
+                onChange={(v) => set({ tyres_out: Number(v) })}
+                options={wheels.map((w, n) => ({
+                  value: String(n),
+                  label: w,
+                  detail: n === 2 ? "zasada gry" : undefined,
+                }))}
+              />
             )}
             {toggle(
               "wall",

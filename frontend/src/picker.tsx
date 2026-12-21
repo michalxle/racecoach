@@ -23,6 +23,8 @@ export type Option = {
 };
 
 const MAX_SHOWN = 300;
+/** Do tylu pozycji lista nie ma wyszukiwarki: wygląda tak samo, ale nie ma czego szukać. */
+const SHORT = 6;
 
 /** Rozwijana lista z wyszukiwaniem (wiele słów, bez polskich znaków), obsługą klawiatury i ograniczoną wysokością.
  *  ``label`` pusty = samo pole (np. w wierszu tabeli); wtedy podaj ``ariaLabel``. */
@@ -40,6 +42,7 @@ export function SearchSelect({
   toolbar,
   emptyText = "Brak wyników",
   className = "",
+  custom,
 }: {
   label: ReactNode;
   value: string;
@@ -56,6 +59,8 @@ export function SearchSelect({
   toolbar?: ReactNode;
   emptyText?: string;
   className?: string;
+  /** Pozwala wpisać wartość spoza listy (np. identyfikator auta z gry); podpis opcji, np. „Użyj identyfikatora”. */
+  custom?: string;
 }) {
   const [open, setOpen] = useState(false),
     [query, setQuery] = useState(""),
@@ -66,14 +71,21 @@ export function SearchSelect({
     list = useRef<HTMLUListElement>(null),
     popover = useRef<HTMLDivElement>(null);
   const id = useId();
-  const selected = options.find((o) => o.value === value);
-  const found = useMemo(
-    () =>
-      options.filter((o) =>
-        matches(query, `${o.label} ${o.detail ?? ""} ${o.keywords ?? ""}`),
-      ),
-    [options, query],
-  );
+  const selected =
+    options.find((o) => o.value === value) ??
+    (custom && value
+      ? { value, label: value, detail: "spoza listy" }
+      : undefined);
+  const searchable = options.length > SHORT || !!custom || !!toolbar;
+  const found = useMemo(() => {
+    const hits = options.filter((o) =>
+      matches(query, `${o.label} ${o.detail ?? ""} ${o.keywords ?? ""}`),
+    );
+    const typed = query.trim();
+    if (custom && typed && !options.some((o) => o.value === typed))
+      hits.push({ value: typed, label: `${custom}: ${typed}` });
+    return hits;
+  }, [options, query, custom]);
   const shown = found.slice(0, MAX_SHOWN);
   useEffect(() => {
     if (!open) return;
@@ -94,7 +106,7 @@ export function SearchSelect({
       ),
     );
     setTimeout(() => {
-      input.current?.focus();
+      (input.current ?? list.current)?.focus();
       // W oknie dialogowym lista nie może uciec poza widoczny obszar.
       popover.current?.scrollIntoView({ block: "nearest" });
     }, 0);
@@ -175,28 +187,39 @@ export function SearchSelect({
       {hint && <span className="ss-hint">{hint}</span>}
       {open && (
         <div className="ss-popover" ref={popover}>
-          <div className="ss-search">
-            <Search size={14} />
-            <input
-              ref={input}
-              role="combobox"
-              aria-expanded
-              aria-controls={id}
-              aria-activedescendant={
-                shown.length ? `${id}-${active}` : undefined
-              }
-              aria-label="Szukaj na liście"
-              placeholder="Szukaj…"
-              value={query}
-              onChange={(e) => {
-                setQuery(e.target.value);
-                setActive(0);
-              }}
-              onKeyDown={keys}
-            />
-          </div>
+          {searchable && (
+            <div className="ss-search">
+              <Search size={14} />
+              <input
+                ref={input}
+                role="combobox"
+                aria-expanded
+                aria-controls={id}
+                aria-activedescendant={
+                  shown.length ? `${id}-${active}` : undefined
+                }
+                aria-label="Szukaj na liście"
+                placeholder="Szukaj…"
+                value={query}
+                onChange={(e) => {
+                  setQuery(e.target.value);
+                  setActive(0);
+                }}
+                onKeyDown={keys}
+              />
+            </div>
+          )}
           {toolbar && <div className="ss-toolbar">{toolbar}</div>}
-          <ul role="listbox" id={id} ref={list}>
+          <ul
+            role="listbox"
+            id={id}
+            ref={list}
+            tabIndex={-1}
+            aria-activedescendant={
+              !searchable && shown.length ? `${id}-${active}` : undefined
+            }
+            onKeyDown={searchable ? undefined : keys}
+          >
             {shown.map((o, i) => (
               <li
                 key={o.value}
@@ -221,11 +244,13 @@ export function SearchSelect({
             ))}
             {!shown.length && <li className="ss-empty">{emptyText}</li>}
           </ul>
-          <div className="ss-count">
-            {found.length > MAX_SHOWN
-              ? `Pierwsze ${MAX_SHOWN} z ${found.length} – zawęź wyszukiwanie`
-              : `${found.length} z ${options.length}`}
-          </div>
+          {searchable && (
+            <div className="ss-count">
+              {found.length > MAX_SHOWN
+                ? `Pierwsze ${MAX_SHOWN} z ${found.length} – zawęź wyszukiwanie`
+                : `${found.length} z ${options.length}`}
+            </div>
+          )}
         </div>
       )}
     </div>
@@ -461,42 +486,44 @@ export function ScenarioFilters({
           ...cars.map(([id, name]) => ({ value: id, label: name, detail: id })),
         ]}
       />
-      <select
-        aria-label="Filtruj po warunkach"
+      <SearchSelect
+        compact
+        label=""
+        ariaLabel="Filtruj po warunkach"
         value={value.weather}
-        onChange={(e) =>
-          onChange({ weather: e.target.value as ScenarioFilter["weather"] })
-        }
-      >
-        <option value="">Każde warunki</option>
-        <option value="dry">Sucho</option>
-        <option value="rain">Deszcz</option>
-      </select>
-      <select
-        aria-label="Filtruj po rodzaju"
+        onChange={(v) => onChange({ weather: v as ScenarioFilter["weather"] })}
+        options={[
+          { value: "", label: "Każde warunki" },
+          { value: "dry", label: "Sucho" },
+          { value: "rain", label: "Deszcz" },
+        ]}
+      />
+      <SearchSelect
+        compact
+        label=""
+        ariaLabel="Filtruj po rodzaju"
         value={value.kind}
-        onChange={(e) =>
-          onChange({ kind: e.target.value as ScenarioFilter["kind"] })
-        }
-      >
-        <option value="">Każdy rodzaj</option>
-        <option value="laps">Całe okrążenia</option>
-        <option value="drill">Ćwiczenie odcinka</option>
-      </select>
-      <label className="sort-pick">
+        onChange={(v) => onChange({ kind: v as ScenarioFilter["kind"] })}
+        options={[
+          { value: "", label: "Każdy rodzaj" },
+          { value: "laps", label: "Całe okrążenia" },
+          { value: "drill", label: "Ćwiczenie odcinka" },
+        ]}
+      />
+      <span className="sort-pick">
         <SlidersHorizontal size={13} />
-        <select
-          aria-label="Sortuj"
+        <SearchSelect
+          compact
+          label=""
+          ariaLabel="Sortuj"
           value={value.sort}
-          onChange={(e) => onChange({ sort: e.target.value as ScenarioSort })}
-        >
-          {Object.entries(sortNames).map(([id, name]) => (
-            <option key={id} value={id}>
-              {name}
-            </option>
-          ))}
-        </select>
-      </label>
+          onChange={(v) => onChange({ sort: v as ScenarioSort })}
+          options={Object.entries(sortNames).map(([id, name]) => ({
+            value: id,
+            label: name,
+          }))}
+        />
+      </span>
       {count > 0 && (
         <button
           type="button"

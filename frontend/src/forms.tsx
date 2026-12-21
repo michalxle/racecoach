@@ -207,14 +207,16 @@ export function FormModal({
     </label>
   );
   const modes = (
-    <label>
-      Tryb
-      <select value={values.mode} onChange={(e) => set("mode", e.target.value)}>
-        <option value="either">Indywidualny i grupowy</option>
-        <option value="individual">Indywidualny</option>
-        <option value="multiplayer">Grupowy</option>
-      </select>
-    </label>
+    <SearchSelect
+      label={"Tryb"}
+      value={values.mode}
+      onChange={(m) => set("mode", m)}
+      options={[
+        { value: "either", label: "Indywidualny i grupowy" },
+        { value: "individual", label: "Indywidualny" },
+        { value: "multiplayer", label: "Grupowy" },
+      ]}
+    />
   );
   return (
     <Dialog
@@ -482,19 +484,19 @@ export function FormModal({
                   onChange={(e) => set("note", e.target.value)}
                 />
               </label>
-              <label>
-                Decyzja
-                <select
-                  value={values.decision}
-                  onChange={(e) => set("decision", e.target.value)}
-                >
-                  <option value="none">
-                    Zapisz notatkę bez zmiany zaliczenia
-                  </option>
-                  <option value="passed">Zalicz sesję w planie</option>
-                  <option value="repeat">Skieruj sesję do powtórzenia</option>
-                </select>
-              </label>
+              <SearchSelect
+                label={"Decyzja"}
+                value={values.decision}
+                onChange={(d) => set("decision", d)}
+                options={[
+                  {
+                    value: "none",
+                    label: "Zapisz notatkę bez zmiany zaliczenia",
+                  },
+                  { value: "passed", label: "Zalicz sesję w planie" },
+                  { value: "repeat", label: "Skieruj sesję do powtórzenia" },
+                ]}
+              />
             </>
           )}
           {modal.kind === "import" && (

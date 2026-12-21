@@ -5,6 +5,7 @@ import type { Action } from "./runs";
 import { Tip } from "./dialogs";
 import { SetupForm, type SetupValues } from "./setupform";
 import type { AssistResult, CarLive, PitState, Station } from "./types";
+import { SearchSelect } from "./picker";
 
 const assistNames = { abs: "ABS", tc: "Kontrola trakcji" } as const;
 type Assist = keyof typeof assistNames;
@@ -269,18 +270,23 @@ export function CarLiveControls({
       )}
       {form && !active && (
         <div className="pit-form">
-          <label>
-            Opony
-            {live.compounds?.length ? (
-              <select value={tyres} onChange={(e) => setTyres(e.target.value)}>
-                <option value="">bez zmiany mieszanki</option>
-                {live.compounds.map((c) => (
-                  <option key={c.short} value={c.short}>
-                    {c.name}
-                  </option>
-                ))}
-              </select>
-            ) : (
+          {live.compounds?.length ? (
+            <SearchSelect
+              label="Opony"
+              value={tyres}
+              onChange={setTyres}
+              options={[
+                { value: "", label: "bez zmiany mieszanki" },
+                ...live.compounds.map((c) => ({
+                  value: c.short,
+                  label: c.name,
+                  detail: c.short,
+                })),
+              ]}
+            />
+          ) : (
+            <label>
+              Opony
               <input
                 value={tyres}
                 maxLength={10}
@@ -289,8 +295,8 @@ export function CarLiveControls({
                   setTyres(e.target.value.replace(/[^A-Za-z0-9_+-]/g, ""))
                 }
               />
-            )}
-          </label>
+            </label>
+          )}
           <label className="check-row">
             <input
               type="checkbox"
