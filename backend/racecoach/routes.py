@@ -201,7 +201,8 @@ def apply_command_result(db, station_id, command_id, status, result, server_mana
                 settle_start(c, run_id)
                 item = c.execute("SELECT plan_item_id FROM attempts WHERE id=?", (attempt_id,)).fetchone()[0]
                 if item:
-                    c.execute("UPDATE plan_items SET status='running' WHERE id=?", (item,))
+                    # Powtórka zaliczonego treningu nie zmienia jego statusu.
+                    c.execute("UPDATE plan_items SET before=status,status='running' WHERE id=? AND status NOT IN ('passed','running')", (item,))
         if row["kind"] != "controls_devices":
             db.audit(station_id, "command." + status, command_id, result, c)
     if auto_start:

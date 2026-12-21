@@ -17,6 +17,7 @@ from .app import instructor, require_row, usable_exercise, user
 from .db import dump, uid
 from .models import Literal, Model, RunCreate
 from .station_session import current as signed_in, leave
+from .trainings import MAX_TRAININGS, QueueAction, Training, TrainingList, check as check_training, control, overview, save as save_trainings, start_next
 
 ROOM_AFTER_S = 2 * 3600     # tyle po końcu zajęć zapomniana poczekalnia przestaje blokować stanowiska
 KEEP_S = 60 * 86400         # tak stare zajęcia znikają z listy w panelu
@@ -27,20 +28,30 @@ class ClassIn(Model):
     mode: Literal["individual", "multiplayer"] = "individual"
     starts: float = Field(gt=0)
     duration: int = Field(default=60, ge=10, le=720)
-    exercise_ids: list[str] = Field(min_length=1, max_length=20)
+    # Scenariusze wspólnej jazdy. Na zajęciach indywidualnych każdy ma własne treningi, więc lista może być pusta.
+    exercise_ids: list[str] = Field(default_factory=list, max_length=20)
     capacity: int = Field(default=4, ge=1, le=100)
     open_signup: bool = False
     note: str = Field(default="", max_length=1000)
 
+    @model_validator(mode="after")
+    def group_needs_scenario(self):
+        if self.mode == "multiplayer" and not self.exercise_ids:
+            raise ValueError("Wybierz scenariusz wspólnej jazdy")
+        return self
+
 
 class ClassCreate(ClassIn):
     trainee_ids: list[str] = Field(default_factory=list, max_length=100)
+    # Treningi osób wybrane przy tworzeniu; kto nie ma tu wpisu, jedzie według planu na dzień zajęć.
+    trainings: dict[str, list[Training]] = Field(default_factory=dict)
 
 
 class GroupIn(Model):
     """Szybkie posadzenie czekającej grupy: kto gdzie siada, bez planowania zajęć. Scenariusz można wybrać dopiero przy starcie."""
     mode: Literal["individual", "multiplayer"] = "individual"
     seats: list["SeatIn"] = Field(min_length=1, max_length=100)
+    trainings: dict[str, list[Training]] = Field(default_factory=dict)
 
     @model_validator(mode="after")
     def everyone_once(self):
@@ -65,7 +76,8 @@ class RoomIn(Model):
 
 
 class ClassStart(Model):
-    exercise_id: str
+    # Puste na zajęciach indywidualnych: każdy zaczyna swój pierwszy trening.
+    exercise_id: str | None = None
     race_laps: int | None = Field(default=None, ge=1, le=200)
     qualify_min: int | None = Field(default=None, ge=2, le=60)
     required_stop: bool = False
@@ -110,6 +122,24 @@ def register_classes(app, db):
         row["open_signup"], row["room"] = bool(row["open_signup"]), bool(row["room"])
         return row
 
+    def with_trainings(row):
+        people = members(db, row["id"], row["capacity"])
+        if row["mode"] == "individual" and row["status"] == "planned":
+            own = {m["trainee_id"]: m for m in db.all("SELECT * FROM class_members WHERE class_id=?", (row["id"],))}
+            for m in people:
+                m["training"] = overview(db, row, own[m["trainee_id"]])
+        return people
+
+    def checked(body, people):
+        """Treningi podane przy tworzeniu, sprawdzone przed zapisem: {kursant: wartości}."""
+        if body.trainings and body.mode != "individual":
+            raise HTTPException(422, "Osobne treningi są tylko na zajęciach indywidualnych")
+        if not set(body.trainings) <= set(people):
+            raise HTTPException(422, "Trening wybrano dla osoby, której nie ma na liście")
+        if any(len(t) > MAX_TRAININGS for t in body.trainings.values()):
+            raise HTTPException(422, f"W kolejce jednej osoby zmieści się {MAX_TRAININGS} treningów")
+        return {who: [check_training(db, who, t) for t in chosen] for who, chosen in body.trainings.items()}
+
     def planned(class_id):
         row = require_row(db, "classes", class_id)
         if row["status"] != "planned":
@@ -130,7 +160,7 @@ def register_classes(app, db):
     @app.get("/api/classes")
     def classes(actor=Depends(instructor)):
         rows = db.all("SELECT * FROM classes WHERE starts>? ORDER BY starts", (time.time() - KEEP_S,))
-        return [{**describe(r), "members": members(db, r["id"], r["capacity"])} for r in rows]
+        return [{**describe(dict(r)), "members": with_trainings(r)} for r in rows]
 
     @app.post("/api/classes", status_code=201)
     def create(body: ClassCreate, actor=Depends(instructor)):
@@ -140,6 +170,7 @@ def register_classes(app, db):
             raise HTTPException(422, f"Na liście jest {len(people)} osób, a limit miejsc to {body.capacity}")
         for trainee_id in people:
             require_trainee(db, trainee_id)
+        chosen = checked(body, people)
         row_id = uid()
         with db.transaction() as c:
             c.execute("INSERT INTO classes(id,title,mode,starts,duration,exercises,capacity,open_signup,note,created) VALUES (?,?,?,?,?,?,?,?,?,?)",
@@ -147,6 +178,8 @@ def register_classes(app, db):
                        body.note, time.time()))
             for trainee_id in people:
                 add(c, row_id, trainee_id)
+                if trainee_id in chosen:
+                    save_trainings(c, row_id, trainee_id, chosen[trainee_id])
             db.audit(actor["id"], "class.create", row_id, body.model_dump(), c)
         return {"id": row_id}
 
@@ -192,6 +225,32 @@ def register_classes(app, db):
             db.audit(actor["id"], "class.member.remove", class_id, {"trainee_id": trainee_id}, c)
         if row["room"] and left:
             release(left["station_id"], trainee_id)
+        return {"ok": True}
+
+    @app.put("/api/classes/{class_id}/members/{trainee_id}/trainings")
+    def set_trainings(class_id: str, trainee_id: str, body: TrainingList, actor=Depends(instructor)):
+        """Treningi tej osoby w kolejności jazdy. Zmienia tylko te, które jeszcze czekają."""
+        row = planned(class_id)
+        if row["mode"] != "individual":
+            raise HTTPException(409, "Na zajęciach grupowych wszyscy jadą jedną wspólną sesję")
+        if not db.one("SELECT 1 FROM class_members WHERE class_id=? AND trainee_id=?", (class_id, trainee_id)):
+            raise HTTPException(404, "Tej osoby nie ma na liście")
+        values = [check_training(db, trainee_id, t) for t in body.trainings]
+        with db.transaction() as c:
+            if body.auto:
+                if c.execute("SELECT 1 FROM class_trainings WHERE class_id=? AND trainee_id=? AND status!='waiting' LIMIT 1", (class_id, trainee_id)).fetchone():
+                    raise HTTPException(409, "Ta osoba już zaczęła swoje treningi. Zmień listę ręcznie")
+                c.execute("DELETE FROM class_trainings WHERE class_id=? AND trainee_id=?", (class_id, trainee_id))
+                c.execute("UPDATE class_members SET trainings_set=0 WHERE class_id=? AND trainee_id=?", (class_id, trainee_id))
+            else:
+                save_trainings(c, class_id, trainee_id, values)
+            db.audit(actor["id"], "class.trainings", class_id, {"trainee_id": trainee_id, "auto": body.auto, "count": len(values)}, c)
+        return {"ok": True}
+
+    @app.post("/api/classes/{class_id}/members/{trainee_id}/queue")
+    def queue_action(class_id: str, trainee_id: str, body: QueueAction, actor=Depends(instructor)):
+        planned(class_id)
+        control(app, db, class_id, trainee_id, body.action, actor)
         return {"ok": True}
 
     def admit(seats, class_id=None):
@@ -254,6 +313,7 @@ def register_classes(app, db):
         """„Posadź grupę”: od razu otwarta poczekalnia dla wybranych osób."""
         for s in body.seats:
             require_trainee(db, s.trainee_id)
+        chosen = checked(body, [s.trainee_id for s in body.seats])
         admit([(s.station_id, s.trainee_id) for s in body.seats])
         row_id, now = uid(), time.time()
         with db.transaction() as c:
@@ -262,6 +322,8 @@ def register_classes(app, db):
             for s in body.seats:
                 add(c, row_id, s.trainee_id)
                 c.execute("UPDATE class_members SET station_id=? WHERE class_id=? AND trainee_id=?", (s.station_id, row_id, s.trainee_id))
+                if s.trainee_id in chosen:
+                    save_trainings(c, row_id, s.trainee_id, chosen[s.trainee_id])
             db.audit(actor["id"], "class.group", row_id, body.model_dump(), c)
         return {"id": row_id}
 
@@ -276,11 +338,34 @@ def register_classes(app, db):
             release(m["station_id"], m["trainee_id"])
         return {"ok": True}
 
+    def start_everyone(row, actor):
+        """Każdy, kto stoi, zaczyna swój następny trening; kto już jedzie, jedzie dalej."""
+        seated = [m for m in members(db, row["id"], row["capacity"]) if m["station_id"]]
+        if not seated:
+            raise HTTPException(409, "Najpierw przypisz osoby do stanowisk")
+        started, problems = 0, []
+        for m in seated:
+            state = db.one("SELECT queue FROM class_members WHERE class_id=? AND trainee_id=?", (row["id"], m["trainee_id"]))["queue"]
+            if state == "running":
+                continue
+            try:
+                start_next(app, db, row["id"], m["trainee_id"], actor)
+                started += 1
+            except HTTPException as exc:
+                problems.append(f"{m['name']}: {exc.detail}")
+        if not started and problems:
+            raise HTTPException(409, "; ".join(problems))
+        return {"started": started, "problems": problems}
+
     @app.post("/api/classes/{class_id}/start", status_code=201)
     def start(class_id: str, body: ClassStart, actor=Depends(instructor)):
         """Uruchamia scenariusz zajęć na przypisanych stanowiskach: wspólną sesję grupową albo osobną jazdę każdej osoby."""
         from .extras import current_version
         row = planned(class_id)
+        if row["mode"] == "individual" and not body.exercise_id:
+            return start_everyone(row, actor)
+        if not body.exercise_id:
+            raise HTTPException(422, "Wybierz scenariusz wspólnej jazdy")
         planned_ids = json.loads(row["exercises"])
         if planned_ids and body.exercise_id not in planned_ids:
             raise HTTPException(422, "Tego scenariusza nie ma w planie zajęć")
@@ -324,9 +409,12 @@ def register_classes(app, db):
             me = next((m for m in people if m["trainee_id"] == current["id"]), None)
             if not me and (not row["open_signup"] or row["status"] != "planned"):
                 continue
+            raw = dict(row)
+            own = db.one("SELECT * FROM class_members WHERE class_id=? AND trainee_id=?", (row["id"], current["id"])) if me and row["mode"] == "individual" else None
             row = describe(row)
             result.append({**{k: row[k] for k in ("id", "title", "mode", "starts", "duration", "note", "capacity", "status", "open_signup")},
-                           "exercises": [e["title"] for e in row["exercises"]], "taken": min(len(people), row["capacity"]),
+                           "exercises": [t["title"] for t in overview(db, raw, own)["items"]] if own else [e["title"] for e in row["exercises"]],
+                           "taken": min(len(people), row["capacity"]),
                            "waiting": max(0, len(people) - row["capacity"]), "mine": bool(me), "reserve": me["reserve"] if me else 0,
                            "station": me["station_name"] if me else None})
         return result

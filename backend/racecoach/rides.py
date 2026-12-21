@@ -17,6 +17,7 @@ from .controls import station_profile
 from .readiness import trainee_notes
 from .training import NO_RAIN, can_rain
 from .models import QuickRunCreate, RideDecision, RideNow, RideRequestIn, RideStart, RunCreate
+from .trainings import QueueAction, control, current_class, mine
 
 REQUEST_TTL = 1800   # zgłoszenie bez decyzji wygasa po 30 min
 
@@ -85,7 +86,7 @@ def register_rides(app, db):
                               "sky_only": not s["simulated"] and "weather.rain" not in json.loads(s["state"] or "{}").get("capabilities", [])}
                              for s in db.all("SELECT * FROM stations WHERE archived=0 ORDER BY name")
                              if current.get("station_id") in (None, s["id"])],      # na ekranie stanowiska tylko to stanowisko
-                "active": own_active(current["id"]),
+                "active": own_active(current["id"]), "queue": mine(db, current["id"]),
                 "requests": [describe(r) for r in
                              db.all(f"SELECT {FIELDS} {JOINS} WHERE q.trainee_id=? ORDER BY q.created DESC LIMIT 5", (current["id"],))]}
 
@@ -113,6 +114,17 @@ def register_rides(app, db):
         if active["mode"] != "individual":
             raise HTTPException(409, "Sesję grupową kończy instruktor")
         app.state.stop_run(active["run_id"], current)
+        return {"ok": True}
+
+    @app.post("/api/ride/queue")
+    def own_queue(body: QueueAction, current=Depends(trainee)):
+        """Kursant steruje przerwą między swoimi treningami: zaczyna od razu, wstrzymuje albo wznawia odliczanie."""
+        if body.action not in ("start", "pause", "resume"):
+            raise HTTPException(403, "Kolejkę zmienia instruktor")
+        row = current_class(db, current["id"])
+        if not row:
+            raise HTTPException(409, "Nie masz teraz zajęć z kolejką treningów")
+        control(app, db, row["id"], current["id"], body.action, current)
         return {"ok": True}
 
     # ------------------------------------------------------------ jazda instruktora

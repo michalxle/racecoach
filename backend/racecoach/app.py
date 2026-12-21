@@ -129,9 +129,14 @@ def create_app(data_dir: str | Path | None = None, demo=False, bootstrap_admin=T
             async def monitor_expirations():
                 from .routes import expire_commands
                 from .training import retry_autostarts
+                from .trainings import tick
                 while True:
                     expire_commands(db)
                     retry_autostarts(db, app.state.server_manager)
+                    try:
+                        tick(app, db)
+                    except Exception:
+                        logging.getLogger(__name__).exception("Kolejka treningów na zajęciach")
                     try:
                         await asyncio.to_thread(app.state.check_connections)
                     except Exception:
@@ -294,6 +299,10 @@ def create_app(data_dir: str | Path | None = None, demo=False, bootstrap_admin=T
             for item in p["items"]:
                 item["criteria"] = json.loads(item["criteria"])
                 item["targets"] = described(json.loads(item["targets"]))
+                item.pop("before")
+                # Kiedy trening naprawdę przejechano; termin w planie zostaje bez zmian.
+                ridden = db.one("SELECT COUNT(*) AS n,MAX(created) AS last FROM attempts WHERE plan_item_id=? AND status='completed'", (item["id"],))
+                item["rides"], item["last_ride"] = ridden["n"], ridden["last"]
         return records
 
     @app.post("/api/plans", status_code=201)

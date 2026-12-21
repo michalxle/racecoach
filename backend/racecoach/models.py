@@ -124,7 +124,8 @@ class PlanItemCreate(Model):
 
 
 class PlanItemUpdate(Model):
-    status: Literal["planned", "ready", "repeat", "passed", "skipped"]
+    # done: zrealizowany, czeka na ocenę; cut: przerwany przed czasem.
+    status: Literal["planned", "ready", "repeat", "cut", "done", "passed", "skipped"]
     note: str = Field(default="", max_length=4000)
 
 

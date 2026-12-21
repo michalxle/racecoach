@@ -93,6 +93,26 @@ wydaje ją instruktor: `POST /api/trainees/{id}/wheel-access/grant|reject|revoke
 
 `GET/POST /api/agent/station/review` (stanowisko, bez zmiany `active`); stan ma licznik `v` i autora `by`.
 
+## Treningi osób i kolejka (zajęcia solo)
+
+- `POST /api/classes` i `POST /api/classes/group` przyjmują `trainings: {trainee_id: [Training]}`. `Training` ma dokładnie
+  jedno z: `plan_item_id`, `exercise_id`, `quick` (`{track_id, layout, car, conditions, duration, …}` jak szybki przejazd).
+  Bez wpisu osoba jedzie otwarte pozycje swojego planu z dnia zajęć (bez sesji grupowych).
+- `GET /api/classes` – przy członku zajęć solo pole `training`: `{auto, items: [{id, title, status, source, blocked…}],
+  state: idle|running|break|paused|stopped, left_s, note}`. Status pozycji: `waiting`, `running`, `done`, `cut`,
+  `failed`, `skipped`.
+- `PUT /api/classes/{id}/members/{trainee_id}/trainings` – `{trainings: [...]}` albo `{auto: true}` (powrót do planu dnia;
+  409, gdy kolejka już ruszyła). Zmienia tylko czekające pozycje.
+- `POST /api/classes/{id}/members/{trainee_id}/queue` – `{action: start|pause|resume|skip|stop}` (instruktor).
+  `POST /api/ride/queue` – kursant: `start|pause|resume`. `GET /api/ride` ma pole `queue` (to samo co `training` plus
+  `class_id`, `title`).
+- `POST /api/classes/{id}/start` bez `exercise_id` (zajęcia solo) startuje każdemu przypisanemu następny trening.
+- Po zakończonej jeździe pozycja planu dostaje `done` („Zrealizowany, do oceny”), a skończona wcześniej przez kursanta
+  (`completed` z pustą notatką, „Zakończone przez kursanta” lub „Gra zakończona”) `cut`. `passed` i `done` zostają.
+  `interrupted` przywraca stan sprzed jazdy. Zatrzymanie przez kursanta przed wyjazdem na tor (`interrupted`, „Zakończono
+  przed wyjazdem na tor”) też prowadzi kolejkę dalej.
+- `/api/exercises` ma `created`, `runs`, `last_used`; `/api/plans` przy pozycjach `rides` i `last_ride`.
+
 ## Telemetria
 
 Porcja: `chunk_id` i maksymalnie 1000 próbek. Próbki mają rosnące `seq`, niemalejący `t`,

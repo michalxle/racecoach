@@ -1277,14 +1277,16 @@ class Agent:
         physics, graphics = reader.physics, reader.graphics
         if physics is None or graphics is None:
             return False
-        stage = ride_clock.update(self.game == "live", physics.speed, graphics.laps + reader.lap_offset,
+        # W ćwiczeniu odcinka auto wraca przed zakręt i nie mija mety, więc jazdę kończy skończona próba, a nie okrążenie.
+        unit = len(coach.drill.reps) if coach.drill else graphics.laps + reader.lap_offset
+        stage = ride_clock.update(self.game == "live", physics.speed, unit,
                                   bool(graphics.in_pits) and physics.speed < 1, coach.session_best or coach.pb_ms)
         if stage == "minute":
             coach.set_message("Została ostatnia minuta jazdy")
             self.speaker.say(voice.LAST_MINUTE_PHRASE, ttl=15, always=True)
         elif stage == "over":
-            coach.set_message("Czas minął. Dokończ okrążenie, a sesja zakończy się sama")
-            self.speaker.say(voice.TIME_OVER_PHRASE, ttl=15, always=True)
+            coach.set_message(f"Czas minął. Dokończ {'próbę' if coach.drill else 'okrążenie'}, a sesja zakończy się sama")
+            self.speaker.say(voice.DRILL_OVER_PHRASE if coach.drill else voice.TIME_OVER_PHRASE, ttl=15, always=True)
         elif stage == "end":
             self.speaker.say(voice.END_PHRASE, ttl=10, always=True)
             return True

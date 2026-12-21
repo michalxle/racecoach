@@ -43,7 +43,7 @@ SCREEN = allowed({
 # Zwykłe adresy panelu: centrala odpowiada na nie osobie zalogowanej na stanowisku, a bez logowania odmawia (401).
 ACCOUNT = allowed({
     "GET": ("/classes/open", "/plans", "/exercises", "/tracks", "/content", "/ride", "/references", "/runs/ID/replay", "/replay/commands/ID", "/trainees/ID/(controls|wheel-access)"),
-    "POST": ("/classes/ID/signup", "/content/tracks", "/ride/(plan|stop|requests|now|quick)", "/attempts/ID/replay", "/trainees/ID/wheel-access", "/stations/ID/controls/wheel(/apply)?"),
+    "POST": ("/classes/ID/signup", "/content/tracks", "/ride/(plan|stop|requests|now|quick|queue)", "/attempts/ID/replay", "/trainees/ID/wheel-access", "/stations/ID/controls/wheel(/apply)?"),
     "PUT": ("/trainees/ID/controls", "/references"),
     "DELETE": ("/ride/requests/ID", "/classes/ID/signup")})
 MAX_BODY = 1_000_000   # profil sterowania z dużego controls.ini ma setki kB

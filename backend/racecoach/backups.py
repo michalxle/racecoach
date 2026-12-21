@@ -241,7 +241,9 @@ def restore(db, source):
             c.execute(f"UPDATE attempts SET status='interrupted',note=CASE WHEN note='' THEN 'Przerwane: odtworzono kopię danych' ELSE note END "
                       f"WHERE {ACTIVE_ATTEMPT} OR status='failed'")
             c.execute("UPDATE runs SET status='interrupted',ended=COALESCE(ended,?) WHERE status NOT IN ('completed','interrupted')", (now,))
-            c.execute("UPDATE plan_items SET status='ready' WHERE status='running'")
+            c.execute("UPDATE plan_items SET status=COALESCE(before,'ready'),before=NULL WHERE status='running'")
+            c.execute("UPDATE class_trainings SET status='failed' WHERE status='running'")
+            c.execute("UPDATE class_members SET queue='stopped',next_at=NULL,queue_note='Odtworzono kopię danych' WHERE queue IN ('running','break','paused')")
             c.execute("UPDATE commands SET status='rejected',result=? WHERE status IN ('queued','accepted','running')",
                       (dump({"error": "Anulowane: odtworzono kopię danych"}),))
             c.execute("UPDATE ride_requests SET status='expired',decided=? WHERE status='pending'", (now,))

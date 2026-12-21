@@ -287,7 +287,8 @@ async def demo_loop(db, app=None):
                 elif cmd["kind"] == "stop_session":
                     jobs.pop(source["id"], None)
                     record = db.one("SELECT config FROM attempts WHERE id=?", (payload["attempt_id"],))
-                    finish_attempt(db, payload["attempt_id"], "interrupted", json.loads(record["config"]), "Zatrzymano demo przez instruktora")
+                    # Jak prawdziwy agent: zatrzymanie po wyjeździe na tor to zwykły koniec jazdy.
+                    finish_attempt(db, payload["attempt_id"], "completed", json.loads(record["config"]), "")
                     apply_command_result(db, source["id"], cmd["id"], "succeeded", {"stopped": True, "simulated": True})
                     state.update({"game": "idle", "active_attempt": None, "car_live": None})
                 elif cmd["kind"] in ("set_assist", "pit_call", "pit_cancel"):

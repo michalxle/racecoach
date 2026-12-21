@@ -16,6 +16,7 @@ from .models import (AttemptFinish, AttemptReview, CarSettings, Conditions, Exer
 from .lap_rules import DRILL, PIT, best_times
 from .telemetry import analyze, load_samples, select_lap, split_laps, store_chunk
 from .summary import met
+from .trainings import attach, ended_early, finished as queue_finished, settle_plan_item, stop_for_run
 from .weather import COMMAND_TTL, add_row, analysis_warning, target_of
 
 
@@ -131,8 +132,10 @@ def finish_attempt(db, attempt_id, status, config, note):
             return
         confirmed = {**json.loads(row["config"]), **config}
         c.execute("UPDATE attempts SET status=?,config=?,note=? WHERE id=?", (status, dump(confirmed), note, attempt_id))
+        early = ended_early(status, note, c.execute("SELECT mode FROM runs WHERE id=?", (row["run_id"],)).fetchone()["mode"])
         if row["plan_item_id"]:
-            c.execute("UPDATE plan_items SET status='ready' WHERE id=? AND status='running'", (row["plan_item_id"],))
+            settle_plan_item(c, row["plan_item_id"], status, early)
+        queue_finished(c, attempt_id, status, early, note)
         active = c.execute("SELECT COUNT(*) FROM attempts WHERE run_id=? AND status IN ('preparing','ready','running','stopping','attention')", (row["run_id"],)).fetchone()[0]
         if not active:
             failed = c.execute("SELECT COUNT(*) FROM attempts WHERE run_id=? AND status!='completed'", (row["run_id"],)).fetchone()[0]
@@ -273,8 +276,8 @@ def run_issues(db, run_id):
     return issues
 
 
-INSERT_EXERCISE = ("INSERT INTO exercises(id,revision,title,track_id,car,conditions,duration,mode,hardware_profile,car_settings,drill) "
-                   "VALUES (?,?,?,?,?,?,?,?,?,?,?)")
+INSERT_EXERCISE = ("INSERT INTO exercises(id,revision,title,track_id,car,conditions,duration,mode,hardware_profile,car_settings,drill,created) "
+                   "VALUES (?,?,?,?,?,?,?,?,?,?,?,(julianday('now')-2440587.5)*86400.0)")
 
 
 def register_training_routes(app, db):
@@ -297,7 +300,8 @@ def register_training_routes(app, db):
         rows = db.all("SELECT e.*,t.name AS track_name,t.layout FROM exercises e JOIN tracks t ON t.id=e.track_id WHERE e.kind='scenario' ORDER BY e.title")
         for row in rows:
             row["archived"] = bool(row["archived"])
-            row["runs"] = db.one("SELECT COUNT(*) AS n FROM runs WHERE exercise_id=?", (row["id"],))["n"]
+            used = db.one("SELECT COUNT(*) AS n,MAX(created) AS last FROM runs WHERE exercise_id=?", (row["id"],))
+            row["runs"], row["last_used"] = used["n"], used["last"]
             row["conditions"] = json.loads(row["conditions"])
             row["hardware_profile"] = json.loads(row["hardware_profile"]) if row["hardware_profile"] else None
             row["car_settings"] = json.loads(row["car_settings"]) if row["car_settings"] else None
@@ -340,7 +344,7 @@ def register_training_routes(app, db):
         """Pozycje planów, które można świadomie przenieść na inną rewizję: niezaczęte, bez aktywnej próby."""
         rows = c.execute("SELECT i.id,i.title,i.status,i.sequence,p.title AS plan_title,u.name AS trainee_name FROM plan_items i "
                          "JOIN plans p ON p.id=i.plan_id JOIN users u ON u.id=p.trainee_id WHERE i.exercise_id=? "
-                         "AND i.status IN ('planned','ready','repeat') AND NOT EXISTS (SELECT 1 FROM attempts a WHERE a.plan_item_id=i.id "
+                         "AND i.status IN ('planned','ready','repeat','cut') AND NOT EXISTS (SELECT 1 FROM attempts a WHERE a.plan_item_id=i.id "
                          "AND a.status IN ('preparing','ready','running','stopping','attention')) ORDER BY u.name,i.sequence",
                          (exercise_id,)).fetchall()
         return [dict(r) for r in rows]
@@ -570,8 +574,8 @@ def register_training_routes(app, db):
                 plan = require_row(db, "plans", item["plan_id"])
                 if plan["trainee_id"] != p.trainee_id or item["exercise_id"] != exercise["id"] or item["mode"] not in (body.mode, "either"):
                     raise HTTPException(422, "Pozycja planu nie pasuje do kursanta, ćwiczenia lub trybu")
-                if item["status"] in ("passed", "skipped"):
-                    raise HTTPException(409, "Pozycja planu jest zamknięta; zmień status przed kolejną próbą")
+                if item["status"] == "skipped":
+                    raise HTTPException(409, "Ten trening jest pominięty w planie. Zmień jego status, żeby go przejechać")
             rain = json.loads(exercise["conditions"]).get("rain", 0)
             # Deszcz zawsze wymaga CSP z WeatherFX na stanowisku: lokalnie steruje nim agent, w grupie - AssettoServer.
             if rain and not source["simulated"] and not can_rain(state):
@@ -625,6 +629,7 @@ def register_training_routes(app, db):
                     enqueue(c, p.station_id, "prepare_session", {"run_id": run_id, "attempt_id": attempt_id,
                                                                  "scenario": station_scenario(scenario, p.station_id)}, ttl=120)
                     attempts.append(attempt_id)
+                    attach(c, attempt_id, p.trainee_id, p.plan_item_id)
                 db.audit(actor["id"], "run.prepare", run_id, {"attempts": attempts}, c)
         except Exception:
             # Serwer uruchomiony dla sesji, której nie udało się zapisać, nie może zostać bez właściciela.
@@ -658,6 +663,8 @@ def register_training_routes(app, db):
                 c.execute("UPDATE attempts SET status='stopping' WHERE id=?", (p["id"],))
             c.execute("UPDATE commands SET status='rejected',result=? WHERE kind IN ('start_session','prepare_session') AND json_extract(payload,'$.run_id')=? AND status IN ('queued','accepted')", (dump({"error": "Anulowane przez instruktora"}), run_id))
             c.execute("UPDATE runs SET status='stopping' WHERE id=?", (run_id,))
+            if actor["role"] == "instructor":
+                stop_for_run(c, run_id)
             db.audit(actor["id"], "run.stop", run_id, conn=c)
         for attempt_id in abandoned:
             close_attempt(db, attempt_id, "Zakończone bez potwierdzenia stanowiska")

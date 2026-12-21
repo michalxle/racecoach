@@ -17,7 +17,7 @@ def dump(value) -> str:
     return json.dumps(value, ensure_ascii=False, separators=(",", ":"), allow_nan=False)
 
 
-SCHEMA_VERSION = 14
+SCHEMA_VERSION = 15
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS metadata (key TEXT PRIMARY KEY,value TEXT NOT NULL);
 CREATE TABLE IF NOT EXISTS users (
@@ -163,6 +163,13 @@ CREATE TABLE IF NOT EXISTS class_members (
  station_id TEXT REFERENCES stations(id) ON DELETE SET NULL, self_signed INTEGER NOT NULL DEFAULT 0, created REAL NOT NULL,
  PRIMARY KEY(class_id,trainee_id)
 );
+CREATE TABLE IF NOT EXISTS class_trainings (
+ id TEXT PRIMARY KEY, class_id TEXT NOT NULL, trainee_id TEXT NOT NULL, position INTEGER NOT NULL, source TEXT NOT NULL,
+ plan_item_id TEXT REFERENCES plan_items(id) ON DELETE SET NULL, exercise_id TEXT REFERENCES exercises(id) ON DELETE SET NULL,
+ quick TEXT, status TEXT NOT NULL, attempt_id TEXT REFERENCES attempts(id) ON DELETE SET NULL,
+ FOREIGN KEY(class_id,trainee_id) REFERENCES class_members(class_id,trainee_id) ON DELETE CASCADE
+);
+CREATE INDEX IF NOT EXISTS class_trainings_attempt ON class_trainings(attempt_id);
 CREATE TABLE IF NOT EXISTS wheel_access (
  trainee_id TEXT PRIMARY KEY REFERENCES trainees(user_id), status TEXT NOT NULL, until REAL, reason TEXT NOT NULL DEFAULT '',
  place TEXT NOT NULL DEFAULT '', updated REAL NOT NULL
@@ -213,6 +220,16 @@ class Database:
             # successor_id: nowsza rewizja, która zastąpiła ten scenariusz (wskazówka przy archiwum).
             if "successor_id" not in exercise_columns:
                 self.connection.execute("ALTER TABLE exercises ADD COLUMN successor_id TEXT")
+            # created: data dodania scenariusza (sortowanie list); dla starszych z dziennika zdarzeń.
+            if "created" not in exercise_columns:
+                self.connection.execute("ALTER TABLE exercises ADD COLUMN created REAL")
+                self.connection.execute("UPDATE exercises SET created=(SELECT MIN(created) FROM audit WHERE target=exercises.id AND action LIKE 'exercise.%')")
+            # trainings_set: instruktor ustalił treningi tej osoby (0 = z planu na dzień zajęć); queue: idle, running, break, paused, stopped.
+            member_columns = {row[1] for row in self.connection.execute("PRAGMA table_info(class_members)")}
+            for column in ("trainings_set INTEGER NOT NULL DEFAULT 0", "queue TEXT NOT NULL DEFAULT 'idle'", "next_at REAL", "left_s REAL",
+                           "queue_note TEXT NOT NULL DEFAULT ''"):
+                if column.split()[0] not in member_columns:
+                    self.connection.execute(f"ALTER TABLE class_members ADD COLUMN {column}")
             # outlap: okrążenie wyjazdowe z boksu na początku sesji – nie liczy się do wyścigu.
             lap_columns = {row[1] for row in self.connection.execute("PRAGMA table_info(laps)")}
             if "outlap" not in lap_columns:
@@ -238,6 +255,9 @@ class Database:
             item_columns = {row[1] for row in self.connection.execute("PRAGMA table_info(plan_items)")}
             if "note" not in item_columns:
                 self.connection.execute("ALTER TABLE plan_items ADD COLUMN note TEXT NOT NULL DEFAULT ''")
+            # before: status sprzed trwającej jazdy; przerwana jazda go przywraca.
+            if "before" not in item_columns:
+                self.connection.execute("ALTER TABLE plan_items ADD COLUMN before TEXT")
             # targets: kryteria zaliczenia z liczb (targets.py); criteria zostaje opisem słownym.
             if "targets" not in item_columns:
                 self.connection.execute("ALTER TABLE plan_items ADD COLUMN targets TEXT NOT NULL DEFAULT '[]'")

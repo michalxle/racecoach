@@ -308,7 +308,7 @@ def pack_phrases():
 
 def session_phrases(corners=range(1, 9), race=False):
     """Typowe frazy sesji – nagrywane z wyprzedzeniem, żeby w trakcie jazdy nie czekać na sieć."""
-    phrases = [FIRST_LAP, *INVALID_LAP, START_PHRASE, FINISH_PHRASE, TARGETS_PHRASE, GO_PHRASE, LAST_MINUTE_PHRASE, TIME_OVER_PHRASE, END_PHRASE, PIT_REMIND_PHRASE,
+    phrases = [FIRST_LAP, *INVALID_LAP, START_PHRASE, FINISH_PHRASE, TARGETS_PHRASE, GO_PHRASE, LAST_MINUTE_PHRASE, TIME_OVER_PHRASE, DRILL_OVER_PHRASE, END_PHRASE, PIT_REMIND_PHRASE,
                PIT_DRIVE_THROUGH_PHRASE, PIT_STOPPED_PHRASE, PIT_DONE_PHRASE, PIT_MISMATCH_PHRASE,
                PIT_SERVICE_PHRASE, PIT_SERVICED_PHRASE, MANUAL_PIT_PHRASE]
     phrases += [assist_phrase(a, action, "applied") for a in ASSIST_WORDS for action in ("off", "up", "down")]
@@ -329,6 +329,7 @@ FINISH_PHRASE = "Meta! Dobra robota."
 TARGETS_PHRASE = "Brawo! Wszystkie kryteria tej sesji są spełnione."
 LAST_MINUTE_PHRASE = "Została ostatnia minuta jazdy."
 TIME_OVER_PHRASE = "Czas minął. Dokończ to okrążenie, potem zakończymy sesję."
+DRILL_OVER_PHRASE = "Czas minął. Dokończ tę próbę, potem zakończymy sesję."
 END_PHRASE = "Koniec jazdy. Dobra robota!"
 GO_PHRASE = "Start!"
 QUALIFY_PHRASE = "Kwalifikacje rozpoczęte. Liczy się najlepsze czyste okrążenie."

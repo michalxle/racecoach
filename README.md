@@ -122,6 +122,8 @@ To odczyt zależny od gry, nie gwarancja 100 nowych próbek każdego kanału.
 3. **Plany szkolenia:** utwórz plan osoby i dodaj konkretne sesje.
 4. **Stanowiska → Nowa sesja:** wybierz scenariusz (albo szybki przejazd), osoby, stanowiska i zgodne
    pozycje ich planów. Domyślnie gra uruchamia się sama, gdy wszystkie stanowiska są gotowe.
+   Na zajęciach solo (**Pulpit → Nowe zajęcia**) każdy jedzie swój plan na ten dzień albo kolejkę treningów
+   wybraną przez instruktora; między treningami stanowisko odlicza 60 s.
 5. Karta sesji pokazuje etap (przygotowanie → gotowe → jazda → koniec), stan każdego kursanta
    i powód ewentualnego problemu. „Zakończ jazdę” zamyka grę i zapisuje przejazd.
 6. Po przejeździe wybierz **Analiza**, okrążenie i wzorzec, a następnie sekcję toru. „Pokaż na
