@@ -6139,3 +6139,339 @@ textarea {
 a.station-link {
   text-decoration: none;
 }
+
+/* ---------------------------------------------------------------- listy z wyszukiwarką: filtry, wersja kompaktowa */
+.ss-popover {
+  overflow: visible;
+}
+.ss-popover > :first-child {
+  border-radius: 8px 8px 0 0;
+}
+.search-select.compact {
+  margin-bottom: 0;
+  gap: 0;
+  min-width: 160px;
+}
+.search-select.compact .ss-trigger {
+  min-height: 34px;
+  padding: 5px 10px;
+}
+.search-select.compact .ss-popover {
+  min-width: 260px;
+}
+.ss-required {
+  position: absolute;
+  left: 12px;
+  bottom: 0;
+  width: 1px;
+  height: 1px;
+  opacity: 0;
+  pointer-events: none;
+}
+.ss-toolbar {
+  padding: 8px 10px;
+  border-bottom: 1px solid var(--line);
+  background: #f8fafc;
+}
+.scenario-filters {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+}
+.scenario-filters > select,
+.sort-pick select {
+  width: auto;
+  min-height: 34px;
+  padding: 4px 8px;
+  margin: 0;
+  font-size: 13px;
+}
+.scenario-filters .search-select.compact {
+  min-width: 140px;
+  flex: 1 1 140px;
+}
+.sort-pick {
+  display: inline-flex;
+  flex-direction: row;
+  align-items: center;
+  gap: 4px;
+  margin: 0;
+  color: var(--soft);
+}
+.scenario-toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px 14px;
+  padding: 12px 16px;
+  margin-bottom: 16px;
+}
+.scenario-toolbar .ss-search {
+  flex: 1 1 260px;
+  border: 1px solid #d6dce5;
+  border-radius: 6px;
+}
+.scenario-toolbar .scenario-filters {
+  flex: 2 1 420px;
+}
+.pick-list.searchable {
+  max-height: none;
+  overflow: visible;
+  padding-top: 4px;
+}
+.pick-list.searchable .ss-search {
+  margin: 0 -6px 6px;
+}
+.pick-items {
+  max-height: 220px;
+  overflow-y: auto;
+}
+.pick-items label span {
+  display: flex;
+  flex-direction: column;
+}
+.pick-items small {
+  color: var(--soft);
+  font-size: 12px;
+}
+
+/* ---------------------------------------------------------------- kalendarz planu i treningi osób */
+.plan-calendar {
+  display: grid;
+  grid-template-columns: minmax(230px, 270px) minmax(0, 1fr);
+  gap: 18px;
+  align-items: start;
+  margin: 12px 0;
+}
+@media (max-width: 720px) {
+  .plan-calendar {
+    grid-template-columns: 1fr;
+  }
+}
+.mini-calendar {
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  padding: 10px;
+}
+.mc-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  text-transform: capitalize;
+  font-size: 14px;
+}
+.mc-grid {
+  display: grid;
+  grid-template-columns: repeat(7, 1fr);
+  gap: 2px;
+  margin-top: 6px;
+}
+.mc-weekday {
+  text-align: center;
+  font-size: 11px;
+  color: var(--soft);
+  padding: 2px 0;
+}
+.mc-day {
+  position: relative;
+  border: 0;
+  border-radius: 6px;
+  background: none;
+  padding: 6px 0 10px;
+  font-size: 13px;
+  color: var(--text);
+  cursor: pointer;
+}
+.mc-day:hover {
+  background: #eef2f7;
+}
+.mc-day.today {
+  font-weight: 700;
+  color: var(--blue);
+}
+.mc-day.chosen {
+  background: var(--blue);
+  color: #fff;
+}
+.mc-day i {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 3px;
+  display: flex;
+  justify-content: center;
+  gap: 2px;
+}
+.mc-day b,
+.mc-legend b {
+  display: inline-block;
+  width: 5px;
+  height: 5px;
+  border-radius: 50%;
+}
+b.open {
+  background: #e8a317;
+}
+b.done {
+  background: var(--green);
+}
+.mc-day.chosen b.open,
+.mc-day.chosen b.done {
+  box-shadow: 0 0 0 1px #fff;
+}
+.mc-legend {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 12px;
+  margin-top: 8px;
+  font-size: 12px;
+  color: var(--soft);
+}
+.mc-legend span {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+}
+.plan-day h4 {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin: 2px 0 8px;
+  text-transform: capitalize;
+}
+.plan-day ul,
+.training-editor ol {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+.plan-day li,
+.training-editor li {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 10px;
+  padding: 8px 0;
+  border-top: 1px solid var(--line);
+}
+.plan-day li > div,
+.training-editor li > div {
+  flex: 1 1 200px;
+  display: grid;
+  gap: 2px;
+  min-width: 0;
+}
+.plan-day small,
+.training-editor small {
+  color: var(--soft);
+  font-size: 12px;
+}
+.plan-day li.closed strong {
+  color: var(--soft);
+}
+.plan-day details summary {
+  cursor: pointer;
+  margin-top: 10px;
+  font-size: 14px;
+}
+.training-editor {
+  display: grid;
+  gap: 6px;
+  justify-items: start;
+}
+.training-editor ol {
+  width: 100%;
+}
+.training-editor li.fixed {
+  opacity: 0.75;
+}
+.training-editor li.blocked small {
+  color: var(--red);
+}
+.te-head {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 12px;
+  width: 100%;
+  justify-content: space-between;
+  font-size: 13px;
+}
+.te-actions {
+  display: inline-flex;
+  gap: 2px;
+}
+.class-trainings {
+  display: grid;
+  gap: 12px;
+  margin-bottom: 16px;
+}
+.class-trainings > section,
+.seat-row {
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  padding: 10px 12px;
+}
+.seat-row {
+  display: grid;
+  gap: 8px;
+}
+.seat-who {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+.member-trainings {
+  flex: 1 0 100%;
+  display: grid;
+  gap: 6px;
+  padding: 0 0 4px;
+}
+.member-trainings summary {
+  cursor: pointer;
+  font-size: 13px;
+  color: var(--soft);
+}
+.class-card li {
+  flex-wrap: wrap;
+}
+.queue-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 10px;
+  padding: 8px 12px;
+  border-radius: 8px;
+  background: #f3f6fa;
+  font-size: 14px;
+}
+.queue-bar .qb-text {
+  flex: 1 1 220px;
+  display: grid;
+  gap: 2px;
+}
+.queue-bar small {
+  color: var(--soft);
+}
+.queue-bar.q-break {
+  background: var(--blue-soft);
+}
+.queue-bar .qb-clock {
+  font-size: 18px;
+  font-variant-numeric: tabular-nums;
+}
+.queue-bar.q-stopped {
+  background: #fdf1e3;
+}
+.ride-body .queue-bar {
+  margin-bottom: 12px;
+}
+.my-trainings {
+  padding-bottom: 8px;
+}
+.my-trainings .plan-calendar {
+  padding: 0 24px;
+}

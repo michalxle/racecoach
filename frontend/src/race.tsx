@@ -5,6 +5,7 @@ import { Check, Flag, Plus, RotateCcw, Timer, X } from "lucide-react";
 import { Classification, ms } from "./coaching";
 import type { Action } from "./runs";
 import type { Penalty, RaceResult, Run } from "./types";
+import { SearchSelect } from "./picker";
 
 const clock = (at: number) =>
   new Date(at * 1000).toLocaleTimeString("pl-PL", {
@@ -206,17 +207,18 @@ function OwnPenalty({
   }
   return (
     <form className="own-penalty" onSubmit={(e) => void submit(e)}>
-      <select
-        aria-label="Kto dostaje karę"
+      <SearchSelect
+        compact
+        label=""
+        ariaLabel="Kto dostaje karę"
         value={who}
-        onChange={(e) => setWho(e.target.value)}
-      >
-        {run.participants.map((p) => (
-          <option key={p.id} value={p.id}>
-            {p.trainee_name}
-          </option>
-        ))}
-      </select>
+        onChange={setWho}
+        options={run.participants.map((p) => ({
+          value: p.id,
+          label: p.trainee_name,
+          detail: p.station_name,
+        }))}
+      />
       <label className="penalty-seconds">
         <input
           type="number"

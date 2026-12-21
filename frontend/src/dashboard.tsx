@@ -84,7 +84,9 @@ export function DayPlan({
   const rides = data.attempts
     .filter((a) => a.trainee_id !== "reference")
     .map((a) => ({ ...a, day: dayKey(new Date(a.created * 1000)) }));
-  const open = (status: string) => !["passed", "skipped"].includes(status);
+  // „Zrealizowany, do oceny” czeka już na ocenę, więc nie jest otwartą pozycją dnia.
+  const open = (status: string) =>
+    !["passed", "skipped", "done"].includes(status);
   const plannedOn = (k: string) =>
     planned.filter((i) => i.scheduled === k && open(i.status));
   const ridesOn = (k: string) =>
@@ -366,7 +368,7 @@ export function TraineeHome({
     p.items.map((i) => ({ ...i, plan: p })),
   );
   const todo = all
-    .filter((i) => !["passed", "skipped"].includes(i.status))
+    .filter((i) => !["passed", "skipped", "done"].includes(i.status))
     .sort(
       (a, b) =>
         (a.scheduled ?? "9999").localeCompare(b.scheduled ?? "9999") ||

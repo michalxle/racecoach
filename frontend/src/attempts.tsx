@@ -29,6 +29,7 @@ import { DeltaValue, TelemetryChart, TrackMap } from "./visuals";
 import { modeName, Badge, Dialog, Empty, Button, PageIntro } from "./ui";
 import type { Modal } from "./ui";
 import type { Action } from "./runs";
+import { SearchSelect, traineeOptions } from "./picker";
 
 /** Powtórka całej sesji na minimapie: kropki jadą po torze tak jak w trakcie jazdy. */
 export function MapReplayDialog({
@@ -132,18 +133,17 @@ export function Attempts({
         <div className="panel-heading">
           <h2>Archiwum przejazdów</h2>
           {privileged && (
-            <select
-              aria-label="Filtruj przejazdy kursanta"
+            <SearchSelect
+              compact
+              label=""
+              ariaLabel="Filtruj przejazdy kursanta"
               value={student}
-              onChange={(e) => setStudent(e.target.value)}
-            >
-              <option value="">Wszyscy kursanci</option>
-              {data.trainees.map((t) => (
-                <option key={t.id} value={t.id}>
-                  {t.name}
-                </option>
-              ))}
-            </select>
+              onChange={setStudent}
+              options={[
+                { value: "", label: "Wszyscy kursanci" },
+                ...traineeOptions(data),
+              ]}
+            />
           )}
         </div>
         <div className="table-wrap">
@@ -628,111 +628,90 @@ export function Report({
           )}
           {toolbar}
           <div className="report-selectors panel">
-            <label>
-              Przejazd kursanta
-              <select
-                value={attempt.id}
-                onChange={(e) => {
-                  setSelectedId(e.target.value);
-                  publish({
-                    attempt_id: e.target.value,
-                    lap: null,
-                    reference_id: null,
-                    reference_lap: null,
-                    section: null,
-                  });
-                }}
-              >
-                {candidates.map((a) => (
-                  <option key={a.id} value={a.id}>
-                    {a.trainee_name} · {date(a.created)} ·{" "}
-                    {a.scenario.track.name}
-                  </option>
-                ))}
-              </select>
-            </label>
-            <label>
-              Okrążenie
-              <select
-                value={lap}
-                onChange={(e) => {
-                  setLap(e.target.value);
-                  publish({
-                    lap: e.target.value === "" ? null : Number(e.target.value),
-                  });
-                }}
-              >
-                <option value="">Najszybsze zaliczone</option>
-                {(laps[attempt.id] || []).map((l) => (
-                  <option key={l.lap} value={l.lap}>
-                    Okrążenie {l.lap + 1} · {lapTime(l.duration)}
-                    {l.counted
-                      ? ""
-                      : l.outlap
-                        ? " · z boksu (nie liczy się)"
-                        : l.complete
-                          ? ` · niezaliczone: ${reasonText(l.reason)}`
-                          : " · niepełne"}
-                  </option>
-                ))}
-              </select>
-            </label>
-            <label>
-              {privileged
-                ? "Porównaj z (wzorzec lub inny kursant)"
-                : "Porównaj z"}
-              <select
-                value={ref?.id || ""}
-                onChange={(e) => {
-                  setReferenceId(e.target.value);
-                  publish({
-                    reference_id: e.target.value,
-                    reference_lap: null,
-                  });
-                }}
-              >
-                {refGroups.map((name) => (
-                  <optgroup key={name} label={name}>
-                    {refs
-                      .filter((a) => a.trainee_name === name)
-                      .map((a) => (
-                        <option key={a.id} value={a.id}>
-                          {a.trainee_name} · {date(a.created)}
-                          {a.id === attempt.id ? " · ten przejazd" : ""}
-                        </option>
-                      ))}
-                  </optgroup>
-                ))}
-              </select>
-            </label>
-            <label>
-              Okrążenie wzorca
-              <select
-                value={referenceLap}
-                onChange={(e) => {
-                  setReferenceLap(e.target.value);
-                  publish({
-                    reference_lap:
-                      e.target.value === "" ? null : Number(e.target.value),
-                  });
-                }}
-              >
-                <option value="">
-                  {designated?.attempt_id === ref?.id
-                    ? `Wzorzec ćwiczenia · okrążenie ${designated.lap + 1}`
-                    : "Najszybsze zaliczone"}
-                </option>
-                {(laps[ref?.id || ""] || []).map((l) => (
-                  <option
-                    disabled={!l.usable || l.outlap}
-                    key={l.lap}
-                    value={l.lap}
-                  >
-                    Okrążenie {l.lap + 1} · {lapTime(l.duration)}
-                  </option>
-                ))}
-              </select>
-            </label>
+            <SearchSelect
+              label="Przejazd kursanta"
+              value={attempt.id}
+              onChange={(id) => {
+                setSelectedId(id);
+                publish({
+                  attempt_id: id,
+                  lap: null,
+                  reference_id: null,
+                  reference_lap: null,
+                  section: null,
+                });
+              }}
+              options={candidates.map((a) => ({
+                value: a.id,
+                label: `${a.trainee_name} · ${date(a.created)}`,
+                detail: `${a.exercise_title} · ${a.scenario.track.name}`,
+              }))}
+            />
+            <SearchSelect
+              label="Okrążenie"
+              value={lap}
+              onChange={(v) => {
+                setLap(v);
+                publish({ lap: v === "" ? null : Number(v) });
+              }}
+              options={[
+                { value: "", label: "Najszybsze zaliczone" },
+                ...(laps[attempt.id] || []).map((l) => ({
+                  value: String(l.lap),
+                  label: `Okrążenie ${l.lap + 1} · ${lapTime(l.duration)}`,
+                  detail: l.counted
+                    ? "zaliczone"
+                    : l.outlap
+                      ? "z boksu (nie liczy się)"
+                      : l.complete
+                        ? `niezaliczone: ${reasonText(l.reason)}`
+                        : "niepełne",
+                })),
+              ]}
+            />
+            <SearchSelect
+              label={
+                privileged
+                  ? "Porównaj z (wzorzec lub inny kursant)"
+                  : "Porównaj z"
+              }
+              value={ref?.id || ""}
+              onChange={(id) => {
+                setReferenceId(id);
+                publish({ reference_id: id, reference_lap: null });
+              }}
+              options={refGroups.flatMap((name) =>
+                refs
+                  .filter((a) => a.trainee_name === name)
+                  .map((a) => ({
+                    value: a.id,
+                    label: `${a.trainee_name} · ${date(a.created)}`,
+                    detail: `${a.exercise_title}${a.id === attempt.id ? " · ten przejazd" : ""}`,
+                  })),
+              )}
+            />
+            <SearchSelect
+              label="Okrążenie wzorca"
+              value={referenceLap}
+              onChange={(v) => {
+                setReferenceLap(v);
+                publish({ reference_lap: v === "" ? null : Number(v) });
+              }}
+              options={[
+                {
+                  value: "",
+                  label:
+                    designated?.attempt_id === ref?.id
+                      ? `Wzorzec ćwiczenia · okrążenie ${designated.lap + 1}`
+                      : "Najszybsze zaliczone",
+                },
+                ...(laps[ref?.id || ""] || []).map((l) => ({
+                  value: String(l.lap),
+                  label: `Okrążenie ${l.lap + 1} · ${lapTime(l.duration)}`,
+                  disabled: !l.usable || l.outlap,
+                })),
+              ]}
+            />
             {!privileged && !sync && !attempt.by_instructor && (
               <ReferencePick
                 track={attempt.scenario.track_id}

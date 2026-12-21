@@ -1,7 +1,13 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { MyAccount, OtherAccounts } from "./accounts";
 import { BackupWarning } from "./backups";
-import { chime, RideRequests, TraineeRide, useRide } from "./rides";
+import {
+  chime,
+  MyTrainings,
+  RideRequests,
+  TraineeRide,
+  useRide,
+} from "./rides";
 import { WheelRequests } from "./wheelaccess";
 import { Activity, CheckCircle2, X } from "lucide-react";
 import { ApiError, api, post } from "./api";
@@ -405,6 +411,15 @@ export default function App() {
                     reload={reloadRide}
                     notify={notify}
                     onPage={(p) => void setPage(p)}
+                  />
+                  <MyTrainings
+                    data={data}
+                    ride={ride}
+                    traineeId={session.id}
+                    reload={async () => {
+                      await Promise.all([reloadRide(), refresh()]);
+                    }}
+                    notify={notify}
                   />
                   <OpenClasses notify={notify} />
                 </TraineeHome>

@@ -3,6 +3,7 @@ import { useCallback, useEffect, useState } from "react";
 import { Copy, Pencil, Plus, Trash2 } from "lucide-react";
 import { api, post } from "./api";
 import { askText, confirmDialog } from "./dialogs";
+import { SearchSelect } from "./picker";
 
 type Notify = (text: string, error?: boolean) => void;
 export type StationConfig = {
@@ -117,17 +118,13 @@ export function ConfigManager({
   return (
     <div className="config-manager">
       <div className="config-pick">
-        <label>
-          Konfiguracja
-          <select value={selected} onChange={(e) => onSelect(e.target.value)}>
-            <option value="">Wybierz konfigurację</option>
-            {configs.map((c) => (
-              <option key={c.id} value={c.id}>
-                {c.name}
-              </option>
-            ))}
-          </select>
-        </label>
+        <SearchSelect
+          label="Konfiguracja"
+          placeholder="Wybierz konfigurację"
+          value={selected}
+          onChange={onSelect}
+          options={configs.map((c) => ({ value: c.id, label: c.name }))}
+        />
         <button
           type="button"
           className="button secondary small"

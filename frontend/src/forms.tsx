@@ -9,6 +9,7 @@ import type { Data, Target } from "./types";
 import { canRain, Dialog, NO_RAIN, SKY_ONLY, skyOnly } from "./ui";
 import type { Modal } from "./ui";
 import { SessionForm } from "./sessions";
+import { ScenarioSelect, SearchSelect, traineeOptions } from "./picker";
 
 const submitNames: Partial<Record<Modal["kind"], string>> = {
   message: "Wyślij",
@@ -271,43 +272,28 @@ export function FormModal({
           {modal.kind === "plan" && (
             <>
               {!plan && (
-                <label>
-                  Kursant
-                  <select
-                    required
-                    value={values.trainee_id}
-                    onChange={(e) => set("trainee_id", e.target.value)}
-                  >
-                    {data.trainees.map((t) => (
-                      <option key={t.id} value={t.id}>
-                        {t.name}
-                      </option>
-                    ))}
-                  </select>
-                </label>
+                <SearchSelect
+                  label="Kursant"
+                  required
+                  value={values.trainee_id}
+                  onChange={(v) => set("trainee_id", v)}
+                  options={traineeOptions(data)}
+                />
               )}
               {field("title", "Nazwa planu")}
             </>
           )}
           {modal.kind === "item" && (
             <>
-              <label>
-                Scenariusz
-                <select
-                  required
-                  value={values.exercise_id}
-                  onChange={(e) => set("exercise_id", e.target.value)}
-                >
-                  {data.exercises
-                    .filter((e) => !e.archived || e.id === item?.exercise_id)
-                    .map((e) => (
-                      <option key={e.id} value={e.id}>
-                        {e.title}
-                        {e.archived ? " · archiwum" : ""}
-                      </option>
-                    ))}
-                </select>
-              </label>
+              <ScenarioSelect
+                data={data}
+                exercises={data.exercises.filter(
+                  (e) => !e.archived || e.id === item?.exercise_id,
+                )}
+                required
+                value={values.exercise_id}
+                onChange={(v) => set("exercise_id", v)}
+              />
               {item && values.exercise_id !== item.exercise_id && (
                 <div className="notice">
                   Po zmianie scenariusza pozycja zaczyna się od nowa –

@@ -27,7 +27,13 @@ import type { ReplayTarget } from "./gamereplay";
 import { Logo } from "./nav";
 import { LapTimes } from "./laprules";
 import { Plans } from "./people";
-import { InstructorRide, RideSummary, TraineeRide, useRide } from "./rides";
+import {
+  InstructorRide,
+  MyTrainings,
+  RideSummary,
+  TraineeRide,
+  useRide,
+} from "./rides";
 import { useReviewSync } from "./review";
 import type { Attempt, Data, Exercise, Plan, Track, User } from "./types";
 import { empty, Badge, Empty, modeName } from "./ui";
@@ -461,6 +467,17 @@ export default function StationApp() {
                       : void open(p as Tab)
                   }
                 />
+                {user && (
+                  <MyTrainings
+                    data={data}
+                    ride={ride}
+                    traineeId={user.id}
+                    reload={async () => {
+                      await Promise.all([reloadRide(), loadAccount()]);
+                    }}
+                    notify={notify}
+                  />
+                )}
                 <OpenClasses notify={notify} />
                 <Plans
                   data={data}

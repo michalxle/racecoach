@@ -4,6 +4,7 @@ import type { ComponentProps } from "react";
 import { MonitorPlay, X } from "lucide-react";
 import { Report } from "./attempts";
 import { useReviewSync } from "./review";
+import { SearchSelect } from "./picker";
 
 type ReportProps = ComponentProps<typeof Report>;
 
@@ -64,19 +65,16 @@ export function InstructorReport(props: Omit<ReportProps, "sync" | "toolbar">) {
       ) : (
         <>
           <span>Omów przejazd razem z kursantem na ekranie stanowiska.</span>
-          <select
-            aria-label="Stanowisko do wspólnej analizy"
+          <SearchSelect
+            compact
+            label=""
+            ariaLabel="Stanowisko do wspólnej analizy"
+            placeholder="Brak stanowisk online"
             value={chosen}
-            onChange={(e) => setStation(e.target.value)}
+            onChange={setStation}
             disabled={!online.length}
-          >
-            {!online.length && <option value="">Brak stanowisk online</option>}
-            {online.map((s) => (
-              <option key={s.id} value={s.id}>
-                {s.name}
-              </option>
-            ))}
-          </select>
+            options={online.map((s) => ({ value: s.id, label: s.name }))}
+          />
           <button className="button small" disabled={!chosen} onClick={start}>
             Pokaż na stanowisku
           </button>

@@ -89,6 +89,9 @@ export type Exercise = {
   archived?: boolean;
   runs?: number;
   successor_id?: string | null;
+  /** Kiedy dodano scenariusz i kiedy ostatnio z niego jeżdżono (sekundy od 1970). */
+  created?: number | null;
+  last_used?: number | null;
 };
 export type PlanItem = {
   id: string;
@@ -104,7 +107,9 @@ export type PlanItem = {
   status: string;
   revision: number;
   /** Uwaga instruktora przy ostatniej zmianie statusu */
-  note?: string;
+  note?: string /** Ile razy i kiedy ostatnio przejechano ten trening (termin w planie się nie zmienia). */;
+  rides?: number;
+  last_ride?: number | null;
 };
 export type Plan = {
   id: string;

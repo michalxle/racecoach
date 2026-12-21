@@ -19,6 +19,7 @@ import { api, post } from "./api";
 import { confirmDialog, Tip } from "./dialogs";
 import type { ReadinessItem, Station } from "./types";
 import { Dialog } from "./ui";
+import { SearchSelect } from "./picker";
 
 type Notify = (text: string, error?: boolean) => void;
 type CspFile = {
@@ -478,20 +479,20 @@ function DdVersionPick({
             starszą wybierz, gdy nowa sprawia kłopoty z bazą.
           </Tip>
         </span>
-        <select
+        <SearchSelect
+          compact
+          label=""
+          ariaLabel="Wersja sterownika bazy DD"
+          placeholder={list ? "Brak wersji" : "Pobieram listę…"}
           value={commit}
-          onChange={(e) => setCommit(e.target.value)}
+          onChange={setCommit}
           disabled={!list?.versions.length}
-        >
-          {!list && <option>Pobieram listę…</option>}
-          {list && !list.versions.length && <option>Brak wersji</option>}
-          {list?.versions.map((v) => (
-            <option key={v.commit} value={v.commit}>
-              {v.label}
-              {day(v.date)} ({v.commit.slice(0, 7)})
-            </option>
-          ))}
-        </select>
+          options={(list?.versions ?? []).map((v) => ({
+            value: v.commit,
+            label: `${v.label}${day(v.date)}`,
+            detail: v.commit.slice(0, 7),
+          }))}
+        />
       </label>
       <button
         className="button secondary small"

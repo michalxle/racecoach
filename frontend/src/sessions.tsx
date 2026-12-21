@@ -23,7 +23,7 @@ import {
   Settings,
   Tv,
 } from "lucide-react";
-import { api, date, lapTime, post } from "./api";
+import { api, date, lapTime, post, statusNames } from "./api";
 import { CarSettingsSection, ExerciseForm } from "./content";
 import { CoachLive } from "./coaching";
 import { OpenRooms, SeatGroupDialog } from "./classes";
@@ -41,6 +41,7 @@ import { carColors, Meter, TrackMap } from "./visuals";
 import type { MapCar } from "./visuals";
 import {
   Badge,
+  modeName,
   Initials,
   Empty,
   Button,
@@ -53,6 +54,13 @@ import {
   changeLabels,
 } from "./ui";
 import type { Modal } from "./ui";
+import {
+  ScenarioSelect,
+  SearchSelect,
+  stationOptions,
+  traineeOptions,
+} from "./picker";
+import { dayLabel } from "./training";
 
 export function Stations({
   data,
@@ -636,28 +644,21 @@ export function StationQueue({
       )}
       {open && (
         <div className="queue-add">
-          <select
-            aria-label="Kursant do kolejki"
+          <SearchSelect
+            compact
+            label=""
+            ariaLabel="Kursant do kolejki"
             value={trainee}
-            onChange={(e) => setTrainee(e.target.value)}
-          >
-            {data.trainees.map((t) => (
-              <option key={t.id} value={t.id}>
-                {t.name}
-              </option>
-            ))}
-          </select>
-          <select
-            aria-label="Scenariusz"
+            onChange={setTrainee}
+            options={traineeOptions(data)}
+          />
+          <ScenarioSelect
+            data={data}
+            exercises={scenarios}
+            label=""
             value={exercise}
-            onChange={(e) => setExercise(e.target.value)}
-          >
-            {scenarios.map((e) => (
-              <option key={e.id} value={e.id}>
-                {e.title}
-              </option>
-            ))}
-          </select>
+            onChange={setExercise}
+          />
           <button
             className="button small"
             disabled={pending || !trainee || !exercise}
@@ -836,7 +837,7 @@ export function Participants({
                 (i) =>
                   i.exercise_id === exercise &&
                   ["either", mode].includes(i.mode) &&
-                  !["passed", "skipped"].includes(i.status),
+                  i.status !== "skipped",
               )
           : [];
         function change(key: string, value: string) {
@@ -868,53 +869,34 @@ export function Participants({
               )}
             </div>
             <div className="form-grid">
-              <label>
-                Kursant
-                <select
-                  required
-                  value={row.trainee_id}
-                  onChange={(e) => change("trainee_id", e.target.value)}
-                >
-                  {data.trainees.map((t) => (
-                    <option key={t.id} value={t.id}>
-                      {t.name}
-                    </option>
-                  ))}
-                </select>
-              </label>
-              <label>
-                Stanowisko
-                <select
-                  required
-                  value={row.station_id}
-                  onChange={(e) => change("station_id", e.target.value)}
-                >
-                  <option value="">Wybierz gotowe stanowisko</option>
-                  {data.stations.map((s) => (
-                    <option
-                      key={s.id}
-                      value={s.id}
-                      disabled={
-                        !s.online ||
-                        s.state.game !== "idle" ||
-                        !!s.attempt ||
-                        (rain && !canRain(s))
-                      }
-                    >
-                      {s.name}
-                      {!s.online
-                        ? " · offline"
-                        : s.attempt
-                          ? " · zajęte"
-                          : rain && !canRain(s)
-                            ? " · bez deszczu"
-                            : rain && skyOnly(s)
-                              ? " · deszcz tylko na niebie"
-                              : ""}
-                    </option>
-                  ))}
-                </select>
-              </label>
+              <SearchSelect
+                label="Kursant"
+                required
+                value={row.trainee_id}
+                onChange={(v) => change("trainee_id", v)}
+                options={traineeOptions(data)}
+              />
+              <SearchSelect
+                label="Stanowisko"
+                required
+                placeholder="Wybierz gotowe stanowisko"
+                value={row.station_id}
+                onChange={(v) => change("station_id", v)}
+                options={stationOptions(data.stations, (s) =>
+                  !s.online
+                    ? "offline"
+                    : s.attempt || s.state.game !== "idle"
+                      ? "zajęte"
+                      : rain && !canRain(s)
+                        ? "bez deszczu"
+                        : "",
+                ).map((o) => {
+                  const s = data.stations.find((x) => x.id === o.value)!;
+                  return rain && skyOnly(s) && !o.disabled
+                    ? { ...o, detail: "deszcz tylko na niebie" }
+                    : o;
+                })}
+              />
             </div>
             <StationFit data={data} row={row} mode={mode} exercise={exercise} />
             <CarSettingsSection
@@ -937,20 +919,22 @@ export function Participants({
               }
             />
             {exercise && (
-              <label>
-                Sesja z planu kursanta
-                <select
-                  value={row.plan_item_id}
-                  onChange={(e) => change("plan_item_id", e.target.value)}
-                >
-                  <option value="">Próba dodatkowa, poza planem</option>
-                  {items.map((i) => (
-                    <option key={i.id} value={i.id}>
-                      {i.sequence}. {i.title}
-                    </option>
-                  ))}
-                </select>
-              </label>
+              <SearchSelect
+                label="Sesja z planu kursanta"
+                value={row.plan_item_id}
+                onChange={(v) => change("plan_item_id", v)}
+                options={[
+                  { value: "", label: "Próba dodatkowa, poza planem" },
+                  ...items.map((i) => ({
+                    value: i.id,
+                    label: `${i.sequence}. ${i.title}`,
+                    detail: [
+                      statusNames[i.status],
+                      i.scheduled ? dayLabel(i.scheduled) : "bez terminu",
+                    ].join(" · "),
+                  })),
+                ]}
+              />
             )}
           </div>
         );
@@ -1434,7 +1418,8 @@ export function RunForm({
   onClose: () => void;
 }) {
   const available = data.exercises.filter((e) => !e.archived);
-  const [exercise, setExercise] = useState(available[0]?.id || ""),
+  // Bez domyślnego scenariusza: przy długiej liście pierwszy z brzegu rzadko jest tym właściwym.
+  const [exercise, setExercise] = useState(""),
     [options, setOptions] = useState<SessionSettings>(defaultSession),
     [rows, setRows] = useState<ParticipantRow[]>(firstRow(data, station)),
     [busy, setBusy] = useState(false),
@@ -1532,20 +1517,19 @@ export function RunForm({
     <form onSubmit={save}>
       {templates.length > 0 && (
         <div className="template-pick">
-          <label>
-            Szablon sesji
-            <select
-              value={template}
-              onChange={(e) => applyTemplate(e.target.value)}
-            >
-              <option value="">Bez szablonu</option>
-              {templates.map((t) => (
-                <option key={t.id} value={t.id}>
-                  {t.name} · {t.participants.length} os.
-                </option>
-              ))}
-            </select>
-          </label>
+          <SearchSelect
+            label="Szablon sesji"
+            value={template}
+            onChange={applyTemplate}
+            options={[
+              { value: "", label: "Bez szablonu" },
+              ...templates.map((t) => ({
+                value: t.id,
+                label: t.name,
+                detail: `${t.participants.length} os. · ${modeName(t.mode)}`,
+              })),
+            ]}
+          />
           {template && (
             <button
               type="button"
@@ -1560,23 +1544,16 @@ export function RunForm({
         </div>
       )}
       <h4 className="form-step">1. Co jedziemy</h4>
-      <label>
-        Scenariusz
-        <select
-          required
-          value={exercise}
-          onChange={(e) => {
-            setExercise(e.target.value);
-            setRows(rows.map((r) => ({ ...r, plan_item_id: "" })));
-          }}
-        >
-          {available.map((e) => (
-            <option key={e.id} value={e.id}>
-              {e.title} · {e.track_name}
-            </option>
-          ))}
-        </select>
-      </label>
+      <ScenarioSelect
+        data={data}
+        exercises={available}
+        required
+        value={exercise}
+        onChange={(id) => {
+          setExercise(id);
+          setRows(rows.map((r) => ({ ...r, plan_item_id: "" })));
+        }}
+      />
       {selected && (
         <div className="session-preview">
           <Flag size={18} />

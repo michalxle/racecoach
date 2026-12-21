@@ -1,6 +1,6 @@
-import { useEffect, useId, useMemo, useRef, useState } from "react";
-import type { FormEvent, KeyboardEvent, ReactNode } from "react";
-import { Check, ChevronDown, Search } from "lucide-react";
+import { useEffect, useMemo, useState } from "react";
+import { Check } from "lucide-react";
+import type { FormEvent, ReactNode } from "react";
 import { api, post } from "./api";
 import { Tip } from "./dialogs";
 import type {
@@ -11,6 +11,11 @@ import type {
   SectionResult,
 } from "./types";
 import { TrackMap } from "./visuals";
+import { SearchSelect } from "./picker";
+import type { Option } from "./picker";
+
+export { SearchSelect };
+export type { Option };
 
 export type ContentCar = {
   id: string;
@@ -36,13 +41,6 @@ export type Content = {
   tracks: ContentTrack[];
   weather: { id: string; name: string }[];
 };
-export type Option = {
-  value: string;
-  label: string;
-  detail?: string;
-  disabled?: boolean;
-};
-
 const weatherNames: Record<string, string> = {
   "1_heavy_fog": "Gęsta mgła",
   "2_light_fog": "Lekka mgła",
@@ -54,163 +52,6 @@ const weatherNames: Record<string, string> = {
 };
 export const weatherLabel = (id: string, fallback?: string) =>
   weatherNames[id] ?? fallback ?? id;
-
-const fold = (text: string) =>
-  text.toLowerCase().normalize("NFD").replace(/[̀-ͯ]/g, "").replace(/ł/g, "l");
-
-/** Rozwijana lista z wyszukiwaniem (wiele słów, bez polskich znaków) i obsługą klawiatury. */
-export function SearchSelect({
-  label,
-  value,
-  options,
-  onChange,
-  placeholder = "Wybierz…",
-  hint,
-}: {
-  label: string;
-  value: string;
-  options: Option[];
-  onChange: (value: string) => void;
-  placeholder?: string;
-  hint?: string;
-}) {
-  const [open, setOpen] = useState(false),
-    [query, setQuery] = useState(""),
-    [active, setActive] = useState(0);
-  const root = useRef<HTMLDivElement>(null),
-    input = useRef<HTMLInputElement>(null),
-    list = useRef<HTMLUListElement>(null);
-  const id = useId();
-  const selected = options.find((o) => o.value === value);
-  const filtered = useMemo(() => {
-    const words = fold(query).split(/\s+/).filter(Boolean);
-    return options
-      .filter((o) =>
-        words.every((w) =>
-          fold(`${o.label} ${o.detail ?? ""} ${o.value}`).includes(w),
-        ),
-      )
-      .slice(0, 300);
-  }, [options, query]);
-  useEffect(() => {
-    if (!open) return;
-    const close = (e: MouseEvent) => {
-      if (root.current && !root.current.contains(e.target as Node))
-        setOpen(false);
-    };
-    document.addEventListener("mousedown", close);
-    return () => document.removeEventListener("mousedown", close);
-  }, [open]);
-  useEffect(() => {
-    if (!open) return;
-    setQuery("");
-    setActive(
-      Math.max(
-        0,
-        options.findIndex((o) => o.value === value),
-      ),
-    );
-    setTimeout(() => input.current?.focus(), 0);
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [open]);
-  useEffect(() => {
-    list.current
-      ?.querySelector(`[data-index="${active}"]`)
-      ?.scrollIntoView({ block: "nearest" });
-  }, [active, open]);
-  function choose(option?: Option) {
-    if (!option || option.disabled) return;
-    onChange(option.value);
-    setOpen(false);
-  }
-  function keys(e: KeyboardEvent) {
-    if (e.key === "ArrowDown") {
-      e.preventDefault();
-      setActive((a) => Math.min(a + 1, filtered.length - 1));
-    } else if (e.key === "ArrowUp") {
-      e.preventDefault();
-      setActive((a) => Math.max(a - 1, 0));
-    } else if (e.key === "Enter") {
-      e.preventDefault();
-      choose(filtered[active]);
-    } else if (e.key === "Escape") {
-      e.preventDefault();
-      setOpen(false);
-    }
-  }
-  return (
-    <div className="search-select" ref={root}>
-      <span className="ss-label">{label}</span>
-      <button
-        type="button"
-        className="ss-trigger"
-        aria-haspopup="listbox"
-        aria-expanded={open}
-        onClick={() => setOpen(!open)}
-      >
-        {selected ? (
-          <span className="ss-value">
-            <b>{selected.label}</b>
-            {selected.detail && <small>{selected.detail}</small>}
-          </span>
-        ) : (
-          <span className="ss-placeholder">{placeholder}</span>
-        )}
-        <ChevronDown size={15} />
-      </button>
-      {hint && <span className="ss-hint">{hint}</span>}
-      {open && (
-        <div className="ss-popover">
-          <div className="ss-search">
-            <Search size={14} />
-            <input
-              ref={input}
-              role="combobox"
-              aria-expanded
-              aria-controls={id}
-              aria-activedescendant={`${id}-${active}`}
-              placeholder="Szukaj…"
-              value={query}
-              onChange={(e) => {
-                setQuery(e.target.value);
-                setActive(0);
-              }}
-              onKeyDown={keys}
-            />
-          </div>
-          <ul role="listbox" id={id} ref={list}>
-            {filtered.map((o, i) => (
-              <li
-                key={o.value}
-                id={`${id}-${i}`}
-                data-index={i}
-                role="option"
-                aria-selected={o.value === value}
-                aria-disabled={o.disabled}
-                className={`${i === active ? "active" : ""} ${o.disabled ? "disabled" : ""}`}
-                onMouseDown={(e) => {
-                  e.preventDefault();
-                  choose(o);
-                }}
-                onMouseEnter={() => setActive(i)}
-              >
-                <span>
-                  {o.label}
-                  {o.detail && <small>{o.detail}</small>}
-                </span>
-                {o.value === value && <Check size={14} />}
-              </li>
-            ))}
-            {!filtered.length && <li className="ss-empty">Brak wyników</li>}
-          </ul>
-          <div className="ss-count">
-            {filtered.length} z {options.length}
-          </div>
-        </div>
-      )}
-    </div>
-  );
-}
 
 /** Dane scenariusza z formularza (tworzenie, edycja, szybki przejazd). */
 export type ScenarioBody = {
@@ -814,7 +655,7 @@ export function ExerciseForm({
           100,
           "number",
           rainBlocked ||
-            "Deszcz zobaczą tylko stanowiska z modułem RainFX w Custom Shaders Patch. Pozostałe odmówią startu z deszczem.",
+            "Pełny deszcz (krople, mokry tor) pokażą stanowiska z RainFX. Z samym WeatherFX zmieni się tylko niebo.",
         )}
         {num(
           "time",

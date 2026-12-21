@@ -209,7 +209,7 @@ te same ustawienia, co w Content Managerze.
 
 ## Kalendarz zajęć i poczekalnia
 
-- **Pulpit → Nowe zajęcia:** godzina, solo albo grupa, scenariusze, limit miejsc i kursanci. Po włączeniu zapisów kursanci
+- **Pulpit → Nowe zajęcia:** godzina, solo albo grupa, limit miejsc i kursanci (scenariusz wybierasz tylko dla grupy). Po włączeniu zapisów kursanci
   zapisują się sami w panelu albo na ekranie stanowiska po zalogowaniu. Nadmiar osób czeka na liście rezerwowej i awansuje
   sam, gdy zwolni się miejsce. Instruktor może usunąć każdego. Zajęcia z zapisanymi osobami najpierw się odwołuje.
 - **Poczekalnia:** przypisz osoby do stanowisk i kliknij **Otwórz poczekalnię**. Stanowisko pokazuje nick i przyjmuje tylko
@@ -217,12 +217,35 @@ te same ustawienia, co w Content Managerze.
   **Zakończ zajęcia** albo 2 godziny po planowanym końcu. Na karcie widać, kto już usiadł. Zdjęcie osoby ze stanowiska,
   usunięcie jej z listy i koniec zajęć wylogowują ją, chyba że właśnie jedzie. Instruktor zaloguje się na zajętym
   stanowisku przez „Jestem instruktorem”.
-- **Posadź grupę** (Stanowiska) to poczekalnia bez planowania zajęć: zaznaczasz osoby, system sam je rozsadza, a scenariusz
-  wybierasz przy starcie.
+- **Posadź grupę** (Stanowiska) to poczekalnia bez planowania zajęć: zaznaczasz osoby, system sam je rozsadza. W trybie solo
+  przy każdej osobie widać jej treningi, w grupie scenariusz wybierasz przy starcie.
 - Sesję indywidualną ze swojego planu kursant po zalogowaniu uruchamia sam, także w poczekalni. Szybki przejazd wymaga zgody
   instruktora, a sesję grupową uruchamia instruktor.
-- **Uruchom jazdę** startuje wybrany scenariusz na przypisanych stanowiskach: solo każdy osobno, w grupie wspólna sesja
-  (z liczbą okrążeń – wyścig).
+- **Uruchom wszystkich** (solo) startuje każdemu, kto ma stanowisko, jego następny trening. **Uruchom jazdę** (grupa) startuje
+  wspólną sesję (z liczbą okrążeń – wyścig).
+
+### Treningi osób na zajęciach solo
+
+- Każdy jedzie swój trening. Domyślnie to plan tej osoby na dzień zajęć; bez planu na ten dzień kliknij **Wybierz trening**.
+  Okno ma trzy karty: **Z planu** (mini kalendarz z kropkami: pomarańczowa – do zrobienia, zielona – przejechane; pod nim
+  treningi wybranego dnia i ich status, niżej „Bez terminu”), **Scenariusz** (lista z wyszukiwarką) i **Szybki przejazd**.
+- Treningi można dodać kilka, zmienić kolejność i usunąć; **Wróć do planu na ten dzień** przywraca listę z planu. Listę
+  zmienisz przy tworzeniu zajęć i na karcie zajęć (rozwiń „Treningi”), także w trakcie: zmienia się tylko to, co czeka.
+- **Kolejka:** po skończonym treningu stanowisko i karta zajęć odliczają 60 s do następnego. **Wstrzymaj** daje dłuższą
+  przerwę (odliczanie stoi do **Kontynuuj**), **Zacznij teraz** rusza od razu. Instruktor ma jeszcze **Pomiń** i
+  **Zatrzymaj kolejkę**. Kolejka staje, gdy jazdę zakończy instruktor, po awarii i po końcu zajęć; **Uruchom** wznawia ją.
+  Gdy kursant zakończy jazdę sam, kolejka idzie dalej.
+- **Statusy w planie:** po jeździe trening ma status „Zrealizowany, do oceny”, a skończony wcześniej przez kursanta
+  „Przerwany przed czasem”. Powtórka zaliczonego treningu nie zmienia zaliczenia. Trening z innego dnia zachowuje swoją datę.
+- **Ćwiczenie odcinka** kończy się po bieżącej próbie, gdy minie czas.
+- **Kursant na stanowisku** widzi **Moje treningi**: dzisiejsze na górze, inne dni w kalendarzu. Każdy trening (także
+  przejechany – „Powtórz”) uruchamia od razu. Pominiętego w planie nie uruchomi.
+
+## Długie listy
+
+Listy, które rosną (scenariusze, kursanci, stanowiska, przejazdy, okrążenia, wersje), mają wyszukiwarkę i pokazują
+najwyżej kilkanaście pozycji naraz. Lista scenariuszy ma też filtry (tor, auto, warunki, rodzaj) i sortowanie: najnowsze,
+ostatnio używane, nazwa, tor. Sortowanie zostaje zapamiętane w przeglądarce. Te same filtry są na stronie Scenariusze.
 
 ## Widok sali
 

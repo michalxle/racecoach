@@ -3,6 +3,7 @@ import { useCallback, useEffect, useState } from "react";
 import { Clapperboard, Square } from "lucide-react";
 import { api, post } from "./api";
 import { Dialog } from "./ui";
+import { SearchSelect } from "./picker";
 
 type ReplayStation = {
   id: string;
@@ -251,20 +252,13 @@ export function GameReplayDialog({
           </p>
           {station ? (
             <div className="form-grid">
-              <label>
-                Na którym stanowisku
-                <select
-                  value={station.id}
-                  onChange={(e) => setChosen(e.target.value)}
-                  disabled={state === "starting"}
-                >
-                  {free.map((s) => (
-                    <option key={s.id} value={s.id}>
-                      {s.name}
-                    </option>
-                  ))}
-                </select>
-              </label>
+              <SearchSelect
+                label="Na którym stanowisku"
+                value={station.id}
+                onChange={setChosen}
+                disabled={state === "starting"}
+                options={free.map((s) => ({ value: s.id, label: s.name }))}
+              />
               {target.lap != null && target.startS == null && (
                 <label>
                   Co odtworzyć

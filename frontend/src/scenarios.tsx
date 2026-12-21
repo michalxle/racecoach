@@ -16,6 +16,10 @@ import { TrackMap } from "./visuals";
 import { carSettingsSummary } from "./content";
 import { modeName, weatherName, Empty, Button, PageIntro, Dialog } from "./ui";
 import type { Modal, OpenItem, Migration } from "./ui";
+import { Search } from "lucide-react";
+import { filterScenarios, matches, noFilter } from "./listing";
+import type { ScenarioFilter } from "./listing";
+import { ScenarioFilters } from "./picker";
 
 export function Exercises({
   data,
@@ -36,7 +40,15 @@ export function Exercises({
 }) {
   const [showArchived, setShowArchived] = useState(false);
   const archivedCount = data.exercises.filter((e) => e.archived).length;
-  const visible = data.exercises.filter((e) => showArchived || !e.archived);
+  const [query, setQuery] = useState(""),
+    [filter, setFilter] = useState<ScenarioFilter>(noFilter);
+  const shelf = data.exercises.filter((e) => showArchived || !e.archived);
+  const visible = filterScenarios(shelf, filter).filter((e) =>
+    matches(
+      query,
+      `${e.title} ${e.track_name} ${data.carNames[e.car] ?? e.car} ${e.car}`,
+    ),
+  );
   async function removeTrack(t: Data["tracks"][number]) {
     if (
       !(await confirmDialog({
@@ -115,6 +127,31 @@ export function Exercises({
           />
           Pokaż archiwalne ({archivedCount})
         </label>
+      )}
+      {data.exercises.length > 0 && (
+        <div className="panel scenario-toolbar">
+          <div className="ss-search">
+            <Search size={15} />
+            <input
+              aria-label="Szukaj scenariusza"
+              placeholder="Szukaj po nazwie, torze albo aucie…"
+              value={query}
+              onChange={(e) => setQuery(e.target.value)}
+            />
+          </div>
+          <ScenarioFilters
+            data={data}
+            list={shelf}
+            value={filter}
+            onChange={(patch) => setFilter({ ...filter, ...patch })}
+          />
+          <span className="muted">
+            {visible.length} z {shelf.length}
+          </span>
+        </div>
+      )}
+      {data.exercises.length > 0 && !visible.length && (
+        <p className="muted">Żaden scenariusz nie pasuje do wyszukiwania.</p>
       )}
       <div className="exercise-grid">
         {visible.map((e) => {

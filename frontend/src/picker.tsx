@@ -1,0 +1,513 @@
+/** Listy wyboru z wyszukiwarką: jedno pole do wszystkich list, które rosną razem z ośrodkiem (scenariusze, kursanci, stanowiska…). */
+import { useEffect, useId, useMemo, useRef, useState } from "react";
+import type { KeyboardEvent, ReactNode } from "react";
+import { Check, ChevronDown, Search, SlidersHorizontal } from "lucide-react";
+import { date } from "./api";
+import {
+  activeFilters,
+  filterScenarios,
+  matches,
+  noFilter,
+  sortNames,
+} from "./listing";
+import type { ScenarioFilter, ScenarioSort } from "./listing";
+import type { Data, Exercise } from "./types";
+
+export type Option = {
+  value: string;
+  label: string;
+  detail?: string;
+  disabled?: boolean;
+  /** Dodatkowy tekst do wyszukiwania (np. tor i auto), niewidoczny na liście. */
+  keywords?: string;
+};
+
+const MAX_SHOWN = 300;
+
+/** Rozwijana lista z wyszukiwaniem (wiele słów, bez polskich znaków), obsługą klawiatury i ograniczoną wysokością.
+ *  ``label`` pusty = samo pole (np. w wierszu tabeli); wtedy podaj ``ariaLabel``. */
+export function SearchSelect({
+  label,
+  value,
+  options,
+  onChange,
+  placeholder = "Wybierz…",
+  hint,
+  ariaLabel,
+  required,
+  disabled,
+  compact,
+  toolbar,
+  emptyText = "Brak wyników",
+  className = "",
+}: {
+  label: ReactNode;
+  value: string;
+  options: Option[];
+  onChange: (value: string) => void;
+  placeholder?: string;
+  hint?: ReactNode;
+  ariaLabel?: string;
+  required?: boolean;
+  disabled?: boolean;
+  /** Węższe pole bez marginesu, do pasków narzędzi i wierszy list. */
+  compact?: boolean;
+  /** Filtry i sortowanie nad listą. */
+  toolbar?: ReactNode;
+  emptyText?: string;
+  className?: string;
+}) {
+  const [open, setOpen] = useState(false),
+    [query, setQuery] = useState(""),
+    [active, setActive] = useState(0);
+  const root = useRef<HTMLDivElement>(null),
+    trigger = useRef<HTMLButtonElement>(null),
+    input = useRef<HTMLInputElement>(null),
+    list = useRef<HTMLUListElement>(null),
+    popover = useRef<HTMLDivElement>(null);
+  const id = useId();
+  const selected = options.find((o) => o.value === value);
+  const found = useMemo(
+    () =>
+      options.filter((o) =>
+        matches(query, `${o.label} ${o.detail ?? ""} ${o.keywords ?? ""}`),
+      ),
+    [options, query],
+  );
+  const shown = found.slice(0, MAX_SHOWN);
+  useEffect(() => {
+    if (!open) return;
+    const close = (e: MouseEvent) => {
+      if (root.current && !root.current.contains(e.target as Node))
+        setOpen(false);
+    };
+    document.addEventListener("mousedown", close);
+    return () => document.removeEventListener("mousedown", close);
+  }, [open]);
+  useEffect(() => {
+    if (!open) return;
+    setQuery("");
+    setActive(
+      Math.max(
+        0,
+        options.findIndex((o) => o.value === value),
+      ),
+    );
+    setTimeout(() => {
+      input.current?.focus();
+      // W oknie dialogowym lista nie może uciec poza widoczny obszar.
+      popover.current?.scrollIntoView({ block: "nearest" });
+    }, 0);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [open]);
+  useEffect(() => {
+    list.current
+      ?.querySelector(`[data-index="${active}"]`)
+      ?.scrollIntoView({ block: "nearest" });
+  }, [active, open]);
+  function choose(option?: Option) {
+    if (!option || option.disabled) return;
+    onChange(option.value);
+    setOpen(false);
+    trigger.current?.focus();
+  }
+  function keys(e: KeyboardEvent) {
+    if (e.key === "ArrowDown") {
+      e.preventDefault();
+      setActive((a) => Math.min(a + 1, shown.length - 1));
+    } else if (e.key === "ArrowUp") {
+      e.preventDefault();
+      setActive((a) => Math.max(a - 1, 0));
+    } else if (e.key === "Enter") {
+      e.preventDefault();
+      choose(shown[active]);
+    } else if (e.key === "Escape") {
+      e.preventDefault();
+      e.stopPropagation(); // Escape zamyka listę, a nie całe okno dialogowe
+      setOpen(false);
+      trigger.current?.focus();
+    }
+  }
+  return (
+    <div
+      className={`search-select ${compact ? "compact" : ""} ${className}`}
+      ref={root}
+    >
+      {label && <span className="ss-label">{label}</span>}
+      <button
+        ref={trigger}
+        type="button"
+        className="ss-trigger"
+        aria-haspopup="listbox"
+        aria-expanded={open}
+        aria-label={ariaLabel}
+        disabled={disabled}
+        onClick={() => setOpen(!open)}
+        onKeyDown={(e) => {
+          if (e.key === "ArrowDown" && !open) {
+            e.preventDefault();
+            setOpen(true);
+          }
+        }}
+      >
+        {selected ? (
+          <span className="ss-value">
+            <b>{selected.label}</b>
+            {selected.detail && !compact && <small>{selected.detail}</small>}
+          </span>
+        ) : (
+          <span className="ss-placeholder">{placeholder}</span>
+        )}
+        <ChevronDown size={15} />
+      </button>
+      {required && (
+        // Pole wymagane jak zwykła lista: przeglądarka nie wyśle formularza bez wyboru.
+        <input
+          className="ss-required"
+          tabIndex={-1}
+          aria-hidden
+          required
+          value={selected ? value : ""}
+          onChange={() => {}}
+          onFocus={() => trigger.current?.focus()}
+        />
+      )}
+      {hint && <span className="ss-hint">{hint}</span>}
+      {open && (
+        <div className="ss-popover" ref={popover}>
+          <div className="ss-search">
+            <Search size={14} />
+            <input
+              ref={input}
+              role="combobox"
+              aria-expanded
+              aria-controls={id}
+              aria-activedescendant={
+                shown.length ? `${id}-${active}` : undefined
+              }
+              aria-label="Szukaj na liście"
+              placeholder="Szukaj…"
+              value={query}
+              onChange={(e) => {
+                setQuery(e.target.value);
+                setActive(0);
+              }}
+              onKeyDown={keys}
+            />
+          </div>
+          {toolbar && <div className="ss-toolbar">{toolbar}</div>}
+          <ul role="listbox" id={id} ref={list}>
+            {shown.map((o, i) => (
+              <li
+                key={o.value}
+                id={`${id}-${i}`}
+                data-index={i}
+                role="option"
+                aria-selected={o.value === value}
+                aria-disabled={o.disabled}
+                className={`${i === active ? "active" : ""} ${o.disabled ? "disabled" : ""}`}
+                onMouseDown={(e) => {
+                  e.preventDefault();
+                  choose(o);
+                }}
+                onMouseEnter={() => setActive(i)}
+              >
+                <span>
+                  {o.label}
+                  {o.detail && <small>{o.detail}</small>}
+                </span>
+                {o.value === value && <Check size={14} />}
+              </li>
+            ))}
+            {!shown.length && <li className="ss-empty">{emptyText}</li>}
+          </ul>
+          <div className="ss-count">
+            {found.length > MAX_SHOWN
+              ? `Pierwsze ${MAX_SHOWN} z ${found.length} – zawęź wyszukiwanie`
+              : `${found.length} z ${options.length}`}
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}
+
+/** Lista z polami wyboru i wyszukiwarką: gdy trzeba zaznaczyć kilka osób. */
+export function PickList({
+  legend,
+  options,
+  chosen,
+  onToggle,
+  limit,
+}: {
+  legend: ReactNode;
+  options: Option[];
+  chosen: string[];
+  onToggle: (value: string) => void;
+  /** Ile można zaznaczyć (np. liczba miejsc); kolejne pola są wtedy nieaktywne. */
+  limit?: number;
+}) {
+  const [query, setQuery] = useState("");
+  const shown = options.filter((o) =>
+    matches(query, `${o.label} ${o.detail ?? ""} ${o.keywords ?? ""}`),
+  );
+  return (
+    <fieldset className="pick-list searchable">
+      <legend>{legend}</legend>
+      {options.length > 5 && (
+        <div className="ss-search">
+          <Search size={14} />
+          <input
+            aria-label="Szukaj na liście"
+            placeholder="Szukaj…"
+            value={query}
+            onChange={(e) => setQuery(e.target.value)}
+          />
+        </div>
+      )}
+      <div className="pick-items">
+        {shown.map((o) => {
+          const on = chosen.includes(o.value);
+          return (
+            <label key={o.value}>
+              <input
+                type="checkbox"
+                checked={on}
+                disabled={
+                  o.disabled ||
+                  (!on && limit !== undefined && chosen.length >= limit)
+                }
+                onChange={() => onToggle(o.value)}
+              />
+              <span>
+                {o.label}
+                {o.detail && <small>{o.detail}</small>}
+              </span>
+            </label>
+          );
+        })}
+        {!shown.length && <p className="muted">Brak wyników</p>}
+      </div>
+    </fieldset>
+  );
+}
+
+// ---------------------------------------------------------------- gotowe listy
+
+export const traineeOptions = (data: Data): Option[] =>
+  data.trainees.map((t) => ({
+    value: t.id,
+    label: t.name,
+    detail: t.email,
+  }));
+
+/** Stanowiska z powodem, dla którego nie da się ich teraz wybrać. */
+export const stationOptions = <
+  S extends {
+    id: string;
+    name: string;
+    online?: boolean;
+    description?: string;
+  },
+>(
+  stations: S[],
+  why: (s: S) => string = () => "",
+): Option[] =>
+  stations.map((s) => {
+    const reason = why(s);
+    return {
+      value: s.id,
+      label: s.name,
+      detail:
+        [reason, s.description].filter(Boolean).join(" · ") ||
+        (s.online === undefined ? "" : s.online ? "online" : "offline"),
+      disabled: !!reason,
+    };
+  });
+
+const scenarioDetail = (e: Exercise, data: Data) =>
+  [
+    e.track_name,
+    data.carNames[e.car] ?? e.car,
+    `${e.duration} min`,
+    e.conditions.rain ? `deszcz ${Math.round(e.conditions.rain * 100)}%` : "",
+    e.drill ? `odcinek: ${e.drill.name}` : "",
+    e.created ? `dodany ${date(e.created).split(",")[0]}` : "",
+  ]
+    .filter(Boolean)
+    .join(" · ");
+
+const SORT_KEY = "racecoach.scenarioSort";
+
+/** Wybór scenariusza z filtrami (tor, auto, warunki, rodzaj) i sortowaniem w rozwijanym panelu. */
+export function ScenarioSelect({
+  data,
+  exercises,
+  value,
+  onChange,
+  label = "Scenariusz",
+  required,
+  emptyOption,
+  why,
+}: {
+  data: Data;
+  /** Lista do wyboru (np. tylko pasujące do trybu); domyślnie wszystkie aktualne. */
+  exercises?: Exercise[];
+  value: string;
+  onChange: (id: string) => void;
+  label?: ReactNode;
+  required?: boolean;
+  /** Pierwsza pozycja bez scenariusza, np. „Wszystkie”. */
+  emptyOption?: string;
+  /** Powód, dla którego scenariusza nie da się wybrać. */
+  why?: (e: Exercise) => string;
+}) {
+  const base = exercises ?? data.exercises.filter((e) => !e.archived);
+  const [filter, setFilter] = useState<ScenarioFilter>(() => ({
+    ...noFilter,
+    sort: (localStorage.getItem(SORT_KEY) as ScenarioSort) || "newest",
+  }));
+  const set = (patch: Partial<ScenarioFilter>) => {
+    if (patch.sort) localStorage.setItem(SORT_KEY, patch.sort);
+    setFilter({ ...filter, ...patch });
+  };
+  const visible = filterScenarios(base, filter);
+  const options: Option[] = [
+    ...(emptyOption ? [{ value: "", label: emptyOption }] : []),
+    ...visible.map((e) => {
+      const reason = why?.(e) ?? "";
+      return {
+        value: e.id,
+        label: e.title,
+        detail: [reason, scenarioDetail(e, data)].filter(Boolean).join(" · "),
+        disabled: !!reason,
+      };
+    }),
+  ];
+  // Wybrany scenariusz zostaje widoczny w polu także wtedy, gdy filtr go ukrył.
+  const chosen = base.find((e) => e.id === value);
+  if (chosen && !visible.includes(chosen))
+    options.push({
+      value: chosen.id,
+      label: chosen.title,
+      detail: scenarioDetail(chosen, data),
+      disabled: true,
+    });
+  return (
+    <SearchSelect
+      label={label}
+      value={value}
+      onChange={onChange}
+      options={options}
+      required={required}
+      placeholder="Wybierz scenariusz…"
+      emptyText={
+        activeFilters(filter)
+          ? "Żaden scenariusz nie pasuje do filtrów"
+          : "Brak scenariuszy"
+      }
+      toolbar={
+        <ScenarioFilters
+          data={data}
+          list={base}
+          value={filter}
+          onChange={set}
+        />
+      }
+    />
+  );
+}
+
+/** Filtry i sortowanie scenariuszy: w rozwijanej liście i na stronie Scenariusze. */
+export function ScenarioFilters({
+  data,
+  list,
+  value,
+  onChange,
+}: {
+  data: Data;
+  list: Exercise[];
+  value: ScenarioFilter;
+  onChange: (patch: Partial<ScenarioFilter>) => void;
+}) {
+  const tracks = [...new Map(list.map((e) => [e.track_id, e.track_name]))].sort(
+    (a, b) => a[1].localeCompare(b[1], "pl"),
+  );
+  const cars = [...new Set(list.map((e) => e.car))]
+    .map((c) => [c, data.carNames[c] ?? c] as const)
+    .sort((a, b) => a[1].localeCompare(b[1], "pl"));
+  const count = activeFilters(value);
+  return (
+    <div className="scenario-filters">
+      <SearchSelect
+        compact
+        label=""
+        ariaLabel="Filtruj po torze"
+        value={value.track}
+        onChange={(track) => onChange({ track })}
+        options={[
+          { value: "", label: "Każdy tor" },
+          ...tracks.map(([id, name]) => ({ value: id, label: name })),
+        ]}
+      />
+      <SearchSelect
+        compact
+        label=""
+        ariaLabel="Filtruj po aucie"
+        value={value.car}
+        onChange={(car) => onChange({ car })}
+        options={[
+          { value: "", label: "Każde auto" },
+          ...cars.map(([id, name]) => ({ value: id, label: name, detail: id })),
+        ]}
+      />
+      <select
+        aria-label="Filtruj po warunkach"
+        value={value.weather}
+        onChange={(e) =>
+          onChange({ weather: e.target.value as ScenarioFilter["weather"] })
+        }
+      >
+        <option value="">Każde warunki</option>
+        <option value="dry">Sucho</option>
+        <option value="rain">Deszcz</option>
+      </select>
+      <select
+        aria-label="Filtruj po rodzaju"
+        value={value.kind}
+        onChange={(e) =>
+          onChange({ kind: e.target.value as ScenarioFilter["kind"] })
+        }
+      >
+        <option value="">Każdy rodzaj</option>
+        <option value="laps">Całe okrążenia</option>
+        <option value="drill">Ćwiczenie odcinka</option>
+      </select>
+      <label className="sort-pick">
+        <SlidersHorizontal size={13} />
+        <select
+          aria-label="Sortuj"
+          value={value.sort}
+          onChange={(e) => onChange({ sort: e.target.value as ScenarioSort })}
+        >
+          {Object.entries(sortNames).map(([id, name]) => (
+            <option key={id} value={id}>
+              {name}
+            </option>
+          ))}
+        </select>
+      </label>
+      {count > 0 && (
+        <button
+          type="button"
+          className="text-button"
+          onClick={() =>
+            onChange({ track: "", car: "", weather: "", kind: "" })
+          }
+        >
+          Wyczyść filtry ({count})
+        </button>
+      )}
+    </div>
+  );
+}

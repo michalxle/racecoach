@@ -34,6 +34,7 @@ import { WheelGate } from "./wheelaccess";
 import { NewWheelWizard } from "./newwheel";
 import { ConfigManager, useStationConfigs } from "./stationconfigs";
 import { Button, Empty, PageIntro } from "./ui";
+import { SearchSelect, stationOptions, traineeOptions } from "./picker";
 
 type Device = {
   name: string;
@@ -846,43 +847,21 @@ export function ControlsPage({
               </label>
             )}
             {privileged && mode === "trainee" && (
-              <label>
-                Kursant
-                <select
-                  value={traineeId}
-                  onChange={(e) => {
-                    const next = e.target.value;
-                    leave(() => setTraineeId(next));
-                  }}
-                >
-                  <option value="">Wybierz kursanta</option>
-                  {data.trainees.map((t) => (
-                    <option key={t.id} value={t.id}>
-                      {t.name}
-                    </option>
-                  ))}
-                </select>
-              </label>
+              <SearchSelect
+                label="Kursant"
+                placeholder="Wybierz kursanta"
+                value={traineeId}
+                onChange={(next) => leave(() => setTraineeId(next))}
+                options={traineeOptions(data)}
+              />
             )}
             {!screen && (
-              <label>
-                Stanowisko{" "}
-                {mode !== "station" ? "(do mapowania i podglądu)" : ""}
-                <select
-                  value={stationId}
-                  onChange={(e) => {
-                    const next = e.target.value;
-                    leave(() => setStationId(next));
-                  }}
-                >
-                  {stations.map((s) => (
-                    <option key={s.id} value={s.id}>
-                      {s.name}
-                      {s.online ? "" : " · offline"}
-                    </option>
-                  ))}
-                </select>
-              </label>
+              <SearchSelect
+                label={`Stanowisko${mode !== "station" ? " (do mapowania i podglądu)" : ""}`}
+                value={stationId}
+                onChange={(next) => leave(() => setStationId(next))}
+                options={stationOptions(stations)}
+              />
             )}
           </div>
           {mode === "config" && (

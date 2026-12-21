@@ -29,6 +29,10 @@ import type {
 } from "./types";
 import { Badge, Button, Dialog, NO_RAIN, SKY_ONLY, weatherName } from "./ui";
 import type { Page } from "./ui";
+import { isoDay } from "./listing";
+import { ScenarioSelect, SearchSelect } from "./picker";
+import { PlanCalendar, QueueBar, soloItems } from "./training";
+import type { QueueView } from "./training";
 
 type Notify = (text: string, error?: boolean) => void;
 
@@ -67,6 +71,8 @@ export type Ride = {
     title: string;
   };
   requests: RideRequest[];
+  /** Kolejka treningów na trwających zajęciach. */
+  queue?: (QueueView & { class_id: string; title: string }) | null;
 };
 
 const requestNames: Record<string, string> = {
@@ -110,23 +116,19 @@ function StationPick({
   const notes = ride.stations.find((s) => s.id === value)?.notes ?? [];
   return (
     <>
-      <label>
-        Stanowisko, przy którym siedzisz
-        <select
-          required
-          value={value}
-          onChange={(e) => onChange(e.target.value)}
-        >
-          <option value="">Wybierz wolne stanowisko</option>
-          {ride.stations.map((s) => (
-            <option key={s.id} value={s.id} disabled={!!s.blocked}>
-              {s.name}
-              {s.description ? ` · ${s.description}` : ""}
-              {s.blocked ? ` · ${s.blocked}` : ""}
-            </option>
-          ))}
-        </select>
-      </label>
+      <SearchSelect
+        label="Stanowisko, przy którym siedzisz"
+        required
+        placeholder="Wybierz wolne stanowisko"
+        value={value}
+        onChange={onChange}
+        options={ride.stations.map((s) => ({
+          value: s.id,
+          label: s.name,
+          detail: [s.blocked, s.description].filter(Boolean).join(" · "),
+          disabled: !!s.blocked,
+        }))}
+      />
       {notes.length > 0 && (
         <div className="notice station-notes">
           <strong>Na tym stanowisku:</strong>
@@ -164,8 +166,8 @@ export function StartPlanItem({
     [station, setStation] = useState(""),
     [busy, setBusy] = useState(false),
     [error, setError] = useState("");
-  if (!ride || ["passed", "skipped", "running"].includes(item.status))
-    return null;
+  if (!ride || ["skipped", "running"].includes(item.status)) return null;
+  const again = ["passed", "done"].includes(item.status);
   if (item.mode === "multiplayer")
     return <span className="muted">Sesję grupową uruchamia instruktor</span>;
   const exercise = data.exercises.find((e) => e.id === item.exercise_id);
@@ -193,7 +195,8 @@ export function StartPlanItem({
           setOpen(true);
         }}
       >
-        <Flag size={14} /> Rozpocznij jazdę
+        {again ? <RotateCcw size={14} /> : <Flag size={14} />}
+        {again ? "Powtórz" : "Rozpocznij jazdę"}
       </button>
       {open && (
         <Dialog
@@ -263,6 +266,50 @@ export function StartPlanItem({
         </Dialog>
       )}
     </>
+  );
+}
+
+/** Treningi kursanta: dzisiejsze na górze, pozostałe w kalendarzu. Każdy można uruchomić od razu. */
+export function MyTrainings({
+  data,
+  ride,
+  traineeId,
+  reload,
+  notify,
+}: {
+  data: Data;
+  ride: Ride | null;
+  traineeId: string;
+  reload: () => Promise<void>;
+  notify: Notify;
+}) {
+  const [day, setDay] = useState(() => isoDay(new Date()));
+  const items = soloItems(data, traineeId);
+  if (!items.length) return null;
+  return (
+    <section className="panel my-trainings">
+      <div className="panel-heading">
+        <h2>Moje treningi</h2>
+        <span className="muted">
+          Wybierz dzień w kalendarzu, żeby zobaczyć inne treningi
+        </span>
+      </div>
+      <PlanCalendar
+        data={data}
+        items={items}
+        day={day}
+        onDay={setDay}
+        action={(item) => (
+          <StartPlanItem
+            item={item}
+            data={data}
+            ride={ride}
+            reload={reload}
+            notify={notify}
+          />
+        )}
+      />
+    </section>
   );
 }
 
@@ -409,6 +456,21 @@ export function TraineeRide({
         )}
       </div>
       <div className="ride-body">
+        {ride.queue && (
+          <QueueBar
+            queue={ride.queue}
+            onAction={(action) =>
+              void run(
+                () => post("/ride/queue", { action }),
+                action === "start"
+                  ? "Następny trening uruchamia się."
+                  : action === "pause"
+                    ? "Przerwa wstrzymana. Wróć, kiedy będziesz gotowy."
+                    : "Odliczanie wznowione.",
+              )
+            }
+          />
+        )}
         {ride.active ? (
           <div className="ride-row">
             <Badge status={ride.active.status} />
@@ -652,22 +714,13 @@ export function InstructorRide({
                 );
               }}
             >
-              <label>
-                Scenariusz
-                <select
-                  required
-                  value={exercise}
-                  onChange={(e) => setExercise(e.target.value)}
-                >
-                  <option value="">Wybierz scenariusz</option>
-                  {scenarios.map((e) => (
-                    <option key={e.id} value={e.id}>
-                      {e.title} · {e.track_name} ·{" "}
-                      {data.carNames[e.car] ?? e.car}
-                    </option>
-                  ))}
-                </select>
-              </label>
+              <ScenarioSelect
+                data={data}
+                exercises={scenarios}
+                required
+                value={exercise}
+                onChange={setExercise}
+              />
               <button
                 className="button"
                 disabled={busy || !exercise || !!here.blocked}

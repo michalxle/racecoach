@@ -13,6 +13,15 @@ import {
 } from "lucide-react";
 import { api, post } from "./api";
 import { confirmDialog } from "./dialogs";
+import {
+  PickList,
+  SearchSelect,
+  stationOptions,
+  traineeOptions,
+} from "./picker";
+import { isoDay } from "./listing";
+import { input, QueueBar, suggestion, TrainingEditor } from "./training";
+import type { QueueView, TrainingRow } from "./training";
 import type { Data } from "./types";
 import { Badge, Dialog, modeName } from "./ui";
 
@@ -27,6 +36,8 @@ export type Member = {
   self_signed: boolean;
   /** Zalogowany na swoim stanowisku. */
   present: boolean;
+  /** Treningi i kolejka tej osoby na zajęciach indywidualnych. */
+  training?: QueueView;
   /** Miejsce na liście rezerwowej; 0 = ma miejsce na zajęciach. */
   reserve: number;
 };
@@ -129,6 +140,8 @@ function ClassForm({
       edited?.exercises.map((e) => e.id) ?? [],
     ),
     [people, setPeople] = useState<string[]>([]),
+    // Własne treningi osób; kogo tu nie ma, ten jedzie według planu na dzień zajęć.
+    [own, setOwn] = useState<Record<string, TrainingRow[]>>({}),
     [error, setError] = useState(""),
     [busy, setBusy] = useState(false);
   const available = data.exercises.filter(
@@ -139,8 +152,8 @@ function ClassForm({
   async function save(e: FormEvent) {
     e.preventDefault();
     const chosen = exercises.filter((id) => available.some((x) => x.id === id));
-    if (!chosen.length) {
-      setError("Wybierz co najmniej jeden scenariusz.");
+    if (mode === "multiplayer" && !chosen.length) {
+      setError("Wybierz scenariusz wspólnej jazdy.");
       return;
     }
     setBusy(true);
@@ -153,15 +166,20 @@ function ClassForm({
       capacity: Number(capacity),
       open_signup: signup,
       note: note.trim(),
-      exercise_ids: chosen,
+      exercise_ids: mode === "multiplayer" ? chosen : [],
     };
+    const trainings = Object.fromEntries(
+      Object.entries(own)
+        .filter(([who]) => people.includes(who) && mode === "individual")
+        .map(([who, rows]) => [who, rows.map(input)]),
+    );
     try {
       if (edited)
         await api(`/classes/${edited.id}`, {
           method: "PUT",
           body: JSON.stringify(body),
         });
-      else await post("/classes", { ...body, trainee_ids: people });
+      else await post("/classes", { ...body, trainee_ids: people, trainings });
       await onSaved();
       onClose();
     } catch (err) {
@@ -230,39 +248,59 @@ function ClassForm({
             />
           </label>
         </div>
-        <fieldset className="pick-list">
-          <legend>Scenariusze</legend>
-          {available.map((e) => (
-            <label key={e.id}>
-              <input
-                type="checkbox"
-                checked={exercises.includes(e.id)}
-                onChange={() => setExercises(toggle(exercises, e.id))}
-              />
-              {e.title}
-            </label>
-          ))}
-          {!available.length && <p>Brak scenariuszy dla tego rodzaju zajęć.</p>}
-        </fieldset>
+        {mode === "multiplayer" ? (
+          <PickList
+            legend="Scenariusze wspólnej jazdy"
+            options={available.map((e) => ({
+              value: e.id,
+              label: e.title,
+              detail: `${e.track_name} · ${data.carNames[e.car] ?? e.car}`,
+            }))}
+            chosen={exercises}
+            onToggle={(id) => setExercises(toggle(exercises, id))}
+          />
+        ) : (
+          <p className="muted">
+            Każdy jedzie swój trening: domyślnie z planu na dzień zajęć. Możesz
+            go zmienić przy każdej osobie.
+          </p>
+        )}
         {!edited && (
-          <fieldset className="pick-list">
-            <legend>
-              Kursanci · {people.length} z {capacity || 0}
-            </legend>
-            {data.trainees.map((t) => (
-              <label key={t.id}>
-                <input
-                  type="checkbox"
-                  checked={people.includes(t.id)}
-                  disabled={
-                    !people.includes(t.id) && people.length >= Number(capacity)
-                  }
-                  onChange={() => setPeople(toggle(people, t.id))}
-                />
-                {t.name}
-              </label>
-            ))}
-          </fieldset>
+          <PickList
+            legend={`Kursanci · ${people.length} z ${capacity || 0}`}
+            options={traineeOptions(data)}
+            chosen={people}
+            limit={Number(capacity)}
+            onToggle={(id) => setPeople(toggle(people, id))}
+          />
+        )}
+        {!edited && mode === "individual" && people.length > 0 && (
+          <div className="class-trainings">
+            {people.map((who) => {
+              const day = starts.slice(0, 10);
+              const rows = own[who] ?? suggestion(data, who, day);
+              return (
+                <section key={who}>
+                  <strong>
+                    {data.trainees.find((t) => t.id === who)?.name}
+                  </strong>
+                  <TrainingEditor
+                    data={data}
+                    traineeId={who}
+                    day={day}
+                    rows={rows}
+                    auto={!own[who]}
+                    onChange={(next) => setOwn({ ...own, [who]: next })}
+                    onAuto={() => {
+                      const next = { ...own };
+                      delete next[who];
+                      setOwn(next);
+                    }}
+                  />
+                </section>
+              );
+            })}
+          </div>
         )}
         <label className="check-line">
           <input
@@ -367,12 +405,15 @@ function ClassCard({
     const result = await run(() =>
       post<{ started: number; problems: string[] }>(
         `/classes/${item.id}/start`,
-        {
-          exercise_id: chosen.id,
-          race_laps: item.mode === "multiplayer" && laps ? Number(laps) : null,
-          qualify_min: laps && qualify ? Number(qualify) : null,
-          required_stop: !!laps && requiredStop,
-        },
+        item.mode === "individual"
+          ? {}
+          : {
+              exercise_id: chosen.id,
+              race_laps:
+                item.mode === "multiplayer" && laps ? Number(laps) : null,
+              qualify_min: laps && qualify ? Number(qualify) : null,
+              required_stop: !!laps && requiredStop,
+            },
       ),
     );
     if (result)
@@ -444,29 +485,28 @@ function ClassCard({
             )}
             {planned ? (
               <>
-                <select
-                  aria-label={`Stanowisko: ${m.name}`}
+                <SearchSelect
+                  compact
+                  label=""
+                  ariaLabel={`Stanowisko: ${m.name}`}
                   value={m.station_id ?? ""}
                   disabled={busy}
-                  onChange={(e) =>
+                  options={[
+                    { value: "", label: "Bez stanowiska" },
+                    ...stationOptions(data.stations),
+                  ]}
+                  onChange={(station) =>
                     void run(() =>
                       api(`/classes/${item.id}/seats`, {
                         method: "PUT",
                         body: JSON.stringify({
                           trainee_id: m.trainee_id,
-                          station_id: e.target.value || null,
+                          station_id: station || null,
                         }),
                       }),
                     )
                   }
-                >
-                  <option value="">Bez stanowiska</option>
-                  {data.stations.map((s) => (
-                    <option key={s.id} value={s.id}>
-                      {s.name}
-                    </option>
-                  ))}
-                </select>
+                />
                 <button
                   className="icon-button"
                   aria-label={`Usuń z zajęć: ${m.name}`}
@@ -478,6 +518,15 @@ function ClassCard({
               </>
             ) : (
               <span className="muted">{m.station_name}</span>
+            )}
+            {planned && m.training && (
+              <MemberTrainings
+                item={item}
+                member={m}
+                data={data}
+                busy={busy}
+                run={run}
+              />
             )}
           </li>
         ))}
@@ -501,25 +550,24 @@ function ClassCard({
       {planned && (
         <footer>
           {outside.length > 0 && (
-            <select
-              aria-label="Dodaj kursanta do zajęć"
+            <SearchSelect
+              compact
+              label=""
+              ariaLabel="Dodaj kursanta do zajęć"
+              placeholder="Dodaj kursanta…"
               value=""
               disabled={busy}
-              onChange={(e) =>
+              options={outside.map((t) => ({
+                value: t.id,
+                label: t.name,
+                detail: t.email,
+              }))}
+              onChange={(who) =>
                 void run(() =>
-                  post(`/classes/${item.id}/members`, {
-                    trainee_id: e.target.value,
-                  }),
+                  post(`/classes/${item.id}/members`, { trainee_id: who }),
                 )
               }
-            >
-              <option value="">Dodaj kursanta…</option>
-              {outside.map((t) => (
-                <option key={t.id} value={t.id}>
-                  {t.name}
-                </option>
-              ))}
-            </select>
+            />
           )}
           <button
             className="button secondary small"
@@ -557,18 +605,18 @@ function ClassCard({
             </button>
           )}
           <div className="class-start">
-            {scenarios.length > 1 && (
-              <select
-                aria-label="Scenariusz do uruchomienia"
-                value={chosen?.id}
-                onChange={(e) => setExercise(e.target.value)}
-              >
-                {scenarios.map((e) => (
-                  <option key={e.id} value={e.id}>
-                    {e.title}
-                  </option>
-                ))}
-              </select>
+            {item.mode === "multiplayer" && scenarios.length > 1 && (
+              <SearchSelect
+                compact
+                label=""
+                ariaLabel="Scenariusz do uruchomienia"
+                value={chosen?.id ?? ""}
+                onChange={setExercise}
+                options={scenarios.map((e) => ({
+                  value: e.id,
+                  label: e.title,
+                }))}
+              />
             )}
             {item.mode === "multiplayer" && (
               <input
@@ -606,16 +654,90 @@ function ClassCard({
             )}
             <button
               className="button small"
-              disabled={busy || !seated || !chosen}
+              disabled={
+                busy || !seated || (item.mode === "multiplayer" && !chosen)
+              }
+              title={
+                item.mode === "individual"
+                  ? "Każdy, kto siedzi przy stanowisku, zaczyna swój następny trening"
+                  : undefined
+              }
               onClick={() => void start()}
             >
               <Play size={14} />
-              Uruchom jazdę
+              {item.mode === "individual"
+                ? "Uruchom wszystkich"
+                : "Uruchom jazdę"}
             </button>
           </div>
         </footer>
       )}
     </article>
+  );
+}
+
+/** Treningi osoby na karcie zajęć: kolejka, odliczanie i zmiana listy. */
+function MemberTrainings({
+  item,
+  member,
+  data,
+  busy,
+  run,
+}: {
+  item: ClassItem;
+  member: Member;
+  data: Data;
+  busy: boolean;
+  run: <T>(action: () => Promise<T>, done?: string) => Promise<T | undefined>;
+}) {
+  const queue = member.training!;
+  const base = `/classes/${item.id}/members/${member.trainee_id}`;
+  const day = new Date(item.starts * 1000);
+  const iso = `${day.getFullYear()}-${String(day.getMonth() + 1).padStart(2, "0")}-${String(day.getDate()).padStart(2, "0")}`;
+  const save = (body: unknown) =>
+    void run(() =>
+      api(`${base}/trainings`, { method: "PUT", body: JSON.stringify(body) }),
+    );
+  const waiting = queue.items.filter((r) => r.status === "waiting").length;
+  return (
+    <div className="member-trainings">
+      <QueueBar
+        queue={queue}
+        busy={busy}
+        instructor
+        why={member.station_id ? undefined : "Najpierw przydziel stanowisko"}
+        onAction={(action) =>
+          void run(
+            () => post(`${base}/queue`, { action }),
+            action === "start"
+              ? "Trening uruchamia się na stanowisku."
+              : undefined,
+          )
+        }
+      />
+      <details>
+        <summary>
+          Treningi: {queue.items.length}
+          {waiting !== queue.items.length && `, czeka ${waiting}`}
+          {queue.auto && " · z planu na ten dzień"}
+          {!queue.items.length && " · wybierz trening"}
+        </summary>
+        <TrainingEditor
+          data={data}
+          traineeId={member.trainee_id}
+          day={iso}
+          rows={queue.items}
+          auto={queue.auto}
+          busy={busy}
+          onChange={(rows) => save({ trainings: rows.map(input) })}
+          onAuto={
+            queue.items.every((r) => r.status === "waiting")
+              ? () => save({ auto: true })
+              : undefined
+          }
+        />
+      </details>
+    </div>
   );
 }
 
@@ -815,6 +937,7 @@ export function SeatGroupDialog({
     [seats, setSeats] = useState<{ trainee_id: string; station_id: string }[]>(
       [],
     ),
+    [own, setOwn] = useState<Record<string, TrainingRow[]>>({}),
     [error, setError] = useState(""),
     [busy, setBusy] = useState(false);
   const free = (taken: { station_id: string }[]) =>
@@ -846,7 +969,15 @@ export function SeatGroupDialog({
     setBusy(true);
     setError("");
     try {
-      await post("/classes/group", { mode, seats });
+      const trainings =
+        mode === "individual"
+          ? Object.fromEntries(
+              seats
+                .filter((s) => own[s.trainee_id])
+                .map((s) => [s.trainee_id, own[s.trainee_id].map(input)]),
+            )
+          : {};
+      await post("/classes/group", { mode, seats, trainings });
       notify("Stanowiska czekają na wybrane osoby.");
       onClose();
     } catch (err) {
@@ -856,6 +987,7 @@ export function SeatGroupDialog({
   }
   const name = (id: string) =>
     data.trainees.find((t) => t.id === id)?.name ?? "";
+  const today = isoDay(new Date());
   return (
     <Dialog
       title="Posadź grupę"
@@ -863,41 +995,48 @@ export function SeatGroupDialog({
       onClose={onClose}
     >
       <form onSubmit={(e) => void submit(e)}>
-        <fieldset className="pick-list">
-          <legend>
-            Kto czeka · {seats.length} z {stations.length} wolnych stanowisk
-          </legend>
-          {data.trainees.map((t) => {
-            const on = seats.some((s) => s.trainee_id === t.id);
-            return (
-              <label key={t.id}>
-                <input
-                  type="checkbox"
-                  checked={on}
-                  disabled={!on && seats.length >= stations.length}
-                  onChange={() => toggle(t.id)}
-                />
-                {t.name}
-              </label>
-            );
-          })}
-        </fieldset>
+        <PickList
+          legend={`Kto czeka · ${seats.length} z ${stations.length} wolnych stanowisk`}
+          options={traineeOptions(data)}
+          chosen={seats.map((s) => s.trainee_id)}
+          limit={stations.length}
+          onToggle={toggle}
+        />
         {seats.length > 0 && (
           <div className="seat-list">
             {seats.map((s) => (
-              <label key={s.trainee_id}>
-                {name(s.trainee_id)}
-                <select
-                  value={s.station_id}
-                  onChange={(e) => move(s.trainee_id, e.target.value)}
-                >
-                  {stations.map((x) => (
-                    <option key={x.id} value={x.id}>
-                      {x.name}
-                    </option>
-                  ))}
-                </select>
-              </label>
+              <div key={s.trainee_id} className="seat-row">
+                <div className="seat-who">
+                  <strong>{name(s.trainee_id)}</strong>
+                  <SearchSelect
+                    compact
+                    label=""
+                    ariaLabel={`Stanowisko: ${name(s.trainee_id)}`}
+                    value={s.station_id}
+                    onChange={(station) => move(s.trainee_id, station)}
+                    options={stationOptions(stations)}
+                  />
+                </div>
+                {mode === "individual" && (
+                  <TrainingEditor
+                    data={data}
+                    traineeId={s.trainee_id}
+                    day={today}
+                    rows={
+                      own[s.trainee_id] ?? suggestion(data, s.trainee_id, today)
+                    }
+                    auto={!own[s.trainee_id]}
+                    onChange={(next) =>
+                      setOwn({ ...own, [s.trainee_id]: next })
+                    }
+                    onAuto={() => {
+                      const next = { ...own };
+                      delete next[s.trainee_id];
+                      setOwn(next);
+                    }}
+                  />
+                )}
+              </div>
             ))}
           </div>
         )}
