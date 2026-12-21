@@ -1515,8 +1515,10 @@ export function RunForm({
     <form onSubmit={save}>
       {templates.length > 0 && (
         <div className="template-pick">
+          <span className="ss-label">Szablon sesji</span>
           <SearchSelect
-            label="Szablon sesji"
+            label=""
+            ariaLabel="Szablon sesji"
             value={template}
             onChange={applyTemplate}
             options={[

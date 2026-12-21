@@ -1275,8 +1275,21 @@ td strong {
   color: var(--soft);
   margin-top: 5px;
 }
+/* Nagłówek z przyciskiem zamknięcia stoi w miejscu, przewija się tylko treść okna. */
+.dialog[open] {
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+}
+.dialog-heading {
+  flex-shrink: 0;
+}
 .dialog-body {
   padding: 23px 25px;
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
 }
 .dialog-body p {
   font-size: 14px;
@@ -2868,12 +2881,28 @@ label.toggle-archived input {
   margin-bottom: 4px;
 }
 .template-pick {
-  display: flex;
-  gap: 8px;
-  align-items: flex-end;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  column-gap: 8px;
+  row-gap: 7px;
+  margin-bottom: 17px;
 }
-.template-pick label {
-  flex: 1;
+.template-pick > .ss-label {
+  grid-column: 1 / -1;
+}
+.template-pick .search-select {
+  margin-bottom: 0;
+}
+/* Kosz obok listy: tej samej wysokości co pole, w jednej linii. */
+.template-pick .icon-button {
+  width: 42px;
+  height: auto;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+}
+.template-pick .icon-button:hover {
+  color: var(--red);
+  border-color: currentColor;
 }
 .template-save {
   margin-bottom: 12px;
