@@ -12,6 +12,7 @@ from racecoach.security import password_hash
 def no_real_game(monkeypatch):
     """Testy nie widzą gry działającej na tym komputerze: ani jej procesu, ani pamięci współdzielonej."""
     from racecoach_agent import csp_weather, events, launcher, live_car, runtime, shared_memory
+    monkeypatch.setenv("RACECOACH_GAME_DIR", "brak-gry")      # centrala w testach nie szuka gry w Steam
     own = f"Test{os.getpid()}"
     monkeypatch.setattr(live_car.GameCompounds, "CHANNEL", live_car.GameCompounds.CHANNEL + own)
     monkeypatch.setattr(events, "CHANNEL", events.CHANNEL + own)

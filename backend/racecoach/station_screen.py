@@ -135,7 +135,9 @@ def register_station_screen(app, db):
                 # Kierownica, której ta osoba jeszcze nie ustawiała – ekran proponuje przypisanie przycisków.
                 "new_wheel": new_wheel(db, person["id"], station_profile(db, source["id"]), hardware(db, source["id"])[0]) if person else None,
                 "driving": active["name"] if active else None, "attempts": attempts,
-                "carNames": {c["id"]: c["name"] for c in merged_content(db)["cars"]}}
+                "carNames": {c["id"]: c["name"] for c in merged_content(db)["cars"]},
+                # Auta ze zdjęciem w grze na komputerze centrali: miniatury na ekranie stanowiska.
+                "carPreviews": app.state.game_files.described()}
 
     @app.get("/api/agent/station/attempts/{attempt_id}/laps")
     def station_laps(attempt_id: str, source=Depends(station)):

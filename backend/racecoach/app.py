@@ -197,7 +197,8 @@ def create_app(data_dir: str | Path | None = None, demo=False, bootstrap_admin=T
         response.headers["X-Content-Type-Options"] = "nosniff"
         response.headers["Referrer-Policy"] = "same-origin"
         response.headers["X-Frame-Options"] = "DENY"
-        if request.url.path.startswith("/api"):
+        # Dane zawsze świeże; w pamięci przeglądarki zostają tylko zdjęcia aut (nagłówek ustawia game_files).
+        if request.url.path.startswith("/api") and response.headers.get("content-type") != "image/jpeg":
             response.headers["Cache-Control"] = "no-store"
         return response
 
@@ -508,6 +509,8 @@ def create_app(data_dir: str | Path | None = None, demo=False, bootstrap_admin=T
     register_hall(app, db)
     from .intercom import register_intercom
     register_intercom(app, db)
+    from .game_files import register_game_files
+    register_game_files(app, db)
     # Sesje zostawione przez stanowiska usunięte w starszej wersji blokowały kursantów – rozliczamy je przy starcie.
     for row in db.all("SELECT id FROM stations WHERE archived=1"):
         release_station(db, row["id"])

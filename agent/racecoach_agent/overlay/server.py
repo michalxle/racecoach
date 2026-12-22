@@ -48,6 +48,8 @@ ACCOUNT = allowed({
     "DELETE": ("/ride/requests/ID", "/classes/ID/signup")})
 MAX_BODY = 1_000_000   # profil sterowania z dużego controls.ini ma setki kB
 ASSET = re.compile(r"^/assets/[A-Za-z0-9._-]+\.(js|css|svg|png|jpg|woff2?)$")
+# Zdjęcie auta z gry na komputerze centrali (miniatury na ekranie stanowiska), także bez logowania.
+CAR_PREVIEW = re.compile(r"^/api/cars/([A-Za-z0-9_.-]{1,100})/preview$")
 
 
 def central_path(method, path):
@@ -62,6 +64,9 @@ def central_path(method, path):
             return path
         if path in API_GET:
             return API_GET[path]
+        car = CAR_PREVIEW.match(path)
+        if car and ".." not in car.group(1):
+            return f"/api/agent/station/cars/{car.group(1)}/preview"
     if method == "POST" and path in API_POST:
         return API_POST[path]
     if method in SCREEN and SCREEN[method].match(path):
@@ -93,7 +98,7 @@ class OverlayServer:
             def send(self, code, body, kind, cache=False):
                 self.send_response(code)
                 self.send_header("Content-Type", kind)
-                self.send_header("Cache-Control", "max-age=86400, immutable" if cache else "no-store")
+                self.send_header("Cache-Control", "private, max-age=86400" if cache == "day" else "max-age=86400, immutable" if cache else "no-store")
                 self.send_header("Content-Length", str(len(body)))
                 self.send_header("X-Content-Type-Options", "nosniff")
                 self.end_headers()
@@ -110,6 +115,9 @@ class OverlayServer:
                 status, content, kind = outer.proxy(method, target, query, body)
                 if asset and status == 200:
                     outer.assets[target] = (content, kind)  # pliki z nazwą zawierającą skrót treści
+                if status == 200 and target.startswith("/api/agent/station/cars/"):
+                    # Zdjęcie auta: przeglądarka stanowiska pamięta je dzień, agent go nie przechowuje.
+                    return self.send(status, content, kind, cache="day")
                 return self.send(status, content, kind, cache=asset and status == 200)
 
             def trusted(self):

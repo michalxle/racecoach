@@ -115,6 +115,17 @@ wydaje ją instruktor: `POST /api/trainees/{id}/wheel-access/grant|reject|revoke
   zgłasza `completed` z notatką „Czas sesji minął”: to pełna sesja, nie wcześniejszy koniec.
 - `/api/exercises` ma `created`, `runs`, `last_used`; `/api/plans` przy pozycjach `rides` i `last_ride`.
 
+## Zdjęcia aut
+
+Centrala czyta `content/cars/<auto>/skins/<pierwszy lakier>/preview.jpg` z gry na swoim komputerze (ustawienie `game_dir`, zmienna
+`RACECOACH_GAME_DIR`, a bez nich biblioteki Steam).
+
+- `GET/PUT /api/game` (instruktor) – folder gry: `{dir}`; pusty = szukaj sam, 422, gdy w folderze nie ma `content/cars`.
+- `GET /api/cars/previews` – `{auto: {name, brand, class}}`, tylko auta ze zdjęciem; stanowisko dostaje to samo jako `carPreviews`
+  w `/api/agent/station/data`.
+- `GET /api/cars/{auto}/preview` – JPG do 3 MB, dzień w pamięci przeglądarki. Ekran stanowiska pobiera go przez agenta z
+  `/api/agent/station/cars/{auto}/preview` (token stanowiska, także bez logowania).
+
 ## Telemetria
 
 Porcja: `chunk_id` i maksymalnie 1000 próbek. Próbki mają rosnące `seq`, niemalejący `t`,
