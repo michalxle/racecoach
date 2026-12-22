@@ -313,17 +313,18 @@ ustawia w `cfg\video.ini` okno w rozdzielczości ekranu, zdejmuje ramkę z okna 
 monitor, a po sesji przywraca oryginalny `video.ini`. Dzięki temu nakładki są zawsze widoczne nad grą.
 Wyłączenie: `START-Stanowisko.bat -KeepVideo`.
 
-**Dwa sposoby wyświetlania nakładek** (wybierane automatycznie):
-- **Okno nad grą** — przezroczyste okno na wierzchu, wygląd jak w panelu. Wymaga gry w **oknie** albo
+**Trzy sposoby wyświetlania nakładek** (wybierane automatycznie):
+- **Rysuje je gra** — gdy stanowisko ma Custom Shaders Patch. Okienka są częścią obrazu gry, więc nie migają na słabszym
+  komputerze. Okno nad grą jest wtedy schowane i wraca tylko na przerwę w boksie, gdy gra wczytuje się od nowa.
+  W oknie AGENT widać „Nakładki: rysuje gra”.
+- **Okno nad grą** — zapas bez Custom Shaders Patch; włącza się samo. Przezroczyste okno na wierzchu, wygląd ten sam. Wymaga gry w **oknie** albo
   **pełnym ekranie bez ramki** (w AC: Opcje → Wideo, wyłącz pełny ekran; w Content Managerze: tryb okna bez ramki).
-- **Aplikacje RaceCoach w grze** — gdy gra ma pełny ekran wyłączny (`video.ini`: `FULLSCREEN=1`) albo
+- **Aplikacje RaceCoach w grze** — zapas bez Custom Shaders Patch, gdy gra ma pełny ekran wyłączny (`video.ini`: `FULLSCREEN=1`) albo
   brakuje PySide6. Agent instaluje je w `apps\python\RaceCoach*`. Raz włącz je w grze: pasek aplikacji
   po prawej stronie ekranu podczas jazdy (albo w Content Managerze: Ustawienia → Assetto Corsa → Aplikacje Python).
 
-**Gdy nakładki migają na słabszym komputerze** (próba): uruchom stanowisko poleceniem `START-Stanowisko.bat -OverlayInGame`.
-Deltę, Czasy i Minimapę rysuje wtedy sama gra, w tym samym miejscu i wyglądzie. Wskazówki i instruktor są nadal w oknie nad
-grą, więc w jednej jeździe widać oba sposoby obok siebie. W oknie AGENT pojawia się „Delta, czasy i minimapa: rysuje gra”. Bez Custom
-Shaders Patch okienka same zostają w oknie nad grą, a tego wpisu nie ma. Powrót: start bez parametru.
+**Gdy nakładki migają**, stanowisko używa okna nad grą. Zainstaluj Custom Shaders Patch: w panelu na karcie stanowiska kliknij
+„Przygotuj stanowisko”. Jeśli wolisz okno nad grą mimo Custom Shaders Patch, uruchom `START-Stanowisko.bat -OverlayWindow`.
 
 **Układ okienek:** Stanowiska → **Nakładki** otwiera podgląd; przeciągnij okienka myszą, odznacz
 niepotrzebne. Układ zapisuje się w centrali i w ciągu sekundy trafia do gry. To samo kursant zrobi sam
@@ -438,7 +439,7 @@ Parametry dopisuje się po nazwie pliku w PowerShell/cmd, np. `.\START-Admin.bat
 | `-Voice zofia` | Głos komunikatów: `marek` (domyślny), `zofia`, `william`, `ava`, `andrew`, `system`. Zapamiętywany. |
 | `-Duck 25` | Głośność gry w % na czas komunikatu głosowego (domyślnie 25; `100` = bez ściszania). |
 | `-OverlaySafe` | Okno nakładek rysowane bez GPU – gdy nakładki migają na danej karcie graficznej. |
-| `-OverlayInGame` | Próba: Deltę, Czasy i Minimapę rysuje sama gra, więc nie migają. Wymaga Custom Shaders Patch; pozostałe okienka zostają w oknie nad grą. |
+| `-OverlayWindow` | Nakładki zawsze w oknie nad grą. Domyślnie rysuje je gra, a okno działa, gdy brakuje Custom Shaders Patch. |
 | `-KeepVideo` | Nie zmieniaj trybu wyświetlania gry (domyślnie agent uruchamia AC w oknie bez ramki na cały ekran). |
 | `-Reinstall` | Ponowna instalacja zależności agenta. |
 | `-NoBrowser` | Bez otwierania ekranu stanowiska. |

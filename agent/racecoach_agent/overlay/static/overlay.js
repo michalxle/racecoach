@@ -72,7 +72,7 @@ function applyInGame(list) {
   inGame = next;
   for (const id of changed) {
     const box = document.getElementById(id);
-    if (box) { box.hidden = isOff(id); if (!box.hidden) place(box); }
+    if (box && box.matches('.widget')) { box.hidden = isOff(id) || (id === 'w-race' && !raceVisible()); if (!box.hidden) place(box); }
   }
 }
 function applyLayout(layout) {
@@ -208,16 +208,23 @@ function predicted() {
 // Przeładowanie gry w boksie. Okno nakładek (window.py) rozpoznaje zasłonę po tytule strony i wtedy nie chowa się razem z grą.
 const TITLE = CENTRAL ? 'RaceCoach – układ nakładek' : 'RaceCoach – nakładki';
 const CURTAIN_TITLE = 'RaceCoach – przerwa w boksie';
+// Wszystko rysuje gra: window.py chowa wtedy całe okno, żeby nie obciążało karty graficznej.
+const EMPTY_TITLE = 'RaceCoach – nakładki w grze';
+function drawnByGame(id) { return GAME && inGame.split(',').includes(id); }
+function updateTitle() {
+  const all = [...document.querySelectorAll('.widget')].every((w) => drawnByGame(w.id)) && drawnByGame('countdown') && drawnByGame('focus-hint');
+  const title = st.curtain ? CURTAIN_TITLE : all ? EMPTY_TITLE : TITLE;
+  if (document.title !== title) document.title = title;
+}
 let curtainFrom = null;
 function renderCurtain(now) {
   const box = $('#curtain'), c = st && st.curtain;
   if (!c) {
-    if (!box.hidden) { box.hidden = true; document.title = TITLE; curtainFrom = null; }
+    if (!box.hidden) { box.hidden = true; curtainFrom = null; }
     return;
   }
   if (box.hidden) {
     box.hidden = false;
-    document.title = CURTAIN_TITLE;
     box.style.backgroundImage = `url("tlo.png?${Date.now()}")`;
     setText($('#curtain-work'), (c.work || []).length ? `Teraz: ${c.work.join(', ')}.` : 'Przygotowujemy auto.');
     curtainFrom = now - (c.elapsed_s || 0) * 1000;
@@ -231,7 +238,7 @@ function renderCurtain(now) {
 let startShownUntil = 0;
 function renderCountdown(race) {
   const box = $('#countdown');
-  if (!race || race.waiting === undefined) { box.textContent = ''; box.className = 'countdown'; return; }
+  if (drawnByGame('countdown') || !race || race.waiting === undefined) { box.textContent = ''; box.className = 'countdown'; return; }
   if (race.stage === 'qualify') { box.textContent = ''; box.className = 'countdown'; return; }
   if (race.waiting) { box.textContent = 'Czekaj na sygnał startu'; box.className = 'countdown wait'; return; }
   if (race.go_in != null && race.go_in > 0) {
@@ -251,7 +258,7 @@ function raceCar(label, car) {
   return `<i>${label}</i><span>${esc(car.name)}</span><b class="mono">${gap}</b>`;
 }
 function renderRace(race) {
-  const box = $('#w-race'), hidden = !!settings.off['w-race'] || !raceVisible();
+  const box = $('#w-race'), hidden = isOff('w-race') || !raceVisible();
   if (box.hidden !== hidden) { box.hidden = hidden; if (!hidden) place(box); }
   if (hidden) return;
   const r = race || {}, table = r.table || {};
@@ -293,7 +300,7 @@ function renderStatic() {
     setText($('#t-void-ms'), fmtMs(gone.time_ms));
     setText($('#t-void-why'), gone.reason);
   }
-  const hint = !st.focus_lost || !!st.curtain;
+  const hint = !st.focus_lost || !!st.curtain || drawnByGame('focus-hint');
   if ($('#focus-hint').hidden !== hint) $('#focus-hint').hidden = hint;
   setText($('#delta-vs'), st.ref ? `vs ${st.ref.label}` : '');
   setText($('#msg-goal'), session.goal ? `Cel: ${session.goal}` : session.exercise ? session.exercise : '');
@@ -711,6 +718,7 @@ function onState(state) {
     if (state.ref) loadReference(); else ref = null;
   }
   renderStatic();
+  updateTitle();
 }
 async function poll() {
   const url = CENTRAL ? `/api/stations/${encodeURIComponent(STATION)}/overlay-state` : 'state';
@@ -719,7 +727,7 @@ async function poll() {
     if (r.status === 401) $('#bar-title').textContent = 'Zaloguj się w panelu RaceCoach, aby edytować nakładki';
     else if (r.ok) onState(await r.json());
   } catch (_) { /* agent lub centrala chwilowo niedostępne */ }
-  setTimeout(poll, CENTRAL ? 700 : 40);
+  setTimeout(poll, CENTRAL ? 700 : document.title === EMPTY_TITLE ? 200 : 40);
 }
 
 document.title = TITLE;

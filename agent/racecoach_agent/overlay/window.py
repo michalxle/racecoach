@@ -21,6 +21,7 @@ log = logging.getLogger(__name__)
 
 GAME_TITLE = "Assetto Corsa"
 CURTAIN_TITLE = "RaceCoach – przerwa w boksie"   # tytuł strony nakładek, gdy pokazuje zasłonę (overlay.js)
+EMPTY_TITLE = "RaceCoach – nakładki w grze"        # wszystko rysuje gra – okno jest niepotrzebne
 
 
 def _game_client_rect() -> tuple[int, int, int, int] | None:
@@ -77,6 +78,9 @@ def run_overlay_window(url: str, follow_game: bool = True) -> int:
     # Przezroczyste okno rysowane przez Direct3D 11 (domyślne w Qt) co kilka–kilkanaście sekund pokazywało nad grą
     # pustą klatkę – nakładki znikały na ok. 40 ms. Przez OpenGL nie znikają (pomiar: 8 zniknięć w 70 s wobec 0).
     os.environ.setdefault("QSG_RHI_BACKEND", "opengl")
+    # Schowane okno musi dalej na czas sprawdzać stan (zasłona w boksie, powrót nakładek), a Chromium zwalnia zegary ukrytych stron.
+    os.environ["QTWEBENGINE_CHROMIUM_FLAGS"] = (os.environ.get("QTWEBENGINE_CHROMIUM_FLAGS", "") +
+                                                " --disable-background-timer-throttling --disable-renderer-backgrounding").strip()
     from PySide6.QtCore import QRect, Qt, QTimer, QUrl
     from PySide6.QtGui import QColor
     from PySide6.QtWebEngineWidgets import QWebEngineView
@@ -98,13 +102,28 @@ def run_overlay_window(url: str, follow_game: bool = True) -> int:
     # Stan między sprawdzeniami (co sekundę). Okno zmienia się tylko, gdy zmieni się okno gry: porównanie
     # z view.geometry() przy skalowaniu Windows 125–150% nigdy nie było równe (zaokrąglenia Qt), więc okno
     # co sekundę zmieniało rozmiar i przerysowywało stronę – nakładki migały.
-    last = {"rect": None, "missing": 0, "ticks": 0}
+    last = {"rect": None, "missing": 0}
+
+    def show(where) -> None:
+        view.show()
+        _make_click_through(int(view.winId()))
+        _keep_on_top(int(view.winId()))     # raz – okno „zawsze na wierzchu” nie wymaga ponawiania
+        log.info("Nakładki widoczne nad oknem gry %s", where)
 
     def place() -> None:
+        if view.title() == EMPTY_TITLE:
+            if view.isVisible():
+                view.hide()
+                log.info("Okno schowane: nakładki rysuje gra")
+            return
         rect = _game_client_rect() if follow_game else None
         if rect is None and follow_game and sys.platform == "win32":
             # Chowamy dopiero po 3 s bez okna gry (zmiana trybu, ładowanie), nie przy jednym nieudanym odczycie.
             if view.title() == CURTAIN_TITLE:
+                if not view.isVisible():
+                    if last["rect"] is None:
+                        view.setGeometry(screen.geometry())
+                    show(last["rect"])      # gra zniknęła, zanim okno zdążyło wrócić
                 return      # przeładowanie w boksie: zasłona zostaje na ekranie, choć okna gry chwilowo nie ma
             last["missing"] += 1
             if last["missing"] >= 3 and view.isVisible():
@@ -126,14 +145,12 @@ def run_overlay_window(url: str, follow_game: bool = True) -> int:
             if view.isVisible():
                 _keep_on_top(int(view.winId()))     # nowe okno gry po przeładowaniu nie może przykryć zasłony
         if not view.isVisible():
-            view.show()
-            _make_click_through(int(view.winId()))
-            _keep_on_top(int(view.winId()))     # raz – okno „zawsze na wierzchu” nie wymaga ponawiania
-            log.info("Nakładki widoczne nad oknem gry %s", key)
+            show(key)
 
     timer = QTimer()
     timer.timeout.connect(place)
     timer.start(1000)
+    view.titleChanged.connect(lambda _: place())     # zasłona i powrót nakładek bez czekania na zegar
     place()
     log.info("Nakładki na pulpicie: %s", url)
     return app.exec()

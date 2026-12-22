@@ -23,7 +23,8 @@ param(
     [switch]$NoOverlayWindow,
     [switch]$KeepVideo,
     [switch]$OverlaySafe,
-    [switch]$OverlayInGame,
+    [switch]$OverlayWindow,
+    [switch]$OverlayInGame,   # z okresu prób; teraz domyślne
     [ValidateRange(0, 100)][int]$Duck = 25,
     [ValidateSet("", "william", "zofia", "marek", "ava", "andrew", "system")][string]$Voice = "",
     [switch]$Kiosk,
@@ -114,7 +115,7 @@ if ($NoOverlayWindow) { $agentArgs += "--no-overlay-window" }
 if ($Kiosk) { $agentArgs += "--kiosk" }
 if ($KeepVideo) { $agentArgs += "--keep-video" }
 if ($OverlaySafe) { $agentArgs += "--overlay-safe" }
-if ($OverlayInGame) { $agentArgs += "--overlay-in-game" }
+if ($OverlayWindow) { $agentArgs += "--overlay-window" }
 $agentArgs += @("--duck", "$Duck")
 if ($Voice) { Set-ConfigValue $config "voice" $Voice; Save-LocalConfig $config }
 if ($config.PSObject.Properties["voice"] -and $config.voice) { $agentArgs += @("--voice", $config.voice) }

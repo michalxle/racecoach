@@ -27,13 +27,13 @@ def read(buffer):
 
 
 def test_lua_layout_matches_python_channel():
-    body = re.search(r"RaceCoachHud', \[\[(.*?)\]\]", (LUA / "hud.lua").read_text(encoding="utf-8"), re.S).group(1)
+    body = re.search(r"RaceCoachHud2', \[\[(.*?)\]\]", (LUA / "hud.lua").read_text(encoding="utf-8"), re.S).group(1)
     fields = re.findall(r"(int|float|char) (\w+)(?:\[(\d+)\])?;", body)
     numbers = [(kind, re.sub(r"[A-Z]", lambda m: "_" + m.group().lower(), name)) for kind, name, size in fields if not size]
     assert [name for _, name in numbers] == list(ingame.FIELDS)
     assert "<" + "".join({"int": "i", "float": "f"}[kind] for kind, _ in numbers) == ingame.FORMAT
-    assert [(name, int(size)) for _, name, size in fields if size] == list(ingame.TEXTS)
-    assert struct.calcsize(ingame.FORMAT) == ingame.TEXTS_AT and ingame.SIZE <= 4096
+    assert [(name, int(size)) for _, name, size in fields if size] == [*ingame.TEXTS, ("board", ingame.BOARD_SIZE)]
+    assert struct.calcsize(ingame.FORMAT) == ingame.TEXTS_AT
 
 
 def test_values_follow_the_overlay_page_rules():
@@ -52,6 +52,55 @@ def test_values_follow_the_overlay_page_rules():
     assert empty["lap"] == "BRAK SESJI" and not empty["active"] and empty["delta_ms"] == 0
 
 
+def test_panels_follow_the_overlay_page_rules():
+    empty = ingame.board({})["message"]
+    assert empty["text"] == "Brak wiadomości." and empty["dim"] and "race" not in ingame.board({}) and "tips" not in ingame.board({})
+    state = {"session": {"goal": "Czyste okrążenia"}, "targets": [{"text": "Trzy z rzędu", "value": "1/3", "done": False}],
+             "race": {"stage": "race", "laps": 5, "count": 4, "stop": False, "table": {"position": 2, "drivers": 6, "penalty_s": 5,
+                      "ahead": {"name": "Anna Żak", "gap_s": 1.26}, "behind": None}},
+             "tips": {"lap_no": 3, "summary": "Strata 1.2 s.", "lines": [{"corner": 3, "text": "Zakręt 3, hamuj później."}]}}
+    data = ingame.board(state, ("go", "START!"))
+    assert data["message"] == {"goal": "Cel: Czyste okrążenia", "targets": [{"text": "Trzy z rzędu", "value": "1/3", "done": False}],
+                               "text": "", "id": "", "dim": False}
+    assert data["race"] == {"title": "WYŚCIG", "left": "OSTATNIE OKR.", "place": "2", "of": "z 6", "ahead": {"name": "Anna Żak", "gap": "1,3 s"},
+                            "note": "Kary +5 s · Wymagany postój w boksie"}
+    assert data["tips"]["title"] == "PO OKRĄŻENIU 3" and data["tips"]["lines"] == [{"corner": "3", "text": "hamuj później."}]
+    assert data["big"] == {"kind": "go", "text": "START!"}
+    qualify = ingame.board({"race": {"stage": "qualify", "left_s": 65, "stop": False, "table": None}})["race"]
+    assert (qualify["left"], qualify["place"], qualify["of"], qualify["note"]) == ("1:05", "—", "", "")
+    assert ingame.pit_text(None) == "" and ingame.pit_text({"status": "called", "entry_m": 320}) == "BOKS → 320 m"
+    assert ingame.pit_text({"status": "called", "entry_m": 0}) == "ZJAZD DO BOKSU"
+    assert ingame.pit_text({"status": "stopped", "ready": True}) == "GOTOWE – WYJEDŹ Z BOKSU"
+    assert ingame.view({"focus_lost": True})["focus_lost"] and not ingame.view({"focus_lost": True, "curtain": {"eta_s": 9}})["focus_lost"]
+
+
+def test_start_countdown():
+    now = [10.0]
+    count = ingame.Countdown(lambda: now[0])
+    assert count.text(None) is None and count.text({"stage": "race"}) is None
+    assert count.text({"stage": "qualify", "waiting": True}) is None
+    assert count.text({"stage": "race", "waiting": True})[0] == "wait"
+    assert count.text({"stage": "race", "waiting": False, "go_in": 2.1}) == ("count", "3")
+    assert count.text({"stage": "race", "waiting": False, "go_in": None}) == ("go", "START!")
+    now[0] += 3
+    assert count.text({"stage": "race", "waiting": False, "go_in": None}) is None
+
+
+def test_board_is_sent_once_and_must_fit():
+    buffer = bytearray(ingame.SIZE)
+    channel = ingame.HudChannel(buffer)
+    long = {"targets": [{"text": "ż" * 900, "value": "1", "done": False}] * 30, "message": {"id": 1, "text": "ą" * 900}}
+    channel.write(ingame.view(STATE), ingame.board(long))
+    first = read(buffer)["board_id"]
+    text = bytes(buffer[ingame.BOARD_AT:]).split(b"\0", 1)[0].decode("utf-8")
+    assert json.loads(text) == ingame.board(long)
+    channel.write(ingame.view(STATE), ingame.board(long))
+    assert read(buffer)["board_id"] == first
+    channel.write(ingame.view(STATE), ingame.board({}))
+    assert read(buffer)["board_id"] == first + 1
+    assert json.loads(bytes(buffer[ingame.BOARD_AT:]).split(b"\0", 1)[0]) == ingame.board({})
+
+
 def test_channel_round_trip_keeps_the_game_counter():
     buffer, now = bytearray(ingame.SIZE), [100.0]
     channel = ingame.HudChannel(buffer, clock=lambda: now[0])
@@ -65,7 +114,7 @@ def test_channel_round_trip_keeps_the_game_counter():
     channel.write(ingame.view(STATE))
     after = read(buffer)
     assert after["drawn"] == 7 and after["heartbeat"] == data["heartbeat"] + 1 and after["text_id"] == data["text_id"] + 1
-    now[0] += 3
+    now[0] += 4
     assert not channel.drawn(), "gra przestała rysować – okienka wracają do okna"
     # Licznik z poprzedniej gry w pamięci nie znaczy, że gra rysuje teraz.
     assert not ingame.HudChannel(buffer).drawn()
@@ -99,15 +148,15 @@ def test_state_and_game_files_name_widgets_drawn_by_the_game(tmp_path):
         def close(self): pass
     store = AgentStore(tmp_path / "agent.sqlite3")
     agent = Agent("http://localhost", "not-a-real-token", store, Part(), Part())
-    assert agent.overlay_in_game is False and agent.overlay_state()["in_game"] == []
+    assert agent.overlay_in_game is True and agent.overlay_state()["in_game"] == []
     agent.hud.widgets = ingame.WIDGETS
     state = agent.overlay_state()
-    assert state["in_game"] == ["w-delta", "w-times", "w-map"]
+    assert state["in_game"] == list(ingame.WIDGETS)
     assert state["show_rivals"] is False
     AppFiles(tmp_path / "gra", tmp_path / "docs").update(state, None, False)
-    assert json.loads((tmp_path / "gra/apps/python/RaceCoach/overlay.json").read_text(encoding="utf-8"))["in_game"] == ["w-delta", "w-times", "w-map"]
+    assert json.loads((tmp_path / "gra/apps/python/RaceCoach/overlay.json").read_text(encoding="utf-8"))["in_game"] == list(ingame.WIDGETS)
     install_apps(tmp_path / "gra")
-    assert all((tmp_path / "gra/apps/lua/RaceCoachGhost" / name).is_file() for name in ("hud.lua", "minimap.lua"))
+    assert all((tmp_path / "gra/apps/lua/RaceCoachGhost" / name).is_file() for name in ("hud.lua", "minimap.lua", "panels.lua"))
     # Inni kierowcy na minimapie tylko w sesji grupowej i gdy instruktor ich nie wyłączył.
     agent.coach = LiveSession("attempt")
     for scenario, shown in (({"mode": "multiplayer"}, True), ({"mode": "multiplayer", "show_rivals": False}, False), ({"mode": "individual"}, False)):

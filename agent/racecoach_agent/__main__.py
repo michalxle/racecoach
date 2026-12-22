@@ -38,8 +38,9 @@ def main():
                         help="głośność gry w %% na czas komunikatu głosowego (100 = bez ściszania)")
     parser.add_argument("--overlay-safe", action="store_true",
                         help="okno nakładek rysowane bez GPU (gdy nakładki migają na danej karcie graficznej)")
-    parser.add_argument("--overlay-in-game", action="store_true",
-                        help="próba: deltę, czasy i minimapę rysuje sama gra (wymaga Custom Shaders Patch), resztę okno nad grą")
+    parser.add_argument("--overlay-window", action="store_true",
+                        help="nakładki zawsze w oknie nad grą (domyślnie rysuje je gra, a okno jest zapasem bez Custom Shaders Patch)")
+    parser.add_argument("--overlay-in-game", action="store_true", help=argparse.SUPPRESS)     # z okresu prób; teraz domyślne
     parser.add_argument("--keep-video", action="store_true",
                         help="nie zmieniaj trybu wyświetlania gry (domyślnie: okno bez ramki na cały ekran)")
     args = parser.parse_args()
@@ -93,7 +94,7 @@ def main():
                   open_screen=args.screen, connection_store=None if args.server else connection,
                   duck=max(0, min(100, args.duck)) / 100)
     agent.overlay_safe = args.overlay_safe
-    agent.overlay_in_game = args.overlay_in_game
+    agent.overlay_in_game = not args.overlay_window
     try:
         agent.run()
     except KeyboardInterrupt:

@@ -158,8 +158,8 @@ end)
 local hudFailed = false
 ui.onExclusiveHUD(function (mode)
   -- Nakładki najpierw, pod oknami gry i pytaniami RaceCoach. Błąd rysowania oddaje je z powrotem oknu nad grą.
-  if not hudFailed and mode ~= 'replay' and not replay.active then
-    local drawn, err = pcall(hud.draw)
+  if not hudFailed and not replay.active then
+    local drawn, err = pcall(hud.draw, mode == 'replay')
     if not drawn then
       hudFailed = true
       ac.log('RaceCoach: nakładki w grze wyłączone: ' .. tostring(err))

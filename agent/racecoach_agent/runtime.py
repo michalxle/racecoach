@@ -48,7 +48,7 @@ try:
 except Exception:   # uruchomienie z kodu źródłowego bez instalacji pakietu
     AGENT_VERSION = "0.1.0"
 SAMPLE_HZ = 100   # docelowa częstotliwość odczytu telemetrii (WN-R1)
-CURTAIN_LEAD_S = .4   # tyle zasłona potrzebuje, żeby pojawić się przed zamknięciem gry w boksie
+CURTAIN_LEAD_S = .8   # tyle zasłona potrzebuje, żeby pojawić się przed zamknięciem gry w boksie
 RACE_MESSAGE = "START wyścigu – kliknij ikonę kierownicy w menu gry, żeby stanąć na polu startowym"
 PERMANENT = {400, 403, 404, 409, 410, 413, 422}
 
@@ -131,8 +131,8 @@ class Agent:
         self.catalog = []
         self.overlay_port, self.overlay_window, self.kiosk = overlay_port, overlay_window, kiosk
         self.overlay_safe = False   # okno nakładek bez GPU (--overlay-safe)
-        self.overlay_in_game = False   # próba: Delta, Czasy i Minimapę rysuje gra (--overlay-in-game)
-        self.hud = InGameHud(self.hud_state)
+        self.overlay_in_game = True    # nakładki rysuje gra, a okno nad grą jest zapasem (wyłącza: --overlay-window)
+        self.hud = InGameHud(self.overlay_state)
         self.overlay_proc = None
         self.clock_offset = 0.0  # czas centrali − czas stanowiska (z sygnału życia)
         self.speaker = Speaker(data_dir, voice, duck=duck)
@@ -240,10 +240,6 @@ class Agent:
         state["rivals"] = self.rivals if coach else []
         state["map"] = {"url": "/map.png", "ini": self.track_map["ini"]} if coach and self.track_map else None
         return state
-
-    def hud_state(self):
-        coach = self.coach
-        return coach.overlay_state() if coach else {}
 
     def drill_order(self, scenario):
         """Ćwiczony odcinek dla gry: auto wraca ok. 250 m przed jego początek, żeby kursant zdążył się przygotować."""
