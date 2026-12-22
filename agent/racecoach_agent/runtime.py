@@ -30,6 +30,7 @@ from .live_car import (AssistController, CompoundCache, GameCompounds, KeySender
 from .pitlane import entry_distance, pit_guide
 from .overlay import files as overlay_files
 from .overlay import window as overlay_window
+from .overlay.ingame import InGameHud
 from .overlay.server import OverlayServer
 from .shared_memory import ACReader
 from .shared_memory import text as memory_text
@@ -130,6 +131,8 @@ class Agent:
         self.catalog = []
         self.overlay_port, self.overlay_window, self.kiosk = overlay_port, overlay_window, kiosk
         self.overlay_safe = False   # okno nakładek bez GPU (--overlay-safe)
+        self.overlay_in_game = False   # próba: Delta i Czasy rysuje gra (--overlay-in-game)
+        self.hud = InGameHud(self.hud_state)
         self.overlay_proc = None
         self.clock_offset = 0.0  # czas centrali − czas stanowiska (z sygnału życia)
         self.speaker = Speaker(data_dir, voice, duck=duck)
@@ -216,6 +219,7 @@ class Agent:
         else:
             state = {"active": False, "state": self.game, "session": {}, "live": {}, "message": self.idle_message}
         state["layout"] = self.overlay_layout
+        state["in_game"] = list(self.hud.widgets)
         state["curtain"] = {**self.curtain, "elapsed_s": round(time.monotonic() - self.curtain["started"], 1)} if self.curtain else None
         state["enter_car"] = self.enter_car
         state["replay"], state["clear_penalty"] = self.replay_view if self.replay else None, self.clear_penalty
@@ -234,6 +238,10 @@ class Agent:
         state["rivals"] = self.rivals if coach else []
         state["map"] = {"url": "/map.png", "ini": self.track_map["ini"]} if coach and self.track_map else None
         return state
+
+    def hud_state(self):
+        coach = self.coach
+        return coach.overlay_state() if coach else {}
 
     def drill_order(self, scenario):
         """Ćwiczony odcinek dla gry: auto wraca ok. 250 m przed jego początek, żeby kursant zdążył się przygotować."""
@@ -299,6 +307,8 @@ class Agent:
         game_dir = self.launcher.game_dir
         self.track_map = overlay_files.track_map(game_dir, scenario["track_id"], scenario.get("layout", ""))
         self.backdrop = overlay_files.track_preview(game_dir, scenario["track_id"], scenario.get("layout", ""))
+        if self.overlay_in_game and os.name == "nt":
+            self.hud.start()
         if self.kiosk and os.name == "nt":
             try:
                 subprocess.Popen(["cmd", "/c", "start", "msedge", "--kiosk", f"http://127.0.0.1:{self.overlay_port}/kiosk",
@@ -1338,6 +1348,7 @@ class Agent:
                     log.exception("Podsumowanie jazdy: błąd")       # przejazd i tak trzeba zakończyć
             self.coach = None
             self.track_map = None
+            self.hud.stop()
             self.stop_overlay()
             if self.active:
                 self.store.queue(f"/api/agent/attempts/{self.active['attempt_id']}/finish", {"status": status, "config": self.active["config"], "note": note, "summary": summary})
@@ -1430,6 +1441,7 @@ class Agent:
                     coach.pop("map", None)
                     coach.pop("rivals", None)
                     coach.pop("pit", None)
+                    coach.pop("in_game", None)
                 beat = {"version": AGENT_VERSION, "build": self.build, "game": self.game,
                     "hardware": hardware, "capabilities": capabilities, "catalog": self.catalog,
                     "active_attempt": self.active["attempt_id"] if self.active else None,
@@ -1521,5 +1533,6 @@ class Agent:
         self.hardware.close()
         if self.client is not None:
             self.client.close()
+        self.hud.stop()
         self.stop_overlay()
         self.overlay.stop()

@@ -83,7 +83,7 @@ potrzebny jest własny reverse proxy HTTPS i `RACECOACH_SECURE_COOKIES=1`.
   (nazwy z plików gry); mapa toru eksportowana automatycznie przez agenta.
 - Trener na stanowisku (przeniesiony z SimTrainer): okrążenia z ważnością, delta na żywo do wzorca
   (wzorzec ćwiczenia → rekord kursanta → najlepsze w sesji), wskazówki po okrążeniu dla zakrętów.
-- Nakładki w grze: okno nad grą (PySide6) albo aplikacje RaceCoach w AC; układ ustawiany w panelu;
+- Nakładki w grze: okno nad grą (PySide6) albo aplikacje RaceCoach w AC (próba: Delta i Czasy rysowane przez grę, `-OverlayInGame`); układ ustawiany w panelu;
   ekran kierowcy (kiosk); wiadomości instruktora.
 - Wyścig na liczbę okrążeń z klasyfikacją (na serwerze AC albo wirtualny), rankingi auto+tor,
   rekordy osobiste, postęp i osiągnięcia. Opis: [URUCHOMIENIE-LOKALNE.md](URUCHOMIENIE-LOKALNE.md).

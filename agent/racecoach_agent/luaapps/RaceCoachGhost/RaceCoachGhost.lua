@@ -9,6 +9,7 @@ local pitguide = require('pitguide')
 local replay = require('replay')
 local session = require('session')
 local drill = require('drill')
+local hud = require('hud')
 
 local base = ac.getFolder(ac.FolderID.ACAppsPython) .. '/RaceCoach/'
 session.init(base, function () return replay.active end)
@@ -56,6 +57,7 @@ local function reload()
     end
   end
   drill.set(overlay.drill or nil)
+  hud.set(overlay.layout or nil)
   pitStatus = overlay.pit and overlay.pit.active and overlay.pit.status or nil
   local lane = readJson('pitlane.json')
   if not lane or lane.none or not lane.x then
@@ -150,7 +152,16 @@ render.on('main.root.transparent', function ()
   drawGhost(car)
 end)
 
-ui.onExclusiveHUD(function ()
+local hudFailed = false
+ui.onExclusiveHUD(function (mode)
+  -- Nakładki najpierw, pod oknami gry i pytaniami RaceCoach. Błąd rysowania oddaje je z powrotem oknu nad grą.
+  if not hudFailed and mode ~= 'replay' and not replay.active then
+    local drawn, err = pcall(hud.draw)
+    if not drawn then
+      hudFailed = true
+      ac.log('RaceCoach: nakładki w grze wyłączone: ' .. tostring(err))
+    end
+  end
   return replay.hud() or drill.hud() or session.hud() or nil
 end)
 

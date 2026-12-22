@@ -62,12 +62,25 @@ function updateScale() {
 }
 updateScale();
 
+// Okienka, które rysuje sama gra (hud.lua): okno nad grą ich nie powtarza, a przejmuje je, gdy gra przestanie.
+let inGame = '';
+function isOff(id) { return !!settings.off[id] || (GAME && inGame.split(',').includes(id)); }
+function applyInGame(list) {
+  const next = (list || []).join(',');
+  if (!GAME || next === inGame) return;
+  const changed = new Set([...inGame.split(','), ...next.split(',')].filter(Boolean));
+  inGame = next;
+  for (const id of changed) {
+    const box = document.getElementById(id);
+    if (box) { box.hidden = isOff(id); if (!box.hidden) place(box); }
+  }
+}
 function applyLayout(layout) {
   if (!layout || layout.id === layoutId) return;
   layoutId = layout.id;
   settings.pos = layout.pos || {};
   settings.off = layout.off || {};
-  for (const w of document.querySelectorAll('.widget')) w.hidden = !!settings.off[w.id] || (w.id === 'w-race' && !raceVisible());
+  for (const w of document.querySelectorAll('.widget')) w.hidden = isOff(w.id) || (w.id === 'w-race' && !raceVisible());
   for (const cb of document.querySelectorAll('#toggles input')) cb.checked = !settings.off[cb.dataset.w];
   placeAll();
 }
@@ -683,6 +696,7 @@ function drawRefMap(s) {
 // ------------------------------------------------------------------ połączenie
 function onState(state) {
   st = state;
+  applyInGame(state.in_game);
   applyLayout(state.layout);
   const lv = state.live || {};
   if (lv.t != null && lv.t !== lastT) {

@@ -188,6 +188,8 @@ class AppFiles:
                 "tips": state.get("tips"), "best_ms": live.get("best_ms"), "void": live.get("void"), "pb_ms": state.get("pb_ms"),
                 "ref_label": (state.get("ref") or {}).get("label", ""), "layout": state.get("layout") or {},
                 "screen": screen_size(self.documents), "desktop_overlay": bool(desktop_overlay),
+                # Okienka rysowane przez aplikację Lua (hud.lua): aplikacje Python ich nie powtarzają.
+                "in_game": list(state.get("in_game") or []),
                 "ghost": bool(state.get("ghost")),
                 # Trwająca jazda dla przycisków sesji (session.lua); None = bez jazdy.
                 "ride": state.get("ride"),

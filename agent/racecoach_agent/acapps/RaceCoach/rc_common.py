@@ -257,9 +257,9 @@ class Layout:
         return None
 
     def apply(self, window, data):
-        # Gdy działają nakładki RaceCoach nad grą (osobne okno), te aplikacje się chowają,
+        # Gdy działają nakładki RaceCoach nad grą (osobne okno) albo z aplikacji Lua, te aplikacje się chowają,
         # żeby nic się nie dublowało; po zakończeniu sesji wracają.
-        desktop = bool((data or {}).get("desktop_overlay"))
+        desktop = bool((data or {}).get("desktop_overlay")) or self.widget_id in ((data or {}).get("in_game") or [])
         if desktop != self.desktop:
             if desktop or self.desktop:          # nie włączamy okna, którego nikt nie chował
                 try:
