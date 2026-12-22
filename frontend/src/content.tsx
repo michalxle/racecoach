@@ -250,6 +250,7 @@ export const carOptions = (cars: ContentCar[]): Option[] =>
     value: c.id,
     label: c.name,
     detail: [c.brand, c.class, c.id].filter(Boolean).join(" · "),
+    car: c.id,
   }));
 
 function trackDetail(t: ContentTrack) {
@@ -493,6 +494,7 @@ export function ExerciseForm({
           value: id,
           label: data.carNames[id] ?? id,
           detail: data.carNames[id] ? id : undefined,
+          car: id,
         })),
     [data.carNames, data.exercises],
   );
@@ -634,7 +636,7 @@ export function ExerciseForm({
           placeholder="Wybierz albo wpisz identyfikator auta…"
           custom="Użyj identyfikatora"
           emptyText="Wpisz identyfikator auta z gry, np. abarth500"
-          hint="Bez listy z gry: auta z poprzednich scenariuszy albo identyfikator folderu auta w grze."
+          hint="Stanowisko nie przysłało listy aut. Wybierz auto z gry na serwerze albo wpisz nazwę jego folderu."
         />
       )}
       {!quick && (

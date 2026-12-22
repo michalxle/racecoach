@@ -1,4 +1,5 @@
 /** Logowanie oraz integracje i dziennik. */
+import { GameFolder } from "./gamefolder";
 import { useState } from "react";
 import type { FormEvent } from "react";
 import {
@@ -207,6 +208,7 @@ export function Integrations({
           </span>
         </div>
       </div>
+      <GameFolder notify={notify} />
       <Backups notify={notify} />
       <section className="panel">
         <div className="panel-heading">

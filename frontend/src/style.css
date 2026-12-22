@@ -6513,3 +6513,86 @@ b.done {
 .search-select ul:focus {
   outline: none;
 }
+
+/* ---------------------------------------------------------------- miniatury aut */
+.car-thumb {
+  flex: 0 0 auto;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 64px;
+  height: 36px;
+  padding: 0;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  overflow: hidden;
+  background: #eef2f7;
+  color: #9aa5b5;
+}
+.car-thumb.large {
+  width: 112px;
+  height: 63px;
+}
+.car-thumb img {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+button.car-thumb {
+  cursor: zoom-in;
+}
+button.car-thumb:hover,
+button.car-thumb:focus-visible {
+  border-color: var(--blue);
+}
+.with-car {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-width: 0;
+}
+.with-car > div {
+  min-width: 0;
+}
+.search-select li > .car-thumb + span,
+.ss-trigger > .car-thumb + .ss-value {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+.car-photo .dialog {
+  max-width: 860px;
+}
+.car-photo img {
+  display: block;
+  width: 100%;
+  height: auto;
+  border-radius: 8px;
+}
+.records li:has(> .car-thumb) {
+  display: flex;
+}
+.records li > .car-thumb + div {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+.game-folder {
+  margin-bottom: 20px;
+}
+.game-folder form {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  gap: 12px;
+  padding: 18px 24px;
+}
+.game-folder label {
+  flex: 1 1 320px;
+  margin: 0;
+}
+.ride-car {
+  margin-bottom: 18px;
+}
+.my-trainings {
+  margin-bottom: 20px;
+}

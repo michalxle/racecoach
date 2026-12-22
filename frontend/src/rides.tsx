@@ -1,4 +1,5 @@
 /** Jazda uruchamiana przez kursanta (z planu albo za zgodą instruktora) i zgłoszenia u instruktora. */
+import { CarThumb } from "./cars";
 import { useCallback, useEffect, useRef, useState } from "react";
 import {
   Check,
@@ -204,6 +205,17 @@ export function StartPlanItem({
           subtitle={item.title}
           onClose={() => setOpen(false)}
         >
+          {exercise && (
+            <div className="with-car ride-car">
+              <CarThumb car={exercise.car} large />
+              <div>
+                <strong>{data.carNames[exercise.car] ?? exercise.car}</strong>
+                <span className="cell-sub">
+                  {exercise.track_name} · {exercise.duration} min
+                </span>
+              </div>
+            </div>
+          )}
           <form
             onSubmit={async (e) => {
               e.preventDefault();
@@ -347,13 +359,16 @@ export function RideSummary({
   return (
     <section className="panel ride-summary" aria-live="polite">
       <div className="panel-heading">
-        <div>
-          <span className="eyebrow">KONIEC JAZDY</span>
-          <h2>{attempt.exercise_title}</h2>
-          <span className="muted">
-            {attempt.scenario.track.name}
-            {attempt.note ? ` · ${attempt.note}` : ""}
-          </span>
+        <div className="with-car">
+          <CarThumb car={attempt.scenario.car} large />
+          <div>
+            <span className="eyebrow">KONIEC JAZDY</span>
+            <h2>{attempt.exercise_title}</h2>
+            <span className="muted">
+              {attempt.scenario.track.name}
+              {attempt.note ? ` · ${attempt.note}` : ""}
+            </span>
+          </div>
         </div>
         <button
           className="icon-button"
@@ -847,6 +862,7 @@ export function RideRequests({
       {rows.map((r) => (
         <div className="ride-row" key={r.id}>
           <Hourglass size={18} />
+          <CarThumb car={r.car} />
           <span>
             <strong>{r.trainee_name}</strong> prosi o szybki przejazd na
             stanowisku <strong>{r.station_name}</strong>

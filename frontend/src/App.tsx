@@ -1,3 +1,5 @@
+import { CarPhotos, carNamesWith } from "./cars";
+import type { CarPreviews } from "./types";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { MyAccount, OtherAccounts } from "./accounts";
 import { BackupWarning } from "./backups";
@@ -102,6 +104,8 @@ export default function App() {
     setMigration(null);
   }, [session?.id]);
   const carNames = useRef<Record<string, string>>({}),
+    carPreviews = useRef<CarPreviews>({}),
+    previewsAt = useRef(0),
     namesAt = useRef(0);
   const refresh = useCallback(async () => {
     if (!session) return;
@@ -137,6 +141,13 @@ export default function App() {
           .then((c) => Object.fromEntries(c.cars.map((x) => [x.id, x.name])))
           .catch(() => carNames.current);
       }
+      // Spis zdjęć zmienia się rzadko (nowe auto, inny folder gry).
+      if (Date.now() - previewsAt.current > 60000) {
+        previewsAt.current = Date.now();
+        carPreviews.current = await api<CarPreviews>("/cars/previews").catch(
+          () => carPreviews.current,
+        );
+      }
       setData({
         trainees,
         plans,
@@ -146,7 +157,8 @@ export default function App() {
         attempts,
         runs,
         commands,
-        carNames: carNames.current,
+        carNames: carNamesWith(carNames.current, carPreviews.current),
+        carPreviews: carPreviews.current,
       });
       setConnected(true);
     } catch (error) {
@@ -323,285 +335,291 @@ export default function App() {
   };
   const AnalysisPage = privileged ? InstructorReport : Report;
   return (
-    <div className="app-shell">
-      <TopNav
-        page={reviewed ? "attempts" : current}
-        allowed={allowed.map((n) => n.id)}
-        onPage={(p) => {
-          if (reviewed) setModal(null);
-          void setPage(p);
-        }}
-        user={session}
-        connected={connected}
-        onAccount={() => setAccount(true)}
-        onLogout={() => void logout()}
-      />
-      <div className="main-shell">
-        <main>
-          {meta.demo && (
-            <div className="demo-banner">
-              <span>
-                <span className="demo-tag">DEMO</span>Stanowiska, tor i
-                telemetria są symulowane. Sesje demonstracyjne przebiegają w
-                przyspieszonym czasie.
-              </span>
-            </div>
-          )}
-          {!connected && (
-            <div className="notice error">
-              Brak odpowiedzi centrali. Wyświetlane informacje mogą być
-              nieaktualne; sprawdź połączenie przed zlecaniem operacji.
-            </div>
-          )}
-          {privileged && (
-            <>
-              <RideRequests
-                carNames={data.carNames}
-                refresh={refresh}
-                notify={notify}
+    <CarPhotos names={data.carNames} previews={data.carPreviews}>
+      <div className="app-shell">
+        <TopNav
+          page={reviewed ? "attempts" : current}
+          allowed={allowed.map((n) => n.id)}
+          onPage={(p) => {
+            if (reviewed) setModal(null);
+            void setPage(p);
+          }}
+          user={session}
+          connected={connected}
+          onAccount={() => setAccount(true)}
+          onLogout={() => void logout()}
+        />
+        <div className="main-shell">
+          <main>
+            {meta.demo && (
+              <div className="demo-banner">
+                <span>
+                  <span className="demo-tag">DEMO</span>Stanowiska, tor i
+                  telemetria są symulowane. Sesje demonstracyjne przebiegają w
+                  przyspieszonym czasie.
+                </span>
+              </div>
+            )}
+            {!connected && (
+              <div className="notice error">
+                Brak odpowiedzi centrali. Wyświetlane informacje mogą być
+                nieaktualne; sprawdź połączenie przed zlecaniem operacji.
+              </div>
+            )}
+            {privileged && (
+              <>
+                <RideRequests
+                  carNames={data.carNames}
+                  refresh={refresh}
+                  notify={notify}
+                />
+                <WheelRequests notify={notify} onNew={chime} />
+                <TalkListener />
+                {current !== "settings" && (
+                  <BackupWarning onOpen={() => void setPage("settings")} />
+                )}
+              </>
+            )}
+            {reviewed && (
+              <ReviewPage
+                key={reviewed.id}
+                attempt={reviewed}
+                data={data}
+                onBack={() => setModal(null)}
+                onAnalysis={(id) => {
+                  setModal(null);
+                  openAnalysis(id);
+                }}
+                onSave={(body) => submit("review", body, reviewed.id)}
               />
-              <WheelRequests notify={notify} onNew={chime} />
-              <TalkListener />
-              {current !== "settings" && (
-                <BackupWarning onOpen={() => void setPage("settings")} />
-              )}
-            </>
-          )}
-          {reviewed && (
-            <ReviewPage
-              key={reviewed.id}
-              attempt={reviewed}
-              data={data}
-              onBack={() => setModal(null)}
-              onAnalysis={(id) => {
-                setModal(null);
-                openAnalysis(id);
-              }}
-              onSave={(body) => submit("review", body, reviewed.id)}
-            />
-          )}
-          {!reviewed && (
-            <>
-              {current === "overview" && privileged && (
-                <DayPlan
-                  data={data}
-                  onModal={setModal}
-                  onPage={(p) => void setPage(p)}
-                  onAnalysis={openAnalysis}
-                  notify={notify}
-                  onPass={(a) =>
-                    action(
-                      `/attempts/${a.id}/review`,
-                      { note: "", decision: "passed" },
-                      `Sesja zaliczona: ${a.trainee_name}.`,
-                    )
-                  }
-                />
-              )}
-              {current === "overview" && !privileged && (
-                <TraineeHome
-                  data={data}
-                  user={session}
-                  onPage={(p) => void setPage(p)}
-                  onAnalysis={openAnalysis}
-                >
-                  <TraineeRide
-                    data={data}
-                    ride={ride}
-                    reload={reloadRide}
-                    notify={notify}
-                    onPage={(p) => void setPage(p)}
-                  />
-                  <MyTrainings
-                    data={data}
-                    ride={ride}
-                    traineeId={session.id}
-                    reload={async () => {
-                      await Promise.all([reloadRide(), refresh()]);
-                    }}
-                    notify={notify}
-                  />
-                  <OpenClasses notify={notify} />
-                </TraineeHome>
-              )}
-              {current === "stations" && privileged && (
-                <Stations
-                  data={data}
-                  onModal={setModal}
-                  action={action}
-                  pending={pending}
-                  weatherAvailable={meta.demo || !!meta.weather_bridge}
-                  onAnalysis={openAnalysis}
-                  notify={notify}
-                />
-              )}
-              {current === "trainees" && privileged && (
-                <>
-                  <Trainees
+            )}
+            {!reviewed && (
+              <>
+                {current === "overview" && privileged && (
+                  <DayPlan
                     data={data}
                     onModal={setModal}
                     onPage={(p) => void setPage(p)}
                     onAnalysis={openAnalysis}
-                    refresh={refresh}
+                    notify={notify}
+                    onPass={(a) =>
+                      action(
+                        `/attempts/${a.id}/review`,
+                        { note: "", decision: "passed" },
+                        `Sesja zaliczona: ${a.trainee_name}.`,
+                      )
+                    }
+                  />
+                )}
+                {current === "overview" && !privileged && (
+                  <TraineeHome
+                    data={data}
+                    user={session}
+                    onPage={(p) => void setPage(p)}
+                    onAnalysis={openAnalysis}
+                  >
+                    <TraineeRide
+                      data={data}
+                      ride={ride}
+                      reload={reloadRide}
+                      notify={notify}
+                      onPage={(p) => void setPage(p)}
+                    />
+                    <MyTrainings
+                      data={data}
+                      ride={ride}
+                      traineeId={session.id}
+                      reload={async () => {
+                        await Promise.all([reloadRide(), refresh()]);
+                      }}
+                      notify={notify}
+                    />
+                    <OpenClasses notify={notify} />
+                  </TraineeHome>
+                )}
+                {current === "stations" && privileged && (
+                  <Stations
+                    data={data}
+                    onModal={setModal}
+                    action={action}
+                    pending={pending}
+                    weatherAvailable={meta.demo || !!meta.weather_bridge}
+                    onAnalysis={openAnalysis}
                     notify={notify}
                   />
-                  <OtherAccounts
+                )}
+                {current === "trainees" && privileged && (
+                  <>
+                    <Trainees
+                      data={data}
+                      onModal={setModal}
+                      onPage={(p) => void setPage(p)}
+                      onAnalysis={openAnalysis}
+                      refresh={refresh}
+                      notify={notify}
+                    />
+                    <OtherAccounts
+                      refresh={refresh}
+                      notify={notify}
+                      trainees={data.trainees}
+                    />
+                  </>
+                )}
+                {current === "plans" && (
+                  <Plans
+                    data={data}
+                    privileged={privileged}
+                    onModal={setModal}
                     refresh={refresh}
                     notify={notify}
-                    trainees={data.trainees}
+                    ride={ride}
+                    reloadRide={reloadRide}
                   />
-                </>
-              )}
-              {current === "plans" && (
-                <Plans
-                  data={data}
-                  privileged={privileged}
-                  onModal={setModal}
-                  refresh={refresh}
-                  notify={notify}
-                  ride={ride}
-                  reloadRide={reloadRide}
-                />
-              )}
-              {current === "exercises" && privileged && (
-                <Exercises
-                  data={data}
-                  onModal={setModal}
-                  action={action}
-                  pending={pending}
-                  refresh={refresh}
-                  notify={(text, error) => setToast({ text, error })}
-                  onMigrate={setMigration}
-                />
-              )}
-              {current === "attempts" && (
-                <Attempts
-                  data={data}
-                  privileged={privileged}
-                  onAnalysis={openAnalysis}
-                  onModal={setModal}
-                  action={action}
-                />
-              )}
-              {current === "analysis" && (
-                <AnalysisPage
-                  data={data}
-                  selectedId={attemptId}
-                  setSelectedId={setAttemptId}
-                  privileged={privileged}
-                  onModal={setModal}
-                  pending={pending}
-                  action={action}
-                  notify={notify}
-                  onReference={(attempt, lap) =>
-                    action(
-                      `/exercises/${attempt.scenario.exercise_id}/reference`,
-                      { attempt_id: attempt.id, lap },
-                      "Przejazd zapisany jako wzorzec tego ćwiczenia.",
-                    )
-                  }
-                />
-              )}
-              {current === "rankings" && (
-                <Rankings
-                  data={data}
-                  privileged={privileged}
-                  selfId={session.id}
-                  notify={notify}
-                  onAnalysis={openAnalysis}
-                />
-              )}
-              {current === "controls" && (
-                <ControlsPage
-                  data={data}
-                  privileged={privileged}
-                  selfId={session.id}
-                  notify={notify}
-                  onDirty={onDirty}
-                />
-              )}
-              {current === "settings" && privileged && (
-                <Integrations data={data} onModal={setModal} notify={notify} />
-              )}
-            </>
-          )}
-        </main>
-        <footer>
-          RaceCoach <span>System szkolenia techniki jazdy · v0.1</span>
-        </footer>
-      </div>
-      <DialogHost />
-      {account && (
-        <MyAccount
-          user={session}
-          onClose={() => setAccount(false)}
-          onSaved={setSession}
-          notify={notify}
-        />
-      )}
-      {toast && (
-        <div className={`toast ${toast.error ? "error" : ""}`} role="status">
-          {toast.error ? <Activity size={18} /> : <CheckCircle2 size={18} />}
-          <span>{toast.text}</span>
-          <button
-            className="icon-button"
-            aria-label="Zamknij komunikat"
-            onClick={() => setToast(null)}
-          >
-            <X size={16} />
-          </button>
+                )}
+                {current === "exercises" && privileged && (
+                  <Exercises
+                    data={data}
+                    onModal={setModal}
+                    action={action}
+                    pending={pending}
+                    refresh={refresh}
+                    notify={(text, error) => setToast({ text, error })}
+                    onMigrate={setMigration}
+                  />
+                )}
+                {current === "attempts" && (
+                  <Attempts
+                    data={data}
+                    privileged={privileged}
+                    onAnalysis={openAnalysis}
+                    onModal={setModal}
+                    action={action}
+                  />
+                )}
+                {current === "analysis" && (
+                  <AnalysisPage
+                    data={data}
+                    selectedId={attemptId}
+                    setSelectedId={setAttemptId}
+                    privileged={privileged}
+                    onModal={setModal}
+                    pending={pending}
+                    action={action}
+                    notify={notify}
+                    onReference={(attempt, lap) =>
+                      action(
+                        `/exercises/${attempt.scenario.exercise_id}/reference`,
+                        { attempt_id: attempt.id, lap },
+                        "Przejazd zapisany jako wzorzec tego ćwiczenia.",
+                      )
+                    }
+                  />
+                )}
+                {current === "rankings" && (
+                  <Rankings
+                    data={data}
+                    privileged={privileged}
+                    selfId={session.id}
+                    notify={notify}
+                    onAnalysis={openAnalysis}
+                  />
+                )}
+                {current === "controls" && (
+                  <ControlsPage
+                    data={data}
+                    privileged={privileged}
+                    selfId={session.id}
+                    notify={notify}
+                    onDirty={onDirty}
+                  />
+                )}
+                {current === "settings" && privileged && (
+                  <Integrations
+                    data={data}
+                    onModal={setModal}
+                    notify={notify}
+                  />
+                )}
+              </>
+            )}
+          </main>
+          <footer>
+            RaceCoach <span>System szkolenia techniki jazdy · v0.1</span>
+          </footer>
         </div>
-      )}
-      {modal && !reviewed && (
-        <FormModal
-          modal={modal}
-          data={data}
-          onClose={() => setModal(null)}
-          onSubmit={submit}
-        />
-      )}
-      {migration && (
-        <MigrationDialog
-          migration={migration}
-          onClose={() => setMigration(null)}
-          onDone={async (count) => {
-            setMigration(null);
-            await refresh();
-            setToast({
-              text: count
-                ? `Przeniesiono ${count} poz. planu na nową wersję scenariusza.`
-                : "Pozycje planów zostały przy poprzedniej wersji (w archiwum).",
-            });
-          }}
-        />
-      )}
-      {secret && (
-        <Dialog
-          title="Stanowisko zarejestrowane"
-          subtitle="Token możesz później pokazać w Stanowiska → Zarządzaj."
-          onClose={() => setSecret(null)}
-        >
-          <p>
-            Na komputerze {secret.name} uruchom{" "}
-            <code>START-Stanowisko.bat</code> i wpisz ten token oraz adres IP
-            centrali na stronie, która się otworzy
-            (http://127.0.0.1:31399/stanowisko).
-          </p>
-          <textarea
-            aria-label="Token stanowiska"
-            readOnly
-            rows={3}
-            value={secret.token}
+        <DialogHost />
+        {account && (
+          <MyAccount
+            user={session}
+            onClose={() => setAccount(false)}
+            onSaved={setSession}
+            notify={notify}
           />
-          <p className="muted">
-            Token daje dostęp wyłącznie do tego stanowiska. W centrali jest
-            zapisany zaszyfrowany; nowy wygenerujesz w Stanowiska → Zarządzaj.
-          </p>
-          <button className="button" onClick={() => setSecret(null)}>
-            Zapisano token
-          </button>
-        </Dialog>
-      )}
-    </div>
+        )}
+        {toast && (
+          <div className={`toast ${toast.error ? "error" : ""}`} role="status">
+            {toast.error ? <Activity size={18} /> : <CheckCircle2 size={18} />}
+            <span>{toast.text}</span>
+            <button
+              className="icon-button"
+              aria-label="Zamknij komunikat"
+              onClick={() => setToast(null)}
+            >
+              <X size={16} />
+            </button>
+          </div>
+        )}
+        {modal && !reviewed && (
+          <FormModal
+            modal={modal}
+            data={data}
+            onClose={() => setModal(null)}
+            onSubmit={submit}
+          />
+        )}
+        {migration && (
+          <MigrationDialog
+            migration={migration}
+            onClose={() => setMigration(null)}
+            onDone={async (count) => {
+              setMigration(null);
+              await refresh();
+              setToast({
+                text: count
+                  ? `Przeniesiono ${count} poz. planu na nową wersję scenariusza.`
+                  : "Pozycje planów zostały przy poprzedniej wersji (w archiwum).",
+              });
+            }}
+          />
+        )}
+        {secret && (
+          <Dialog
+            title="Stanowisko zarejestrowane"
+            subtitle="Token możesz później pokazać w Stanowiska → Zarządzaj."
+            onClose={() => setSecret(null)}
+          >
+            <p>
+              Na komputerze {secret.name} uruchom{" "}
+              <code>START-Stanowisko.bat</code> i wpisz ten token oraz adres IP
+              centrali na stronie, która się otworzy
+              (http://127.0.0.1:31399/stanowisko).
+            </p>
+            <textarea
+              aria-label="Token stanowiska"
+              readOnly
+              rows={3}
+              value={secret.token}
+            />
+            <p className="muted">
+              Token daje dostęp wyłącznie do tego stanowiska. W centrali jest
+              zapisany zaszyfrowany; nowy wygenerujesz w Stanowiska → Zarządzaj.
+            </p>
+            <button className="button" onClick={() => setSecret(null)}>
+              Zapisano token
+            </button>
+          </Dialog>
+        )}
+      </div>
+    </CarPhotos>
   );
 }

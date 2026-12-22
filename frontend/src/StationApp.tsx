@@ -1,6 +1,8 @@
 /** Ekran stanowiska (u agenta pod http://127.0.0.1:31399/stanowisko). Bez logowania: sterowanie w grze, nakładki i podgląd na żywo.
  *  Instruktor po zalogowaniu jeździ bez próśb o zgodę i ustawia całe stanowisko.
  *  Po zalogowaniu kursanta: jazda z planu i szybki przejazd, jego przejazdy, analiza i ustawienia kierownicy za zgodą instruktora. */
+import { CarPhotos, CarThumb, carNamesWith } from "./cars";
+import type { CarPreviews } from "./types";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   Activity,
@@ -50,6 +52,7 @@ type StationData = {
   driving: string | null;
   attempts: Attempt[];
   carNames: Record<string, string>;
+  carPreviews?: CarPreviews;
 };
 
 type Tab = "drive" | "attempts" | "analysis" | "controls" | "overlay" | "live";
@@ -289,7 +292,8 @@ export default function StationApp() {
       attempts: info?.attempts ?? [],
       exercises,
       plans,
-      carNames: info?.carNames ?? {},
+      carNames: carNamesWith(info?.carNames ?? {}, info?.carPreviews ?? {}),
+      carPreviews: info?.carPreviews ?? {},
       tracks,
     }),
     [info, tracks, exercises, plans],
@@ -321,328 +325,342 @@ export default function StationApp() {
       />
     );
   return (
-    <div className="station-app">
-      <header className="station-top">
-        <Logo />
-        <div>
-          <strong>{info?.station.name ?? "Stanowisko RaceCoach"}</strong>
-          <small>
-            {info?.driving ? `Jedzie: ${info.driving}` : "Ekran stanowiska"}
-          </small>
-        </div>
-        <nav className="station-tabs" aria-label="Ekran stanowiska">
-          {tabs.map(([id, label, Icon]) => (
-            <button
-              key={id}
-              className={tab === id ? "active" : ""}
-              onClick={() => void open(id)}
-              disabled={shared && id !== "analysis"}
-            >
-              <Icon size={16} />
-              {label}
-            </button>
-          ))}
-        </nav>
-        {user ? (
-          <span className="station-user">
-            {user.nickname || user.name}
-            <button type="button" onClick={() => void logout()}>
-              <LogOut size={15} />
-              Wyloguj
-            </button>
-          </span>
-        ) : (
-          info && (
-            <button
-              type="button"
-              className="button small"
-              onClick={() => void open("drive")}
-            >
-              Zaloguj się
-            </button>
-          )
-        )}
-        {user?.role === "trainee" ? (
-          <span className={`station-link ${error ? "off" : ""}`}>
-            <Radio size={14} />
-            {error ? "Brak centrali" : "Połączono"}
-          </span>
-        ) : (
-          <a
-            href="/ustawienia"
-            className={`station-link ${error ? "off" : ""}`}
-            title="Zmień centralę albo odłącz to stanowisko"
-          >
-            <Radio size={14} />
-            {error ? "Brak centrali" : "Połączono"} · zmień
-          </a>
-        )}
-      </header>
-      <main className="station-main">
-        {error && <div className="notice error">{error}</div>}
-        {shared && (
-          <div className="review-bar panel on">
-            <MonitorPlay size={18} />
-            <span>
-              <strong>Wspólna analiza z instruktorem.</strong> Widzisz to samo
-              co instruktor; możesz też sam przełączać okrążenia, sekcje i
-              przesuwać kursor.
-            </span>
+    <CarPhotos names={data.carNames} previews={data.carPreviews}>
+      <div className="station-app">
+        <header className="station-top">
+          <Logo />
+          <div>
+            <strong>{info?.station.name ?? "Stanowisko RaceCoach"}</strong>
+            <small>
+              {info?.driving ? `Jedzie: ${info.driving}` : "Ekran stanowiska"}
+            </small>
           </div>
-        )}
-        {mapReplay && (
-          <MapReplayDialog
-            attempt={mapReplay}
-            data={data}
-            onClose={() => setMapReplay(null)}
-          />
-        )}
-        {gameReplay && (
-          <GameReplayDialog
-            target={gameReplay}
-            onClose={() => setGameReplay(null)}
-          />
-        )}
-        {info && !user && PERSONAL.includes(tab) && !shared && login}
-        {tab === "drive" && user && (
-          <>
-            {ended && (
-              <RideSummary
-                attempt={ended}
-                onAnalyse={() => {
-                  setSelected(ended.id);
-                  void open("analysis");
-                }}
-                onAgain={
-                  ended.plan_item_id && info
-                    ? () =>
-                        post("/ride/plan", {
-                          plan_item_id: ended.plan_item_id,
-                          station_id: info.station.id,
-                        })
-                          .then(() => reloadRide())
-                          .then(() => notify("Gra uruchomi się sama."))
-                          .catch((e: Error) => notify(e.message, true))
-                    : undefined
-                }
-                onClose={() => setFinished("")}
-              />
-            )}
-            {info?.new_wheel && (
-              <div className="notice new-wheel">
-                <span>
-                  <strong>Nowa kierownica – ustaw przyciski.</strong>{" "}
-                  {info.new_wheel}: działa konfiguracja stanowiska, więc możesz
-                  jechać od razu.
-                </span>
-                <button
-                  className="button small"
-                  onClick={() => void open("controls")}
-                >
-                  Ustaw
-                </button>
-              </div>
-            )}
-            {teacher && info && (
-              <InstructorRide
-                data={data}
-                ride={ride}
-                stationId={info.station.id}
-                reload={reloadRide}
-                notify={notify}
-              />
-            )}
-            {!teacher && (
-              <>
-                <TraineeRide
+          <nav className="station-tabs" aria-label="Ekran stanowiska">
+            {tabs.map(([id, label, Icon]) => (
+              <button
+                key={id}
+                className={tab === id ? "active" : ""}
+                onClick={() => void open(id)}
+                disabled={shared && id !== "analysis"}
+              >
+                <Icon size={16} />
+                {label}
+              </button>
+            ))}
+          </nav>
+          {user ? (
+            <span className="station-user">
+              {user.nickname || user.name}
+              <button type="button" onClick={() => void logout()}>
+                <LogOut size={15} />
+                Wyloguj
+              </button>
+            </span>
+          ) : (
+            info && (
+              <button
+                type="button"
+                className="button small"
+                onClick={() => void open("drive")}
+              >
+                Zaloguj się
+              </button>
+            )
+          )}
+          {user?.role === "trainee" ? (
+            <span className={`station-link ${error ? "off" : ""}`}>
+              <Radio size={14} />
+              {error ? "Brak centrali" : "Połączono"}
+            </span>
+          ) : (
+            <a
+              href="/ustawienia"
+              className={`station-link ${error ? "off" : ""}`}
+              title="Zmień centralę albo odłącz to stanowisko"
+            >
+              <Radio size={14} />
+              {error ? "Brak centrali" : "Połączono"} · zmień
+            </a>
+          )}
+        </header>
+        <main className="station-main">
+          {error && <div className="notice error">{error}</div>}
+          {shared && (
+            <div className="review-bar panel on">
+              <MonitorPlay size={18} />
+              <span>
+                <strong>Wspólna analiza z instruktorem.</strong> Widzisz to samo
+                co instruktor; możesz też sam przełączać okrążenia, sekcje i
+                przesuwać kursor.
+              </span>
+            </div>
+          )}
+          {mapReplay && (
+            <MapReplayDialog
+              attempt={mapReplay}
+              data={data}
+              onClose={() => setMapReplay(null)}
+            />
+          )}
+          {gameReplay && (
+            <GameReplayDialog
+              target={gameReplay}
+              onClose={() => setGameReplay(null)}
+            />
+          )}
+          {info && !user && PERSONAL.includes(tab) && !shared && login}
+          {tab === "drive" && user && (
+            <>
+              {ended && (
+                <RideSummary
+                  attempt={ended}
+                  onAnalyse={() => {
+                    setSelected(ended.id);
+                    void open("analysis");
+                  }}
+                  onAgain={
+                    ended.plan_item_id && info
+                      ? () =>
+                          post("/ride/plan", {
+                            plan_item_id: ended.plan_item_id,
+                            station_id: info.station.id,
+                          })
+                            .then(() => reloadRide())
+                            .then(() => notify("Gra uruchomi się sama."))
+                            .catch((e: Error) => notify(e.message, true))
+                      : undefined
+                  }
+                  onClose={() => setFinished("")}
+                />
+              )}
+              {info?.new_wheel && (
+                <div className="notice new-wheel">
+                  <span>
+                    <strong>Nowa kierownica – ustaw przyciski.</strong>{" "}
+                    {info.new_wheel}: działa konfiguracja stanowiska, więc
+                    możesz jechać od razu.
+                  </span>
+                  <button
+                    className="button small"
+                    onClick={() => void open("controls")}
+                  >
+                    Ustaw
+                  </button>
+                </div>
+              )}
+              {teacher && info && (
+                <InstructorRide
                   data={data}
                   ride={ride}
+                  stationId={info.station.id}
                   reload={reloadRide}
                   notify={notify}
-                  onPage={(p) =>
-                    p === "plans"
-                      ? document
-                          .querySelector(".plans-layout")
-                          ?.scrollIntoView({ behavior: "smooth" })
-                      : void open(p as Tab)
-                  }
                 />
-                {user && (
-                  <MyTrainings
+              )}
+              {!teacher && (
+                <>
+                  <TraineeRide
                     data={data}
                     ride={ride}
-                    traineeId={user.id}
-                    reload={async () => {
-                      await Promise.all([reloadRide(), loadAccount()]);
-                    }}
+                    reload={reloadRide}
                     notify={notify}
+                    onPage={(p) =>
+                      p === "plans"
+                        ? document
+                            .querySelector(".plans-layout")
+                            ?.scrollIntoView({ behavior: "smooth" })
+                        : void open(p as Tab)
+                    }
                   />
-                )}
-                <OpenClasses notify={notify} />
-                <Plans
-                  data={data}
-                  privileged={false}
-                  onModal={() => {}}
-                  refresh={loadAccount}
-                  notify={notify}
-                  ride={ride}
-                  reloadRide={reloadRide}
-                />
-              </>
-            )}
-          </>
-        )}
-        {tab === "controls" && info && (
-          <ControlsPage
-            data={data}
-            privileged={false}
-            selfId=""
-            notify={notify}
-            onDirty={onDirty}
-            screen={{ user, login, newWheel: !!info.new_wheel, changed: load }}
-          />
-        )}
-        {tab === "attempts" && user && <ReplayBar />}
-        {tab === "attempts" && user && (
-          <section className="panel">
-            <div className="panel-heading">
-              <h2>Twoje przejazdy</h2>
-            </div>
-            {mine.length ? (
-              <div className="table-wrap">
-                <table>
-                  <thead>
-                    <tr>
-                      <th>Data</th>
-                      <th>Ćwiczenie / tor</th>
-                      <th>Najlepsze okrążenie</th>
-                      <th>Status</th>
-                      <th />
-                    </tr>
-                  </thead>
-                  <tbody>
-                    {mine.map((a) => {
-                      return (
-                        <tr key={a.id}>
-                          <td>{date(a.created)}</td>
-                          <td>
-                            <strong>{a.exercise_title}</strong>
-                            <span className="cell-sub">
-                              {a.scenario.track.name} · {modeName(a.mode)}
-                            </span>
-                          </td>
-                          <td className="time-value">
-                            <LapTimes best={a.best} uncounted={a.void} />
-                          </td>
-                          <td>
-                            <Badge status={a.status} />
-                          </td>
-                          <td>
-                            <div className="row-actions">
-                              <button
-                                className="text-button"
-                                disabled={a.sample_count <= 10}
-                                onClick={() => {
-                                  setSelected(a.id);
-                                  setTab("analysis");
-                                }}
-                              >
-                                Analiza
-                                <ArrowRight size={14} />
-                              </button>
-                              {a.sample_count > 10 &&
-                                ["completed", "interrupted", "failed"].includes(
-                                  a.status,
-                                ) && (
-                                  <>
-                                    <button
-                                      className="text-button"
-                                      onClick={() => setMapReplay(a)}
-                                    >
-                                      <MapPin size={14} />
-                                      Na mapie
-                                    </button>
-                                    <button
-                                      className="text-button"
-                                      onClick={() =>
-                                        setGameReplay({
-                                          attemptId: a.id,
-                                          title: `${a.trainee_name} · ${a.scenario.track.name} · ${date(a.created)}`,
-                                          lap: a.best?.lap,
-                                        })
-                                      }
-                                    >
-                                      <Clapperboard size={14} />
-                                      Odtwórz w grze
-                                    </button>
-                                  </>
-                                )}
-                            </div>
-                          </td>
-                        </tr>
-                      );
-                    })}
-                  </tbody>
-                </table>
+                  {user && (
+                    <MyTrainings
+                      data={data}
+                      ride={ride}
+                      traineeId={user.id}
+                      reload={async () => {
+                        await Promise.all([reloadRide(), loadAccount()]);
+                      }}
+                      notify={notify}
+                    />
+                  )}
+                  <OpenClasses notify={notify} />
+                  <Plans
+                    data={data}
+                    privileged={false}
+                    onModal={() => {}}
+                    refresh={loadAccount}
+                    notify={notify}
+                    ride={ride}
+                    reloadRide={reloadRide}
+                  />
+                </>
+              )}
+            </>
+          )}
+          {tab === "controls" && info && (
+            <ControlsPage
+              data={data}
+              privileged={false}
+              selfId=""
+              notify={notify}
+              onDirty={onDirty}
+              screen={{
+                user,
+                login,
+                newWheel: !!info.new_wheel,
+                changed: load,
+              }}
+            />
+          )}
+          {tab === "attempts" && user && <ReplayBar />}
+          {tab === "attempts" && user && (
+            <section className="panel">
+              <div className="panel-heading">
+                <h2>Twoje przejazdy</h2>
               </div>
-            ) : (
-              <Empty title="Brak przejazdów">
-                Po pierwszej jeździe zobaczysz tu swoje okrążenia i analizę.
-              </Empty>
-            )}
-          </section>
-        )}
-        {tab === "analysis" && info && (user || shared) && (
-          <Report
-            data={data}
-            selectedId={selected}
-            setSelectedId={setSelected}
-            privileged={false}
-            onModal={() => {}}
-            onReference={async () => {}}
-            pending={false}
-            notify={notify}
-            sync={
-              shared
-                ? { incoming: review.incoming, publish: review.publish }
-                : null
-            }
-          />
-        )}
-        {tab === "overlay" && (
-          <section className="panel station-frame">
-            <div className="panel-heading">
-              <div>
-                <h2>Nakładki w grze</h2>
-                <span className="muted">
-                  Przeciągnij okienka i wyłącz zbędne – układ zapisze się dla
-                  tego stanowiska i zadziała w grze.
-                </span>
+              {mine.length ? (
+                <div className="table-wrap">
+                  <table>
+                    <thead>
+                      <tr>
+                        <th>Data</th>
+                        <th>Ćwiczenie / tor</th>
+                        <th>Najlepsze okrążenie</th>
+                        <th>Status</th>
+                        <th />
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {mine.map((a) => {
+                        return (
+                          <tr key={a.id}>
+                            <td>{date(a.created)}</td>
+                            <td>
+                              <div className="with-car">
+                                <CarThumb car={a.scenario.car} />
+                                <div>
+                                  <strong>{a.exercise_title}</strong>
+                                  <span className="cell-sub">
+                                    {a.scenario.track.name} · {modeName(a.mode)}
+                                  </span>
+                                </div>
+                              </div>
+                            </td>
+                            <td className="time-value">
+                              <LapTimes best={a.best} uncounted={a.void} />
+                            </td>
+                            <td>
+                              <Badge status={a.status} />
+                            </td>
+                            <td>
+                              <div className="row-actions">
+                                <button
+                                  className="text-button"
+                                  disabled={a.sample_count <= 10}
+                                  onClick={() => {
+                                    setSelected(a.id);
+                                    setTab("analysis");
+                                  }}
+                                >
+                                  Analiza
+                                  <ArrowRight size={14} />
+                                </button>
+                                {a.sample_count > 10 &&
+                                  [
+                                    "completed",
+                                    "interrupted",
+                                    "failed",
+                                  ].includes(a.status) && (
+                                    <>
+                                      <button
+                                        className="text-button"
+                                        onClick={() => setMapReplay(a)}
+                                      >
+                                        <MapPin size={14} />
+                                        Na mapie
+                                      </button>
+                                      <button
+                                        className="text-button"
+                                        onClick={() =>
+                                          setGameReplay({
+                                            attemptId: a.id,
+                                            title: `${a.trainee_name} · ${a.scenario.track.name} · ${date(a.created)}`,
+                                            lap: a.best?.lap,
+                                          })
+                                        }
+                                      >
+                                        <Clapperboard size={14} />
+                                        Odtwórz w grze
+                                      </button>
+                                    </>
+                                  )}
+                              </div>
+                            </td>
+                          </tr>
+                        );
+                      })}
+                    </tbody>
+                  </table>
+                </div>
+              ) : (
+                <Empty title="Brak przejazdów">
+                  Po pierwszej jeździe zobaczysz tu swoje okrążenia i analizę.
+                </Empty>
+              )}
+            </section>
+          )}
+          {tab === "analysis" && info && (user || shared) && (
+            <Report
+              data={data}
+              selectedId={selected}
+              setSelectedId={setSelected}
+              privileged={false}
+              onModal={() => {}}
+              onReference={async () => {}}
+              pending={false}
+              notify={notify}
+              sync={
+                shared
+                  ? { incoming: review.incoming, publish: review.publish }
+                  : null
+              }
+            />
+          )}
+          {tab === "overlay" && (
+            <section className="panel station-frame">
+              <div className="panel-heading">
+                <div>
+                  <h2>Nakładki w grze</h2>
+                  <span className="muted">
+                    Przeciągnij okienka i wyłącz zbędne – układ zapisze się dla
+                    tego stanowiska i zadziała w grze.
+                  </span>
+                </div>
               </div>
-            </div>
-            <iframe title="Układ nakładek" src="/?edytuj=1" />
-          </section>
+              <iframe title="Układ nakładek" src="/?edytuj=1" />
+            </section>
+          )}
+          {tab === "live" && (
+            <section className="panel station-frame">
+              <iframe title="Jazda na żywo" src="/kiosk" />
+            </section>
+          )}
+        </main>
+        <DialogHost />
+        {toast && (
+          <div className={`toast ${toast.error ? "error" : ""}`} role="status">
+            {toast.error ? <Activity size={18} /> : <CheckCircle2 size={18} />}
+            <span>{toast.text}</span>
+            <button
+              className="icon-button"
+              aria-label="Zamknij komunikat"
+              onClick={() => setToast(null)}
+            >
+              <X size={16} />
+            </button>
+          </div>
         )}
-        {tab === "live" && (
-          <section className="panel station-frame">
-            <iframe title="Jazda na żywo" src="/kiosk" />
-          </section>
-        )}
-      </main>
-      <DialogHost />
-      {toast && (
-        <div className={`toast ${toast.error ? "error" : ""}`} role="status">
-          {toast.error ? <Activity size={18} /> : <CheckCircle2 size={18} />}
-          <span>{toast.text}</span>
-          <button
-            className="icon-button"
-            aria-label="Zamknij komunikat"
-            onClick={() => setToast(null)}
-          >
-            <X size={16} />
-          </button>
-        </div>
-      )}
-    </div>
+      </div>
+    </CarPhotos>
   );
 }

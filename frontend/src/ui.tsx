@@ -71,6 +71,7 @@ export const empty: Data = {
   runs: [],
   commands: [],
   carNames: {},
+  carPreviews: {},
 };
 
 export const navigation = [

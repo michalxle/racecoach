@@ -1,4 +1,5 @@
 /** Przejazdy i analiza przejazdu. */
+import { CarThumb } from "./cars";
 import { useEffect, useRef, useState } from "react";
 import type { ReactNode } from "react";
 import {
@@ -179,10 +180,15 @@ export function Attempts({
                         <span className="cell-sub">{date(a.created)}</span>
                       </td>
                       <td>
-                        <strong>{a.exercise_title}</strong>
-                        <span className="cell-sub">
-                          {a.scenario.track.name} · {modeName(a.mode)}
-                        </span>
+                        <div className="with-car">
+                          <CarThumb car={a.scenario.car} />
+                          <div>
+                            <strong>{a.exercise_title}</strong>
+                            <span className="cell-sub">
+                              {a.scenario.track.name} · {modeName(a.mode)}
+                            </span>
+                          </div>
+                        </div>
                       </td>
                       <td className="time-value">
                         <LapTimes best={a.best} uncounted={a.void} />
@@ -645,6 +651,7 @@ export function Report({
                 value: a.id,
                 label: `${a.trainee_name} · ${date(a.created)}`,
                 detail: `${a.exercise_title} · ${a.scenario.track.name}`,
+                car: a.scenario.car,
               }))}
             />
             <SearchSelect
@@ -687,6 +694,7 @@ export function Report({
                     value: a.id,
                     label: `${a.trainee_name} · ${date(a.created)}`,
                     detail: `${a.exercise_title}${a.id === attempt.id ? " · ten przejazd" : ""}`,
+                    car: a.scenario.car,
                   })),
               )}
             />

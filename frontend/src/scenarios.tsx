@@ -1,4 +1,5 @@
 /** Scenariusze treningowe: lista, edycja, archiwum i przenoszenie pozycji planów. */
+import { CarThumb } from "./cars";
 import { useState } from "react";
 import {
   ArrowDownToLine,
@@ -168,10 +169,15 @@ export function Exercises({
                   {modeName(e.mode)} · REWIZJA {e.revision}
                   {e.runs ? ` · ${e.runs} SESJI` : ""}
                 </div>
-                <h2>{e.title}</h2>
-                <p>
-                  {e.track_name} · {data.carNames[e.car] ?? e.car}
-                </p>
+                <div className="with-car">
+                  <CarThumb car={e.car} large />
+                  <div>
+                    <h2>{e.title}</h2>
+                    <p>
+                      {e.track_name} · {data.carNames[e.car] ?? e.car}
+                    </p>
+                  </div>
+                </div>
                 <div className="exercise-values">
                   <div>
                     <span>Temperatura</span>

@@ -1,4 +1,5 @@
 /** Treningi osób: kalendarz planu, wybór treningu (z planu, scenariusz albo szybki przejazd), kolejka na zajęciach i odliczanie przerwy. */
+import { CarThumb } from "./cars";
 import { useEffect, useMemo, useState } from "react";
 import type { ReactNode } from "react";
 import { createPortal } from "react-dom";
@@ -216,6 +217,7 @@ export function PlanCalendar({
         key={i.id}
         className={OPEN_STATUSES.includes(i.status) ? "" : "closed"}
       >
+        {e && <CarThumb car={e.car} />}
         <div>
           <strong>{i.title}</strong>
           <small>

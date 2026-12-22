@@ -599,4 +599,11 @@ export type Data = {
   runs: Run[];
   commands: Command[];
   carNames: Record<string, string>;
+  /** Auta, które mają zdjęcie w grze na komputerze centrali. */
+  carPreviews: CarPreviews;
 };
+
+export type CarPreviews = Record<
+  string,
+  { name: string; brand: string; class: string }
+>;

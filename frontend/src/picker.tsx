@@ -1,4 +1,5 @@
 /** Listy wyboru z wyszukiwarką: jedno pole do wszystkich list, które rosną razem z ośrodkiem (scenariusze, kursanci, stanowiska…). */
+import { CarThumb } from "./cars";
 import {
   useEffect,
   useId,
@@ -25,6 +26,8 @@ export type Option = {
   label: string;
   detail?: string;
   disabled?: boolean;
+  /** Identyfikator auta: przy pozycji pojawia się jego miniatura. */
+  car?: string;
   /** Dodatkowy tekst do wyszukiwania (np. tor i auto), niewidoczny na liście. */
   keywords?: string;
 };
@@ -105,7 +108,7 @@ export function SearchSelect({
   const selected =
     options.find((o) => o.value === value) ??
     (custom && value
-      ? { value, label: value, detail: "spoza listy" }
+      ? { value, label: value, detail: "spoza listy", car: undefined }
       : undefined);
   const searchable = options.length > SHORT || !!custom || !!toolbar;
   const found = useMemo(() => {
@@ -180,6 +183,8 @@ export function SearchSelect({
   useEffect(() => {
     if (!open) return;
     const close = (e: MouseEvent) => {
+      // Powiększone zdjęcie auta leży nad listą; jego zamknięcie nie zamyka listy.
+      if (e.target instanceof Element && e.target.closest(".car-photo")) return;
       // Ścieżka z chwili kliknięcia: wybrana pozycja zagnieżdżonej listy (filtr) mogła już zniknąć ze strony.
       if (root.current && !e.composedPath().includes(root.current))
         setOpen(false);
@@ -196,7 +201,10 @@ export function SearchSelect({
         options.findIndex((o) => o.value === value),
       ),
     );
-    setTimeout(() => (input.current ?? list.current)?.focus(), 0);
+    setTimeout(
+      () => (input.current ?? list.current)?.focus({ preventScroll: true }),
+      0,
+    );
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [open]);
   useEffect(() => {
@@ -249,6 +257,7 @@ export function SearchSelect({
           }
         }}
       >
+        {selected?.car && !compact && <CarThumb car={selected.car} still />}
         {selected ? (
           <span className="ss-value">
             <b>{selected.label}</b>
@@ -322,6 +331,7 @@ export function SearchSelect({
                 }}
                 onMouseEnter={() => setActive(i)}
               >
+                {o.car && <CarThumb car={o.car} />}
                 <span>
                   {o.label}
                   {o.detail && <small>{o.detail}</small>}
@@ -492,6 +502,7 @@ export function ScenarioSelect({
         value: e.id,
         label: e.title,
         detail: [reason, scenarioDetail(e, data)].filter(Boolean).join(" · "),
+        car: e.car,
         disabled: !!reason,
       };
     }),
@@ -503,6 +514,7 @@ export function ScenarioSelect({
       value: chosen.id,
       label: chosen.title,
       detail: scenarioDetail(chosen, data),
+      car: chosen.car,
       disabled: true,
     });
   return (

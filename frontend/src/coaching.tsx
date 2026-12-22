@@ -1,3 +1,4 @@
+import { CarThumb } from "./cars";
 import { Fragment, useEffect, useMemo, useState } from "react";
 import { Award, Medal, Timer, Trophy } from "lucide-react";
 import { api, date } from "./api";
@@ -478,6 +479,7 @@ export function Rankings({
         value: `${c.track}|${c.layout}|${c.car}|${c.cond}`,
         // Mokre i suche okrążenia nie są porównywalne – osobne rankingi.
         label: `${c.track_name || c.track} · ${data.carNames[c.car] ?? c.car} · ${c.cond === "wet" ? "mokro" : "sucho"}`,
+        car: c.car,
         detail: `rekord ${ms(c.record_ms)} · kursanci: ${c.drivers} · zaliczone okrążenia: ${c.valid_laps}`,
       })),
     [combos, data.carNames],
@@ -587,6 +589,7 @@ export function Rankings({
                   <ul className="records">
                     {profile.records.map((r) => (
                       <li key={`${r.track}|${r.layout}|${r.car}|${r.cond}`}>
+                        <CarThumb car={r.car} />
                         <div>
                           <b>{r.track_name || r.track}</b>
                           <small>
@@ -626,6 +629,7 @@ export function Rankings({
                     <ul className="records">
                       {profile.uncounted.map((r) => (
                         <li key={`${r.track}|${r.layout}|${r.car}|${r.cond}`}>
+                          <CarThumb car={r.car} />
                           <div>
                             <b>{r.track_name || r.track}</b>
                             <small>{data.carNames[r.car] ?? r.car}</small>
@@ -647,6 +651,7 @@ export function Rankings({
                     <ul className="records">
                       {profile.races.map((r) => (
                         <li key={r.run_id}>
+                          <CarThumb car={r.car} />
                           <div>
                             <b>{r.track_name}</b>
                             <small>

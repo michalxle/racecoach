@@ -241,6 +241,15 @@ te same ustawienia, co w Content Managerze.
 - **Kursant na stanowisku** widzi **Moje treningi**: dzisiejsze na górze, inne dni w kalendarzu. Każdy trening (także
   przejechany – „Powtórz”) uruchamia od razu. Pominiętego w planie nie uruchomi.
 
+## Zdjęcia aut
+
+- Miniatury aut są przy wyborze auta i scenariusza, na kartach scenariuszy, w przejazdach, analizie, rankingach, treningach
+  i na ekranie stanowiska. Kliknięcie powiększa zdjęcie.
+- Zdjęcia pochodzą z Assetto Corsa zainstalowanej **na komputerze centrali**; stanowiska niczego nie przesyłają. Centrala sama
+  znajduje grę w bibliotekach Steam. Inny folder wskażesz w **Integracje i dziennik → Zdjęcia aut**.
+- Auto, którego nie ma w grze na centrali (np. mod tylko na stanowiskach), ma ikonę zastępczą. Doinstaluj je na centrali;
+  zdjęcie pojawi się po minucie lub dwóch.
+
 ## Długie listy
 
 Listy, które rosną (scenariusze, kursanci, stanowiska, przejazdy, okrążenia, wersje), mają wyszukiwarkę i pokazują
