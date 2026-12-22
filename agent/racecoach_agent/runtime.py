@@ -131,7 +131,7 @@ class Agent:
         self.catalog = []
         self.overlay_port, self.overlay_window, self.kiosk = overlay_port, overlay_window, kiosk
         self.overlay_safe = False   # okno nakładek bez GPU (--overlay-safe)
-        self.overlay_in_game = False   # próba: Delta i Czasy rysuje gra (--overlay-in-game)
+        self.overlay_in_game = False   # próba: Delta, Czasy i Minimapę rysuje gra (--overlay-in-game)
         self.hud = InGameHud(self.hud_state)
         self.overlay_proc = None
         self.clock_offset = 0.0  # czas centrali − czas stanowiska (z sygnału życia)
@@ -233,6 +233,8 @@ class Agent:
         state["ride"] = {"group": scenario.get("mode") == "multiplayer", "race": bool(scenario.get("race_laps")),
                          "waiting": bool(race.get("waiting")) and race.get("stage") != "qualify"} if coach and scenario else None
         state["drill"] = self.drill_order(scenario) if coach else None
+        # Inni kierowcy na minimapie rysowanej przez grę (pozycje zna sama gra).
+        state["show_rivals"] = bool(coach) and scenario.get("mode") == "multiplayer" and scenario.get("show_rivals", True) is not False
         state["ghost"] = bool(coach) and scenario.get("ghost", True) is not False
         # Pozostali kierowcy sesji (z centrali, ok. 1 raz/s) - kropki na minimapie.
         state["rivals"] = self.rivals if coach else []
@@ -1442,6 +1444,7 @@ class Agent:
                     coach.pop("rivals", None)
                     coach.pop("pit", None)
                     coach.pop("in_game", None)
+                    coach.pop("show_rivals", None)
                 beat = {"version": AGENT_VERSION, "build": self.build, "game": self.game,
                     "hardware": hardware, "capabilities": capabilities, "catalog": self.catalog,
                     "active_attempt": self.active["attempt_id"] if self.active else None,

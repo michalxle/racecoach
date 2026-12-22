@@ -1,7 +1,8 @@
--- Okienka Delta i Czasy rysowane przez grę. Są częścią jej klatki, więc nie migają jak przezroczyste okno nad grą:
+-- Okienka Delta, Czasy i Minimapa rysowane przez grę. Są częścią jej klatki, więc nie migają jak przezroczyste okno nad grą:
 -- tło jest rysowane zawsze, a zmieniają się tylko wartości. Podaje je agent (overlay/ingame.py) przez pamięć współdzieloną.
 -- Wymiary, kolory i położenie jak na stronie nakładek (overlay.css, overlay.js).
 local M = {}
+local minimap = require('minimap')
 
 -- Układ pamięci musi zgadzać się z FORMAT i TEXTS w ingame.py.
 local ok, channel = pcall(ac.writeMemoryMappedFile, 'AcTools.CSP.Limited.RaceCoachHud', [[
@@ -115,6 +116,7 @@ local function widget(size, k, id, x, y, centered, w, h, draw)
     end
   end
   ui.drawRectFilled(at(0, 0), at(w, h), PANEL, 10 * k)
+  if id == 'w-map' then return minimap.draw(at, k, text) end   -- mapa nie ma nagłówka
   slashes()
   draw(at, text)
 end
@@ -166,6 +168,7 @@ function M.draw()
   local k = math.max(0.6, math.min(size.y / 900, 2.4))
   widget(size, k, 'w-delta', 0.5, 0.12, true, 258, 107, delta)
   widget(size, k, 'w-times', 0.02, 0.03, false, 278, channel.voidMs > 0 and 167 or 122, times)
+  widget(size, k, 'w-map', 0.8, 0.62, false, 256, 256)
 end
 
 return M

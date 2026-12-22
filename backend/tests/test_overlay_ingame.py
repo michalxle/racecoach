@@ -5,6 +5,7 @@ import struct
 import time
 from pathlib import Path
 
+from racecoach_agent.coach.session import LiveSession
 from racecoach_agent.overlay import ingame
 from racecoach_agent.overlay.files import AppFiles, install_apps
 from racecoach_agent.runtime import Agent
@@ -101,9 +102,15 @@ def test_state_and_game_files_name_widgets_drawn_by_the_game(tmp_path):
     assert agent.overlay_in_game is False and agent.overlay_state()["in_game"] == []
     agent.hud.widgets = ingame.WIDGETS
     state = agent.overlay_state()
-    assert state["in_game"] == ["w-delta", "w-times"]
+    assert state["in_game"] == ["w-delta", "w-times", "w-map"]
+    assert state["show_rivals"] is False
     AppFiles(tmp_path / "gra", tmp_path / "docs").update(state, None, False)
-    assert json.loads((tmp_path / "gra/apps/python/RaceCoach/overlay.json").read_text(encoding="utf-8"))["in_game"] == ["w-delta", "w-times"]
+    assert json.loads((tmp_path / "gra/apps/python/RaceCoach/overlay.json").read_text(encoding="utf-8"))["in_game"] == ["w-delta", "w-times", "w-map"]
     install_apps(tmp_path / "gra")
-    assert (tmp_path / "gra/apps/lua/RaceCoachGhost/hud.lua").is_file()
+    assert all((tmp_path / "gra/apps/lua/RaceCoachGhost" / name).is_file() for name in ("hud.lua", "minimap.lua"))
+    # Inni kierowcy na minimapie tylko w sesji grupowej i gdy instruktor ich nie wyłączył.
+    agent.coach = LiveSession("attempt")
+    for scenario, shown in (({"mode": "multiplayer"}, True), ({"mode": "multiplayer", "show_rivals": False}, False), ({"mode": "individual"}, False)):
+        agent.active = {"attempt_id": "attempt", "config": {}, "scenario": scenario}
+        assert agent.overlay_state()["show_rivals"] is shown
     store.close()

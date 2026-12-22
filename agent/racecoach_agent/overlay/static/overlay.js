@@ -364,7 +364,7 @@ function renderLive(now) {
     setStyle(fill, 'left', delta < 0 ? `${Math.round((50 - w) * 10) / 10}%` : '50%');
     setStyle(fill, 'background', delta < 0 ? 'var(--green)' : 'var(--red)');
   }
-  drawMap(p.s);
+  if (!$('#w-map').hidden) drawMap(p.s);
 }
 
 // ------------------------------------------------------------------ minimapa

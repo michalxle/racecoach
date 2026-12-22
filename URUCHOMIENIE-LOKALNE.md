@@ -321,8 +321,8 @@ Wyłączenie: `START-Stanowisko.bat -KeepVideo`.
   po prawej stronie ekranu podczas jazdy (albo w Content Managerze: Ustawienia → Assetto Corsa → Aplikacje Python).
 
 **Gdy nakładki migają na słabszym komputerze** (próba): uruchom stanowisko poleceniem `START-Stanowisko.bat -OverlayInGame`.
-Deltę i Czasy rysuje wtedy sama gra, w tym samym miejscu i wyglądzie. Minimapa, wskazówki i instruktor są nadal w oknie nad
-grą, więc w jednej jeździe widać oba sposoby obok siebie. W oknie AGENT pojawia się „Delta i czasy: rysuje gra”. Bez Custom
+Deltę, Czasy i Minimapę rysuje wtedy sama gra, w tym samym miejscu i wyglądzie. Wskazówki i instruktor są nadal w oknie nad
+grą, więc w jednej jeździe widać oba sposoby obok siebie. W oknie AGENT pojawia się „Delta, czasy i minimapa: rysuje gra”. Bez Custom
 Shaders Patch okienka same zostają w oknie nad grą, a tego wpisu nie ma. Powrót: start bez parametru.
 
 **Układ okienek:** Stanowiska → **Nakładki** otwiera podgląd; przeciągnij okienka myszą, odznacz
@@ -438,7 +438,7 @@ Parametry dopisuje się po nazwie pliku w PowerShell/cmd, np. `.\START-Admin.bat
 | `-Voice zofia` | Głos komunikatów: `marek` (domyślny), `zofia`, `william`, `ava`, `andrew`, `system`. Zapamiętywany. |
 | `-Duck 25` | Głośność gry w % na czas komunikatu głosowego (domyślnie 25; `100` = bez ściszania). |
 | `-OverlaySafe` | Okno nakładek rysowane bez GPU – gdy nakładki migają na danej karcie graficznej. |
-| `-OverlayInGame` | Próba: Deltę i Czasy rysuje sama gra, więc nie migają. Wymaga Custom Shaders Patch; pozostałe okienka zostają w oknie nad grą. |
+| `-OverlayInGame` | Próba: Deltę, Czasy i Minimapę rysuje sama gra, więc nie migają. Wymaga Custom Shaders Patch; pozostałe okienka zostają w oknie nad grą. |
 | `-KeepVideo` | Nie zmieniaj trybu wyświetlania gry (domyślnie agent uruchamia AC w oknie bez ramki na cały ekran). |
 | `-Reinstall` | Ponowna instalacja zależności agenta. |
 | `-NoBrowser` | Bez otwierania ekranu stanowiska. |

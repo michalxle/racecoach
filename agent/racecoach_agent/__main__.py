@@ -39,7 +39,7 @@ def main():
     parser.add_argument("--overlay-safe", action="store_true",
                         help="okno nakładek rysowane bez GPU (gdy nakładki migają na danej karcie graficznej)")
     parser.add_argument("--overlay-in-game", action="store_true",
-                        help="próba: deltę i czasy rysuje sama gra (wymaga Custom Shaders Patch), resztę okno nad grą")
+                        help="próba: deltę, czasy i minimapę rysuje sama gra (wymaga Custom Shaders Patch), resztę okno nad grą")
     parser.add_argument("--keep-video", action="store_true",
                         help="nie zmieniaj trybu wyświetlania gry (domyślnie: okno bez ramki na cały ekran)")
     args = parser.parse_args()

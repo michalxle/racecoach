@@ -10,6 +10,7 @@ local replay = require('replay')
 local session = require('session')
 local drill = require('drill')
 local hud = require('hud')
+local minimap = require('minimap')
 
 local base = ac.getFolder(ac.FolderID.ACAppsPython) .. '/RaceCoach/'
 session.init(base, function () return replay.active end)
@@ -73,6 +74,8 @@ local function reload()
   elseif data.id ~= refId then
     ref, refId = data, data.id
   end
+  if pit and not pit.from then pit.from = math.max(1, math.min(#pit.x, pit.entry_index or 1)) end
+  minimap.set(ref, pit, overlay.pit or nil, overlay.show_rivals)
   -- Sprawdzamy tylko znacznik: sam zapis przejazdu ma kilka MB i jest czytany raz.
   local order = readJson('replay_id.json')
   if not order or order.none then

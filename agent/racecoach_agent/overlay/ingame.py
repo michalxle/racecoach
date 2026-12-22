@@ -1,4 +1,4 @@
-"""Nakładki rysowane przez samą grę (próba: Delta i Czasy) – aplikacja Lua RaceCoach Ghost, plik hud.lua.
+"""Nakładki rysowane przez samą grę (próba: Delta, Czasy i Minimapa) – aplikacja Lua RaceCoach Ghost, plik hud.lua.
 
 Przezroczyste okno nad grą (window.py) potrafi na słabszych komputerach zgubić klatkę i wtedy znika całe, razem z tłem
 okienek. Okienko narysowane przez grę jest częścią jej obrazu, więc nie może zniknąć osobno. Agent podaje tylko gotowe
@@ -17,7 +17,7 @@ import time
 log = logging.getLogger("racecoach.overlay")
 CHANNEL = "AcTools.CSP.Limited.RaceCoachHud"
 VERSION = 1
-WIDGETS = ("w-delta", "w-times")
+WIDGETS = ("w-delta", "w-times", "w-map")
 FIELDS = ("version", "heartbeat", "drawn", "active", "show_time", "show_delta", "delta_ms", "last_ms", "last_valid",
           "best_ms", "pb_ms", "void_ms", "text_id")
 FORMAT = "<iiiiiifiiiiii"
@@ -124,7 +124,7 @@ class InGameHud:
                 widgets = WIDGETS if channel.drawn() else ()
                 if widgets != self.widgets:
                     self.widgets = widgets
-                    log.info("Delta i czasy: %s", "rysuje gra" if widgets else "okno nad grą")
+                    log.info("Delta, czasy i minimapa: %s", "rysuje gra" if widgets else "okno nad grą")
         finally:
             self.widgets = ()
             channel.close()
